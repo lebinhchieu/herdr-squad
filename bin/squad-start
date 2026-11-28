@@ -159,6 +159,8 @@ def name_workspace(name):
 
 def watchdog_alive(home):
     """True when this home's watchdog has a fresh heartbeat (the guard `squad-watchdog run` uses itself)."""
+    if (Path(home) / "watchdog.stop").exists():
+        return False  # `squad-watchdog stop` was asked: the old process is on its way out, a new one may start
     try:
         beat = json.loads((Path(home) / "watchdog.state.json").read_text(encoding="utf-8")).get("beat")
         interval = float(os.environ.get("SQUAD_WATCHDOG_INTERVAL") or 60)

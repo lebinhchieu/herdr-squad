@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Plugin watchdog of one scope or goal: logs each idle start, nudges the Manager, and (only when asked) sleeps the PC.
+"""Plugin watchdog of one scope or goal: logs each idle start, nudges the Team Lead (the Manager as fallback), serves the cold cache, and (only when asked) sleeps the PC.
 
   squad-watchdog run --home DIR --manager NAME [--team-lead NAME] [--interval S]   loop until DIR is gone (squad-spawn starts it)
-  squad-watchdog tick --home DIR --manager NAME [--team-lead NAME] [--now UTC]     one pass (what `run` does every interval)
+  squad-watchdog tick --home DIR --manager NAME [--team-lead NAME] [--now UTC]     one pass (what `run` does every interval; the running watchdog's beat and pid are kept)
   squad-watchdog ensure --home DIR --manager NAME [--team-lead NAME]               start the watchdog unless its heartbeat is fresh (squad-spawn and `sleep on` call it)
+  squad-watchdog stop --home DIR [--if-pod-gone] [--gone NAME] [--agent NAME]   end the running watchdog (its tab closes); squad-retire calls it once every agent of the home's roster is gone
   squad-watchdog sleep on|off [--home DIR]                      the opt-in switch for sleep-when-idle (off by default)
-  squad-watchdog wake on|off [--home DIR]                       the switch for event wake-ups to the Manager (on by default)
+  squad-watchdog wake on|off [--home DIR]                       the switch for event wake-ups to the Team Lead or Manager (on by default)
   squad-watchdog status [--home DIR]                            print the switches, the last state and the log tail
 
 Start: a home's watchdog starts at the first non-Manager `squad-spawn` into it (a scope inside a goal also starts the goal's), not
@@ -14,15 +15,23 @@ Goals: <home>/goals.md (only the Manager writes it) is one table, one row per re
 Updated |`, Status `in progress`, `done` or `blocked` (any other word counts as `in progress`; `blocked` carries the reason and
 the inbox item id). With at least one row the watchdog follows the goals:
   - Idle = nobody in the roster, the Manager not counted, is `working` in herdr while a goal is `in progress` (a `blocked` goal gets no nudge: it waits on Chieu). The start of an idle spell is logged with
-    every agent's state. After 5 and after 15 minutes of the same spell the Manager gets a message (`herdr agent prompt`)
-    listing each `in progress` goal and asking it to check and solve. Only `blocked` goals open: one log line, no nudge, the watchdog keeps running.
-  - Nobody working and every goal `done`: it logs `all goals done; watchdog stops` and `run` returns (the herdr tab closes;
-    the heartbeat is cleared so `ensure` starts it again). While anyone works it never stops. While sleep-when-idle is on it
-    stops only after the PC slept (the switch is then off), so the sleep is not lost.
-No goals file, or a table without rows (a scope from before goals): the old check. Idle = nobody `working` (the Manager not
-counted) while a ticket waits (ready, building, returned, handed in, checking); the same nudges; it never stops. Blind: no goals
+    every agent's state. After 5 and after 15 minutes of the same spell a message (`herdr agent prompt`) lists each `in progress`
+    goal and asks to check and solve; who gets it is under "Who is told". Only `blocked` goals open: one log line, no nudge, the watchdog keeps running.
+  - Every goal `done`: nothing stops it. "done" means the tasks passed, not merged, and the Manager's cold cache still needs the
+    watchdog (ADR 0037, amending 0028). It ends by the stop rule below.
+No goals file, or a table without rows (a scope inside a goal, or from before goals): the old check. Idle = nobody `working` (the Manager not
+counted) while a ticket waits (ready, building, returned, handed in, checking); the same nudges. It never stops on tickets: a
+passed ticket is not a merged one, and the Manager's cold cache still needs the watchdog. Blind: no goals
 recorded, the scope has tickets and none has a status: once per spell it logs `blind: <N> tickets, none with a status` and
 sends it the way a nudge goes.
+
+Stop: the watchdog stops when every agent of the home's OWN roster (the Manager too; a goal home's roster
+is the goal Manager, a scope inside a goal has no Manager) is gone or retired for SQUAD_WATCHDOG_POD_GONE minutes (default 30); it
+logs `every agent of <home> gone ...; watchdog stops`. `squad-retire` does it at once with `stop --if-pod-gone` when the agent it
+closed was the last one alive (a goal Manager retiring a scope agent: `--agent` finds the scope home). `stop` writes the pid of the
+running process to watchdog.stop and clears the beat; that process sees the marker within a second and returns (its herdr tab
+closes); a stale beat means "not running". `ensure` (every non-Manager `squad-spawn`) starts a new one, and treats a pending
+marker as "not alive". `run` claims the home (beat and pid) before its first pass; a process that finds another fresh pid leaves.
 
 Background shell: an agent that waits for a background shell (a test suite) ends its turn, so herdr calls it `idle`/`done`, but
 herdr reports the shell as the `bg` token of its `tokens` (hooks/herdr-bg writes it). A herdr `bg` shell token counts as
@@ -31,13 +40,15 @@ spell, no nudge, no sleep and no stop while it holds. The cap counts one stretch
 agent works, is blocked or gone, or the token clears. The log says why: `bg busy:` and `bg cap:`. herdr-bg's token expires
 1 h after the last hook event, so a BG_MAX above 60 helps only if TTL_MS in hooks/herdr-bg is raised too.
 
-Who is told: a scope home (lone or inside a goal) wakes its own Team Lead (--team-lead, default <squad>-tl-<scope>): the idle
-nudges and the blocked-pane wake go to it, with a Team Lead wording. With rows in goals.md and no open ticket the nudge names each open goal and asks it to send the Manager one line per open goal (`goal <id> done`, or
-`goal <id> blocked: <reason>`; done when all its tickets passed); only the Manager writes goals.md. The Manager gets them instead when the Team Lead is not
-in `herdr agent list` or its pane is `blocked`, and always the wake of a blocked Team Lead pane; the log line `route: ... ->
-<manager> (team lead absent|blocked)` says so. Nothing is sent into a `blocked` target pane (held, retried on a later pass).
-A goal home keeps its nudges for the goal Manager (the `goals.md` events); its blocked-pane wake covers only its own roster,
-the scope panes are woken by their own scope watchdogs.
+Two kinds of watchdog, one per home. A scope home (lone or inside a goal) serves its pod: cold cache and idle for every roster
+agent. Its idle nudges (and the blind note) go to the scope's Team Lead (--team-lead, default <squad>-tl-<scope>), with a Team Lead
+wording; with rows in goals.md and no open ticket the nudge names each open goal and asks it to send the Manager one line per
+open goal (`goal <id> done`, or `goal <id> blocked: <reason>`; done when all its tickets passed); only the Manager writes goals.md.
+The Manager gets the nudge instead when the Team Lead is not in `herdr agent list` or its pane is `blocked`, and always the wake of a
+blocked Team Lead pane; the log line `route: ... -> <manager> (team lead absent|blocked)` says so. Nothing is sent into a
+`blocked` target pane (held, retried on a later pass). A goal home serves the goal Manager only, for the cold cache (its pass reads
+its own roster): it sends no idle nudge (ADR 0037), the scopes' watchdogs wake their Team Leads; its blocked-pane wake covers
+only its own roster.
 
 Wake-up (on by default; to the Manager, or the Team Lead of a scope home): one message per event, never repeated: a pane
 stays `blocked` for 10 minutes (the text says "Chieu's to answer"; the watchdog never reads, relays or approves a prompt).
@@ -96,6 +107,7 @@ NUDGES = (5, 15)            # minutes of an idle spell
 BG_MAX_MIN = 60            # minutes a background-shell token counts as working
 SLEEP_AFTER_MIN = 5         # minutes the whole machine must be quiet before the PC sleeps
 INTERVAL_S = 60
+POD_GONE_MIN = 30           # minutes every pod agent has been gone (tickets open) before the watchdog stops
 OPEN = {"ready", "building", "returned", "handed in", "checking", "in progress"}
 DONE = {"passed", "done", "resolved", "merged"}
 RETIRED = {"retired", "closed"}
@@ -103,6 +115,7 @@ WSL_PS = ("Add-Type -AssemblyName System.Windows.Forms; "
           "[System.Windows.Forms.Application]::SetSuspendState('Suspend',$false,$false)")
 WSL_PS_PATH = "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
 LOG, STATE, SLEEP, WAKE = "watchdog.log", "watchdog.state.json", "watchdog.sleep", "watchdog.wake"
+STOP = "watchdog.stop"       # `squad-watchdog stop` writes the pid of the process to end; that process removes it and returns
 GOALS = "goals.md"
 GOAL_STATUS = {"in progress", "done", "blocked"}
 BLOCKED_WAKE_S = 600        # a pane blocked this long wakes the Manager
@@ -263,6 +276,22 @@ def sleep_after_s():
         return SLEEP_AFTER_MIN * 60
 
 
+def pod_gone_s():
+    """Seconds the whole pod must be gone before the watchdog stops: SQUAD_WATCHDOG_POD_GONE minutes (default 30; bad value -> 30)."""
+    try:
+        v = float(os.environ.get("SQUAD_WATCHDOG_POD_GONE") or POD_GONE_MIN)
+    except ValueError:
+        return POD_GONE_MIN * 60
+    return v * 60 if 0 <= v < float("inf") else POD_GONE_MIN * 60
+
+
+def pod_gone(snap):
+    """Every agent of the home's OWN roster (the ones its cold-cache pass serves, the Manager included) is gone or retired,
+    herdr answered, and there is at least one. A goal home's own roster is the goal Manager: its scopes do not count."""
+    own = [a for a in snap["agents"] if a["scope"] == snap.get("own")]
+    return snap["ok"] and bool(own) and all(a["state"] in ("gone", "retired") for a in own)
+
+
 def bg_max_s():
     """Seconds a bg token counts as working: SQUAD_WATCHDOG_BG_MAX minutes; empty, not a number or negative -> 60; 0 -> off."""
     try:
@@ -339,7 +368,7 @@ def snapshot(home, herdr_json=None):
     bg = {n: i["bg"] for n, i in (got or {}).items() if i["status"] == "idle" and i.get("bg")}  # whole herdr list
     return {"ok": got is not None, "why": why, "machine_working": machine, "bg": bg,
             "herdr": {n: i["status"] for n, i in (got or {}).items()}, "agents": agents, "tickets": tickets,
-            "goals": read_goals(home) or None}  # None: no file or no row = no goals recorded
+            "goals": read_goals(home) or None, "own": home.name}  # None: no file or no row = no goals recorded
 
 
 def waiting(snap):
@@ -362,6 +391,7 @@ def tickets_text(snap):
 
 
 def nudge_text(minutes, since, snap):
+    """The Manager's wording, used only when the Team Lead cannot be told (absent or blocked)."""
     first = minutes == NUDGES[0]
     head = (f"WATCHDOG: nobody has worked for {minutes} minutes (since {hhmm(since)}) and work is waiting."
             if first else f"WATCHDOG: still nobody working after {minutes} minutes (since {hhmm(since)}). This is the last reminder of this idle period.")
@@ -395,12 +425,12 @@ def all_done(snap):
     return bool(snap["tickets"]) and all(t["status"] in DONE for t in snap["tickets"])
 
 
-def decide(st, snap, now, sleep_enabled, sleep_after=SLEEP_AFTER_MIN * 60, bg_max=BG_MAX_MIN * 60):
+def decide(st, snap, now, sleep_enabled, sleep_after=SLEEP_AFTER_MIN * 60, bg_max=BG_MAX_MIN * 60, pod_gone_after=POD_GONE_MIN * 60):
     """Pure: (old state, snapshot, now, switch on?, seconds) -> (new state, [event]).
     The Manager (role `manager`) never counts as working for the idle spell (`start`, `nudge`); `all_blocked` and `stop` still count
     every agent, as does `machine_working` for sleep.
     event = ("start", since) | ("nudge", minutes, since) | ("end", minutes) | ("sleep", minutes, all_done) | ("down", why) | ("up",)
-    | ("all_blocked",) | ("stop",): goals are recorded, all done, nobody working, and the sleep switch is off
+    | ("all_blocked",) | ("stop", "pod gone"): every agent of the home's own roster gone or retired for `pod_gone_after` seconds (state pod_gone_since)
     | ("blind", n): no goals recorded, n tickets, none with a status; once per spell (st blind_logged)
     | ("bg_busy", name, text) | ("bg_cap", name, minutes): roster agents only. `st` is never changed (deep copy)."""
     st = copy.deepcopy(st)
@@ -456,8 +486,10 @@ def decide(st, snap, now, sleep_enabled, sleep_after=SLEEP_AFTER_MIN * 60, bg_ma
             st["quiet_since"] = None
     else:
         st["quiet_since"] = None
-    if snap.get("goals") and not working and not open_goals(snap) and not sleep_enabled:
-        events.append(("stop",))
+    gone = pod_gone(snap)
+    st["pod_gone_since"] = (st.get("pod_gone_since") or now) if gone else None
+    if gone and not sleep_enabled and now - st["pod_gone_since"] >= pod_gone_after:
+        events.append(("stop", "pod gone"))
     return st, events
 
 
@@ -524,6 +556,15 @@ def route(home, manager, team_lead, snap, subject=None):
     if state == "blocked":
         return manager, "team lead blocked"
     return team_lead, None
+
+
+def nudge_target(home, manager, team_lead, snap):
+    """Who an idle nudge (and the blind note) goes to -> (name, why or None), or (None, why not sent). A scope home: its Team
+    Lead, else the Manager (`team lead absent|blocked`). A goal home sends none: its watchdog serves the goal Manager for the cold
+    cache only, and each scope's own watchdog wakes that scope's Team Lead."""
+    if is_goal_home(home):
+        return None, "goal home: the scopes' watchdogs wake their Team Leads"
+    return route(home, manager, team_lead, snap)
 
 
 UNSENT_MIN_S = 120   # a marker must be this old, with the agent idle, before the spawner is told
@@ -703,15 +744,24 @@ def cold_cache_pass(home, manager, team_lead, snap, now, send, respawn_fn, beat=
         write_cold(home, cold)
 
 
-def tick(home, manager, now=None, herdr_json=None, send=send, suspend_fn=None, team_lead=None, respawn=respawn):
+def tick(home, manager, now=None, herdr_json=None, send=send, suspend_fn=None, team_lead=None, respawn=respawn, claim=True):
     """One pass: read, decide, act, log, save. Returns the events. A scope home tells its Team Lead (default
-    <squad>-tl-<scope>) and falls back to the Manager; a goal home tells the goal Manager."""
+    <squad>-tl-<scope>) and falls back to the Manager; a goal home sends no idle nudge (ADR 0037). claim=False (the `tick`
+    command): the beat and pid on disk are kept, so a one-off pass never takes the home from the running watchdog."""
     now = time.time() if now is None else now
+
+    def heartbeat(t):  # this process's beat, unless it is a one-off pass or `stop` named it (a newer watchdog may own the home)
+        if claim and not stop_aimed_at_me(home):
+            st["beat"], st["pid"] = t, os.getpid()
+        else:
+            cur = read_state(home)
+            st["beat"], st["pid"] = cur.get("beat"), cur.get("pid")
+
     if team_lead is None and not is_goal_home(home):
         team_lead = default_team_lead(home)
     snap = snapshot(home, herdr_json)
     bg_max = bg_max_s()
-    st, events = decide(read_state(home), snap, now, sleep_on(home), sleep_after_s(), bg_max)
+    st, events = decide(read_state(home), snap, now, sleep_on(home), sleep_after_s(), bg_max, pod_gone_s())
     snap["busy"] = st.get("bg_busy") or []  # absent when herdr did not answer and the state file is new or from 0.9.5
     if snap["ok"] and wake_on(home):
         own = {"agents": [a for a in snap["agents"] if a["scope"] == home.name]} if is_goal_home(home) else snap
@@ -737,7 +787,9 @@ def tick(home, manager, now=None, herdr_json=None, send=send, suspend_fn=None, t
         elif kind == "bg_cap":
             log(home, now, f"bg cap: {ev[1]} counted as working for {ev[2]:g} min; idle check resumes")
         elif kind == "nudge":
-            target, why = route(home, manager, team_lead, snap)
+            target, why = nudge_target(home, manager, team_lead, snap)
+            if target is None:  # a goal home: no idle nudge, nothing to log
+                continue
             if why and is_blocked(snap, target, home):  # fallback into a blocked Manager pane: held, the key stays free
                 st["nudged"] = [m for m in st["nudged"] if m != ev[1]]
                 log(home, now, f"nudge {ev[1]} min held: {target} is blocked")
@@ -758,7 +810,9 @@ def tick(home, manager, now=None, herdr_json=None, send=send, suspend_fn=None, t
         elif kind == "blind":
             text = f"blind: {ev[1]} tickets, none with a status"
             log(home, now, text)
-            target, why = route(home, manager, team_lead, snap)
+            target, why = nudge_target(home, manager, team_lead, snap)
+            if target is None:
+                continue
             if is_blocked(snap, target, home):  # a prompt may be open: held, the flag stays free for the next pass
                 st["blind_logged"] = False
                 log(home, now, f"blind held: {target} is blocked")
@@ -768,13 +822,13 @@ def tick(home, manager, now=None, herdr_json=None, send=send, suspend_fn=None, t
             ok, why = send(target, text)
             log(home, now, f"blind to {target}: " + ("sent: " if ok else f"NOT sent ({why}): ") + text)
         elif kind == "stop":
-            log(home, now, "all goals done; watchdog stops")
+            log(home, now, f"every agent of {home.name} gone for {int(pod_gone_s() // 60)} min; watchdog stops")
         elif kind == "sleep":
             why = "all tickets passed" if ev[2] else "team idle with open tickets" if snap["tickets"] else "team idle"
             log(home, now, f"sleep pc: {why}; nobody on this machine has worked for {ev[1]} min (the PO asked for sleep-when-idle); "
                            "the switch goes off, then the computer suspends")
             set_sleep(home, False)  # one shot: a wake-up does not sleep again
-            st["beat"], st["pid"] = now, os.getpid()
+            heartbeat(now)
             write_state(home, st)  # before the suspend call, which returns only after the wake-up
             ok, why = (suspend_fn or suspend)()
             if not ok:
@@ -787,13 +841,16 @@ def tick(home, manager, now=None, herdr_json=None, send=send, suspend_fn=None, t
     if snap["ok"] and os.environ.get("SQUAD_WATCHDOG_COLD") != "0":
         try:
             def beat():
-                st["beat"], st["pid"] = time.time(), os.getpid()
+                heartbeat(time.time())
                 write_state(home, st)
             cold_cache_pass(home, manager, team_lead, snap, now, send, respawn, beat)
         except Exception as e:  # never stops the idle/wake pass
             log(home, now, f"cold-cache: pass failed: {type(e).__name__}: {e}")
     stopping = any(ev[0] == "stop" for ev in events)
-    st["beat"], st["pid"] = (None, None) if stopping else (now, os.getpid())  # no beat: `ensure` may start it at once
+    if stopping and claim:
+        st["beat"], st["pid"] = None, None  # no beat: `ensure` may start it at once
+    else:
+        heartbeat(now)
     write_state(home, st)
     return events
 
@@ -803,12 +860,31 @@ def is_blocked(snap, name, home):
     return snap.get("herdr", {}).get(name) == "blocked" or any(a["name"] == name and a["state"] == "blocked" for a in snap["agents"])
 
 
+def stop_aimed_at_me(home):
+    try:
+        return (home / STOP).read_text(encoding="utf-8").strip() == str(os.getpid())
+    except OSError:
+        return False
+
+
 def run(home, manager, interval, herdr_json=None, team_lead=None):
     st = read_state(home)
     if st.get("beat") and time.time() - st["beat"] < 3 * interval:
         return 0  # another watchdog of this home is alive
+    try:
+        (home / STOP).unlink()  # nobody knew this pid yet: a marker is for an older process (one that died, or is leaving)
+    except OSError:
+        pass
+    st["beat"], st["pid"] = time.time(), os.getpid()  # claim the home before the first pass (it can take seconds)
+    write_state(home, st)
     log(home, time.time(), f"watchdog started for {home.name}; Manager {manager}; every {interval} s")
     while home.is_dir():
+        if stop_requested(home):
+            return 0
+        cur = read_state(home)
+        if cur.get("pid") not in (None, os.getpid()) and cur.get("beat") and time.time() - cur["beat"] < 3 * interval:
+            log(home, time.time(), f"watchdog {cur['pid']} owns this home; this one (pid {os.getpid()}) leaves")
+            return 0  # two started together: the one that claimed last stays, the other leaves (its tab closes)
         try:
             if any(ev[0] == "stop" for ev in tick(home, manager, herdr_json=herdr_json, team_lead=team_lead)):
                 return 0
@@ -817,8 +893,57 @@ def run(home, manager, interval, herdr_json=None, team_lead=None):
                 log(home, time.time(), f"pass failed: {type(e).__name__}: {e}")
             except OSError:
                 pass
-        time.sleep(interval)
+        end = time.time() + interval
+        while time.time() < end:
+            if stop_requested(home):  # returns at once: the marker is consumed here, the outer loop must not tick again
+                return 0
+            time.sleep(min(1.0, max(0.0, end - time.time())))
     return 0
+
+
+def stop_requested(home):
+    """True when `squad-watchdog stop` named this process: the marker is removed and the stop logged. The heartbeat was
+    cleared by `stop`, so a watchdog started since is not touched (it has another pid and ignores the marker)."""
+    try:
+        if (home / STOP).read_text(encoding="utf-8").strip() != str(os.getpid()):
+            return False
+        (home / STOP).unlink()
+    except OSError:
+        return False
+    try:  # the marker is consumed: from here the stop must not be lost (Windows: a replace can fail while a reader holds the file)
+        st = read_state(home)
+        if st.get("pid") == os.getpid():  # a pass that ended after `stop` wrote its heartbeat again
+            st["beat"], st["pid"] = None, None
+            write_state(home, st)
+        log(home, time.time(), "watchdog stopped on request (`squad-watchdog stop`); `ensure` starts it again")
+    except OSError:
+        pass
+    return True
+
+
+def stop(home, if_pod_gone=False, gone=(), herdr_json=None):
+    """End this home's running watchdog. -> a one-line answer. With if_pod_gone, only when every agent of the home's own
+    roster (the Manager too: its cold cache needs the watchdog) is gone or retired (names in `gone` count as gone: a pane
+    just closed may still be listed). The heartbeat is cleared at once, so
+    `ensure` (squad-spawn) starts a new one; the old one sees the marker within a second and returns (its herdr tab closes)."""
+    st = read_state(home)
+    pid = st.get("pid")
+    interval = float(os.environ.get("SQUAD_WATCHDOG_INTERVAL") or INTERVAL_S)
+    if not st.get("beat") or not pid or time.time() - st["beat"] >= 3 * interval:
+        return "watchdog not running"  # no beat, or a stale one: a marker for a dead pid would stay and could hit a later pid
+    if if_pod_gone:
+        snap = snapshot(home, herdr_json)
+        for a in snap["agents"]:
+            if a["name"] in gone:
+                a["state"] = "gone"
+        if not pod_gone(snap):
+            return "watchdog kept: an agent of this home is still alive"
+    (home / STOP).write_text(str(pid), encoding="utf-8")  # first: `ensure` treats a pending marker as "not alive"
+    cur = read_state(home)  # re-read: only the beat is cleared, never a pass the watchdog wrote since `st` was read
+    if cur.get("pid") == pid:
+        cur["beat"], cur["pid"] = None, None
+        write_state(home, cur)
+    return "watchdog stopping"
 
 
 def ensure(home, manager, team_lead=None):
@@ -867,6 +992,11 @@ def main():
     s.add_argument("--home")
     s.add_argument("--manager")
     s.add_argument("--team-lead")
+    s = sub.add_parser("stop")
+    s.add_argument("--home")
+    s.add_argument("--if-pod-gone", action="store_true")
+    s.add_argument("--gone", action="append", default=[], help="an agent name to count as gone (repeatable)")
+    s.add_argument("--agent", help="a goal home: stop the watchdog of the scope whose roster lists this agent (else the goal's own)")
     s = sub.add_parser("sleep")
     s.add_argument("switch", choices=("on", "off"))
     s.add_argument("--home")
@@ -882,11 +1012,20 @@ def main():
         if a.cmd == "run":
             return run(home, manager, a.interval, a.herdr_json, a.team_lead)
         now = datetime.strptime(a.now, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp() if a.now else None
-        tick(home, manager, now=now, herdr_json=a.herdr_json, team_lead=a.team_lead)  # the log is the output
+        tick(home, manager, now=now, herdr_json=a.herdr_json, team_lead=a.team_lead, claim=False)  # the log is the output
         return 0
     if a.cmd == "ensure":
         manager = a.manager or default_manager(home)
         print("watchdog started" if ensure(home, manager, a.team_lead) else "watchdog already running")
+        return 0
+    if a.cmd == "stop":
+        target = home
+        if a.agent and is_goal_home(home):
+            for _, h in scope_homes(home)[1:]:
+                if any(r["name"] == a.agent for r in active.roster_rows(h)):
+                    target = h
+                    break
+        print(stop(target, a.if_pod_gone, a.gone))
         return 0
     if a.cmd == "sleep":
         set_sleep(home, a.switch == "on")

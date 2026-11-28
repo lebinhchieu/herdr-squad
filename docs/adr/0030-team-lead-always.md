@@ -26,3 +26,5 @@ The Team Lead was optional, so every rule that named the plan owner needed varia
 The goal-watchdog options Chieu did not pick (`iterations/1.md`, `escalations.md` E1):
 - (b) the goal's watchdog wakes the goal Manager, who routes to each scope's Team Lead: one more relay, and the Manager is woken for pod matters.
 - (c) change the proposed rows: not asked for.
+
+Amended by 0037 (goal-watchdog-watches-cold-cache-only): the goal home sends no idle nudge at all; a scope still falls back to the Manager.

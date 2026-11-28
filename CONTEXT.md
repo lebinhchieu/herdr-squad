@@ -193,7 +193,7 @@ The opt-in switch of the **Watchdog** (`squad-watchdog sleep on|off`, off by def
 _Avoid_: sleep-when-done
 
 **Watchdog**:
-`bin/squad-watchdog`, one per **Home**. It logs idle spells, nudges the scope's Team Lead (the Manager as fallback), and runs **Sleep-when-idle**. Inside herdr it runs alone in its own tab labelled `watchdog`; when the tab cannot be opened it falls back to a detached process.
+`bin/squad-watchdog`, one per **Home**. It logs idle spells, nudges the scope's Team Lead (the Manager as fallback; a goal home only watches its Manager's cold cache: ADR 0037), and runs **Sleep-when-idle**. Inside herdr it runs alone in its own tab labelled `watchdog`; when the tab cannot be opened it falls back to a detached process.
 _Avoid_: monitor, supervisor
 
 **Lazy respawn**:
