@@ -1,3 +1,14 @@
+## v37 — 2026-11-29
+
+Plugin 0.11.6. The watchdog stops when its home has nobody left, and a goal home stops nudging; no rule changes.
+
+changed:
+- `squad-watchdog stop [--if-pod-gone] [--gone NAME] [--agent NAME]` and `squad-retire`: retiring the last agent of a home's roster stops that home's watchdog (its herdr tab closes); `squad-spawn` starts one again. Also stops after every agent of the own roster is gone for 30 min (`SQUAD_WATCHDOG_POD_GONE`). The Manager counts as an agent of its roster: while it lives its cold cache is served. Passed tickets and `done` goals never stop it (ADR 0028's "all goals done; watchdog stops" is dropped). why: the `watchdog` tab stayed open for good.
+- `squad-watchdog run`: claims the home before its first pass, a second process leaves, a stop request during the wait between passes ends the loop; `ensure` treats a pending stop as "not alive"; the `tick` command keeps the running watchdog's beat and pid. why: two watchdogs for one home and a lost stop.
+- Idle nudges (ADR 0037): a goal home sends none; a scope home still tells its Team Lead, else the Manager.
+
+Deploy (Chieu): merge; `claude plugin update` to 0.11.6. No `/squad:squad-process-update` run is needed. Live watchdogs keep the old code until they stop. Rollback: revert the merge; a leftover `watchdog.stop` file is harmless (it names a pid and is removed by `run`).
+
 ## v36 — 2026-11-28
 
 Plugin 0.11.5. The respawn line is a fixed 600k for every session (Chieu's call).

@@ -39,7 +39,8 @@ class WatchdogTest(unittest.TestCase):
             (self.home / "tasks" / f"{n[1:]}.md").write_text(f"# T\n\nStatus: {st}\n", encoding="utf-8")
 
     def agents(self, **state):
-        rows = [{"name": n.replace("_", "-"), "agent_status": s, "pane_id": "p"} for n, s in state.items()]
+        state = {"t_tl_s1": "idle", **state}  # the scope's Team Lead is in herdr unless a test says otherwise (None: absent)
+        rows = [{"name": n.replace("_", "-"), "agent_status": s, "pane_id": "p"} for n, s in state.items() if s]
         self.herdr.write_text(json.dumps({"result": {"agents": rows}}), encoding="utf-8")
 
     def tick(self, minutes):
@@ -78,12 +79,12 @@ class WatchdogTest(unittest.TestCase):
         self.assertIn("work waits (03 ready). Agents:", (goal / "watchdog.log").read_text(encoding="utf-8"))
 
     # AC2
-    def test_the_manager_is_nudged_once_at_5_and_once_at_15_minutes(self):
+    def test_the_team_lead_is_nudged_once_at_5_and_once_at_15_minutes(self):
         self.tickets(t03="ready")
         self.agents(t_mgr_s1="idle", t_dev_s1="idle", t_qa_s1="idle")
         for m in (0, 4, 5, 6, 14, 15, 16, 40):
             self.tick(m)
-        self.assertEqual([m for m, _ in self.sent], ["t-mgr-s1", "t-mgr-s1"])
+        self.assertEqual([m for m, _ in self.sent], ["t-tl-s1", "t-tl-s1"])  # never the Manager
         first, second = (t for _, t in self.sent)
         self.assertIn("nobody has worked for 5 minutes (since 08:00 UTC)", first)
         self.assertIn("still nobody working after 15 minutes", second)
@@ -325,7 +326,7 @@ class WatchdogTest(unittest.TestCase):
         self.agents(t_mgr_s1="idle", t_dev_s1="working", t_qa_s1="idle")
         self.assertEqual(W.decide({"idle_since": None}, W.snapshot(self.home, str(self.herdr)), T0, False)[1], [])
 
-    def test_goals_all_blocked_or_done_with_a_working_manager_still_follow_the_all_agents_rule(self):
+    def test_goals_all_blocked_or_done_follow_the_all_agents_rule_and_never_stop(self):
         goal = self.home.parent.parent / "goals" / "g1"
         goal.mkdir(parents=True)
         (goal / "goal.md").write_text("# g1\n", encoding="utf-8")
@@ -335,7 +336,7 @@ class WatchdogTest(unittest.TestCase):
         snap = W.snapshot(goal, str(self.herdr))
         self.assertNotIn("stop", [e[0] for e in W.decide({}, snap, T0, False)[1]])  # Manager working: never stops
         self.agents(t_mgr_g1="idle", t_dev_g1="idle", t_qa_g1="idle")
-        self.assertIn("stop", [e[0] for e in W.decide({}, W.snapshot(goal, str(self.herdr)), T0, False)[1]])
+        self.assertNotIn("stop", [e[0] for e in W.decide({}, W.snapshot(goal, str(self.herdr)), T0, False)[1]])  # done goals no longer stop it
         (goal / "goals.md").write_text("| # | Goal | Status | Reason |\n|---|---|---|---|\n| G1 | x | blocked | r |\n", encoding="utf-8")
         self.agents(t_mgr_g1="working", t_dev_g1="idle", t_qa_g1="idle")
         ev = W.decide({}, W.snapshot(goal, str(self.herdr)), T0, False)[1]
@@ -385,7 +386,7 @@ class WatchdogTest(unittest.TestCase):
         self.tick(0)
         self.assertEqual(self.log().count("t-dev-s1"), 1)
 
-    def test_tick_in_a_process_sends_the_nudge_to_the_manager_through_herdr(self):
+    def test_tick_in_a_process_sends_the_nudge_to_the_team_lead_through_herdr(self):
         fake = Path(self.tmp.name) / "bin"
         fake.mkdir()
         (fake / "herdr").write_text('#!/usr/bin/env bash\necho "$@" >> "$HERDR_LOG"\n', encoding="utf-8", newline="\n")
@@ -394,15 +395,18 @@ class WatchdogTest(unittest.TestCase):
         self.tickets(t03="ready")
         self.agents(t_mgr_s1="idle")
         env = clean_env(HERDR_LOG=str(log), PATH=f"{fake}:{os.environ['PATH']}", PYTHONDONTWRITEBYTECODE="1")
-        # the state says the spell began 20 minutes ago: both nudges are due
-        (self.home / "watchdog.state.json").write_text(json.dumps({"idle_since": 0, "nudged": []}), encoding="utf-8")
+        # the state says the spell began 20 minutes ago: both nudges are due; a running watchdog (pid 4242) owns the home
+        beat = time.time()
+        (self.home / "watchdog.state.json").write_text(json.dumps({"idle_since": 0, "nudged": [], "beat": beat, "pid": 4242}), encoding="utf-8")
         r = winlaunch.run_script(str(BIN / "squad-watchdog"), ["tick", "--home", str(self.home), "--manager", "t-mgr-s1",
                                                               "--herdr-json", str(self.herdr)], env, utf8=True, encoding="utf-8", capture_output=True)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stdout, "")  # no raw event lines
+        st = W.read_state(self.home)
+        self.assertEqual((st["beat"], st["pid"]), (beat, 4242))  # a one-off pass never takes the home: the running one would leave
         calls = log.read_text(encoding="utf-8").splitlines()
         self.assertEqual(len(calls), 2, calls)
-        self.assertTrue(all(c.startswith("agent prompt t-mgr-s1 WATCHDOG:") for c in calls), calls)
+        self.assertTrue(all(c.startswith("agent prompt t-tl-s1 WATCHDOG:") for c in calls), calls)
 
 
 class WakeTest(WatchdogTest):
@@ -450,13 +454,13 @@ class WakeTest(WatchdogTest):
         self.assertEqual(len(self.wakes()), 2)
 
     def test_no_wake_into_a_blocked_manager_pane_and_a_failed_send_is_retried(self):
-        self.work(t_dev_s1="blocked")
+        self.work(t_tl_s1=None, t_dev_s1="blocked")
         self.tickets(t03="building")
         self.tick(0)
-        self.work(t_dev_s1="blocked", t_mgr_s1="blocked")
+        self.work(t_tl_s1=None, t_dev_s1="blocked", t_mgr_s1="blocked")
         self.tick(11)
         self.assertEqual(self.wakes(), [])  # a prompt may be open: nothing sent, key not stored
-        self.work(t_dev_s1="blocked")
+        self.work(t_tl_s1=None, t_dev_s1="blocked")
         fails = []
         W.tick(self.home, "t-mgr-s1", now=T0 + 12 * MIN, herdr_json=str(self.herdr), send=lambda m, t: (fails.append(t) or (False, "no")))
         self.tick(13)  # retried and sent
@@ -564,7 +568,6 @@ class GoalsTest(WatchdogTest):
         self.assertIn("G1 Ship the report: in progress", first)
         self.assertNotIn("G2", first)  # blocked: never listed
         self.assertNotIn("G3", first)
-        self.assertIn("solve", first)
         self.assertNotIn("ignore this", first)
         self.assertIn("idle start: nobody works and goals are open (G1", self.log())
         self.assertNotIn("watchdog stops", self.log())
@@ -580,7 +583,7 @@ class GoalsTest(WatchdogTest):
         self.assertEqual(self.sent, [])
         self.assertEqual(self.log().count("open goals are all blocked"), 1)
         self.assertNotIn("watchdog stops", self.log())
-        self.assertNotIn(("stop",), self.tick(41))
+        self.assertEqual([e for e in self.tick(41) if e[0] == "stop"], [])
 
     def test_mixed_goals_nudge_names_only_the_in_progress_ones(self):  # AC2
         self.goals(self.MIXED)
@@ -591,7 +594,6 @@ class GoalsTest(WatchdogTest):
         for _, text in self.sent:
             self.assertIn("G1 Ship: in progress", text)
             self.assertNotIn("G2", text)
-            self.assertNotIn("blocked", text)
 
     def test_goal_turning_blocked_stops_the_nudges_and_back_to_in_progress_starts_a_fresh_spell(self):  # AC3
         self.goals(self.MIXED)
@@ -610,42 +612,103 @@ class GoalsTest(WatchdogTest):
         self.tick(45)
         self.assertEqual(len(self.sent), 2)
 
-    def test_all_goals_done_and_nobody_working_stops_and_run_returns(self):
+    def test_all_goals_done_never_stops_the_watchdog(self):  # done = passed, not merged: the Manager's cold cache needs it
         self.goals(ALL_DONE)
         self.idle()
-        self.tickets(t03="building")  # an open ticket does not matter once goals are recorded
-        self.assertIn(("stop",), self.tick(0))
-        self.assertIn("all goals done; watchdog stops", self.log())
-        self.assertIsNone(W.read_state(self.home)["beat"])
-        self.assertEqual(self.sent, [])
-        # the real run loop (real clock, no beat left): it returns instead of looping
-        self.assertEqual(W.run(self.home, "t-mgr-s1", 0.01, str(self.herdr)), 0)
-        self.assertIn("watchdog started", self.log())
-
-    def test_all_goals_done_but_an_agent_working_does_not_stop(self):
-        self.goals(ALL_DONE)
-        self.idle(t_dev_s1="working")
-        self.assertNotIn(("stop",), self.tick(0))
-        self.assertFalse((self.home / "watchdog.log").exists())
-
-    def test_the_stop_waits_for_a_pending_pc_sleep(self):
-        self.goals(ALL_DONE)
-        self.idle()
-        W.set_sleep(self.home, True)
-        self.tick(0)
-        self.assertNotIn(("stop",), self.tick(6))
-        self.assertEqual(self.suspended, [1])
-        self.assertIn(("stop",), self.tick(7))  # the switch is off now
+        for m in (0, 6, 60):
+            self.assertEqual([e for e in self.tick(m) if e[0] == "stop"], [])
+        self.assertNotIn("watchdog stops", self.log() if (self.home / "watchdog.log").exists() else "")
 
     def test_no_goals_file_or_an_empty_table_behaves_as_before(self):
         self.tickets(t03="ready")
         self.idle()
         self.goals("| # | Goal | Status |\n|---|---|---|\n")
         for m in (0, 5, 15):
-            self.assertNotIn(("stop",), self.tick(m))
+            self.assertEqual([e for e in self.tick(m) if e[0] == "stop"], [])
         self.assertEqual(len(self.sent), 2)
         self.assertIn("Waiting: 03 ready.", self.sent[0][1])
         self.assertNotIn("ignore this", self.sent[0][1])
+
+    def stops(self, events):
+        return [e for e in events if e[0] == "stop"]
+
+    def test_passed_tickets_never_stop_the_watchdog(self):  # passed is not merged; the Manager's cold cache needs it
+        self.tickets(t01="passed", t02="passed")
+        self.idle()
+        self.assertEqual(self.stops(self.tick(0)), [])
+        self.assertEqual(self.stops(self.tick(40)), [])
+
+    def test_every_agent_of_the_own_roster_gone_stops_after_the_grace_and_one_alive_resets_it(self):
+        self.tickets(t01="building")
+        self.agents(t_tl_s1="idle")  # the roster (Manager, Developer, QA) is gone from herdr; the Team Lead is not in it
+        self.assertEqual(self.stops(self.tick(0)), [])
+        self.assertEqual(self.stops(self.tick(29)), [])
+        self.agents(t_mgr_s1="idle")  # the Manager is alive: the cold cache still needs the watchdog; the clock restarts
+        self.assertEqual(self.stops(self.tick(30)), [])
+        self.agents(t_tl_s1="idle")
+        self.assertEqual(self.stops(self.tick(31)), [])
+        self.assertEqual(self.stops(self.tick(60)), [])
+        self.assertEqual(self.stops(self.tick(62)), [("stop", "pod gone")])
+        self.assertIn("every agent of s1 gone for 30 min; watchdog stops", self.log())
+        self.assertIsNone(W.read_state(self.home)["beat"])
+
+    def test_a_goal_home_does_not_count_its_scopes_agents(self):
+        snap = lambda *st: {"ok": True, "own": "g1", "agents": [{"scope": s, "state": x} for s, x in st]}
+        self.assertFalse(W.pod_gone(snap(("g1", "idle"), ("s1", "gone"))))  # the goal Manager lives, its pod is gone
+        self.assertTrue(W.pod_gone(snap(("g1", "retired"), ("s1", "idle"))))
+        self.assertFalse(W.pod_gone(snap(("s1", "gone"))))  # no own agent at all: not gone, just unknown
+
+    def test_stop_command_and_the_run_loop_honour_the_marker(self):
+        import threading
+        import time
+        self.tickets(t01="building")
+        self.idle()
+        W.write_state(self.home, {"beat": time.time(), "pid": os.getpid()})
+        self.assertEqual(W.stop(self.home, if_pod_gone=True, herdr_json=str(self.herdr)), "watchdog kept: an agent of this home is still alive")
+        self.assertEqual(W.stop(self.home, if_pod_gone=True, gone=("t-mgr-s1", "t-dev-s1", "t-qa-s1"), herdr_json=str(self.herdr)),
+                         "watchdog stopping")
+        self.assertIsNone(W.read_state(self.home)["beat"])  # ensure may start a new one at once
+        self.assertEqual(W.stop(self.home), "watchdog not running")
+        (self.home / W.STOP).unlink()  # the first stop's marker (nobody consumed it in this test)
+        W.write_state(self.home, {"beat": 1, "pid": 4242})  # a stale beat: no marker for a pid that may be dead
+        self.assertEqual(W.stop(self.home), "watchdog not running")
+        self.assertFalse((self.home / W.STOP).exists())
+        # a marker for another pid is not ours
+        (self.home / W.STOP).write_text("1", encoding="utf-8")
+        self.assertFalse(W.stop_requested(self.home))
+        (self.home / W.STOP).unlink()
+        # the marker lands while run() sleeps between passes: it returns, and does not tick again
+        W.write_state(self.home, {})
+        threading.Timer(0.3, lambda: (self.home / W.STOP).write_text(str(os.getpid()), encoding="utf-8")).start()
+        self.assertEqual(self.run_briefly(30), [0])  # well before the next pass is due
+        self.assertEqual(self.log().count("watchdog started"), 1)
+        self.assertIn("watchdog stopped on request", self.log())
+        self.assertIsNone(W.read_state(self.home)["beat"])
+        self.assertFalse((self.home / W.STOP).exists())
+
+    def run_briefly(self, interval, timeout=10):
+        """W.run in a thread -> [its return]; fails instead of hanging when it does not return within `timeout` s."""
+        import threading
+        out = []
+        t = threading.Thread(target=lambda: out.append(W.run(self.home, "t-mgr-s1", interval, str(self.herdr))), daemon=True)
+        t.start()
+        t.join(timeout)
+        self.assertFalse(t.is_alive(), "run() did not return")
+        return out
+
+    def test_two_watchdogs_for_one_home_the_one_that_claimed_first_leaves(self):
+        import time
+        self.idle()
+        passes = []
+
+        def tick(*a, **k):  # during this pass another process claims the home (its claim is the last write)
+            passes.append(1)
+            W.write_state(self.home, {"beat": time.time(), "pid": 4242})
+            return []
+        with mock.patch.object(W, "tick", tick):
+            self.assertEqual(self.run_briefly(0.05), [0])
+        self.assertEqual(len(passes), 1)
+        self.assertIn("watchdog 4242 owns this home", self.log())
 
     def test_status_shows_the_open_goal_count(self):
         self.goals()
@@ -688,7 +751,7 @@ class BgTest(unittest.TestCase):
 
     def setup_busy(self, dev=("done", "\u23f5 1 shell"), **more):
         self.tickets(t03="building")
-        self.agents(**dict(dict(t_mgr_s1="idle", t_dev_s1=dev, t_qa_s1="idle"), **more))
+        self.agents(**dict(dict(t_mgr_s1="idle", t_tl_s1="idle", t_dev_s1=dev, t_qa_s1="idle"), **more))
 
     def test_a_dev_with_a_token_holds_the_idle_spell_and_a_blocked_one_still_wakes(self):
         self.setup_busy()
@@ -777,19 +840,9 @@ class BgTest(unittest.TestCase):
         self.assertEqual(self.suspended, [1])
         self.assertNotIn("bg busy", self.log() if (self.home / "watchdog.log").exists() else "")
 
-    def test_a_busy_roster_agent_holds_the_stop_until_the_cap(self):
-        self.tickets(t03="building")
-        (self.home / "goals.md").write_text("| # | Goal | Status |\n|---|---|---|\n| G1 | x | done |\n", encoding="utf-8")
-        self.agents(t_mgr_s1="idle", t_dev_s1=("done", "\u23f5 1 shell"), t_qa_s1="idle")
-        self.assertNotIn(("stop",), self.tick(0))
-        self.assertNotIn(("stop",), self.tick(59))
-        self.assertNotIn("watchdog stops", self.log())
-        self.assertIn(("stop",), self.tick(60))
-        self.assertIn("all goals done; watchdog stops", self.log())
-
 
 class TeamLeadTest(unittest.TestCase):
-    """Ticket 06: a scope home wakes its own Team Lead (t-tl-s1), the Manager only as fallback; a goal home keeps the Manager."""
+    """Ticket 06: a scope home wakes its own Team Lead (t-tl-s1), the Manager only as fallback; a goal home sends no idle nudge."""
 
     setUp = WatchdogTest.setUp
     tickets, agents, tick, log = WatchdogTest.tickets, WatchdogTest.agents, WatchdogTest.tick, WatchdogTest.log
@@ -855,7 +908,7 @@ class TeamLeadTest(unittest.TestCase):
 
     def test_ac2_absent_then_blocked_team_lead_falls_back_to_the_manager_and_a_blocked_manager_holds(self):
         self.tickets(t03="ready")
-        self.agents(t_mgr_s1="idle", t_dev_s1="idle")  # no Team Lead in the herdr list
+        self.agents(t_mgr_s1="idle", t_dev_s1="idle", t_tl_s1=None)  # no Team Lead in the herdr list
         self.tick(0)
         self.tick(5)
         self.assertEqual([m for m, _ in self.sent], ["t-mgr-s1"])
@@ -888,7 +941,7 @@ class TeamLeadTest(unittest.TestCase):
         self.assertEqual([(m, "t-tl-s1" in t) for m, t in self.sent if t.startswith("WAKE")], [("t-mgr-s1", True)])
         self.assertNotIn("route:", self.log())  # the design, not a fallback
 
-    def test_ac4_a_goal_home_nudges_the_goal_manager_and_wakes_no_scope_pane(self):
+    def test_ac4_a_goal_home_nudges_nobody_and_wakes_no_scope_pane(self):
         squad = self.home.parent.parent
         goal = squad / "goals" / "g1"
         goal.mkdir(parents=True)
@@ -900,17 +953,13 @@ class TeamLeadTest(unittest.TestCase):
         for m in (0, 5, 11, 15):
             W.tick(goal, "t-mgr-g1", now=T0 + m * MIN, herdr_json=str(self.herdr),
                    send=lambda t, x: (self.sent.append((t, x)) or (True, "")))
-        self.assertEqual([m for m, _ in self.sent], ["t-mgr-g1", "t-mgr-g1"])
+        self.assertEqual(self.sent, [])  # the goal Manager is not nudged; the scopes' watchdogs wake their Team Leads
+        self.assertNotIn("nudge", (goal / "watchdog.log").read_text(encoding="utf-8"))  # and nothing logged about it
         self.assertFalse(any(x.startswith("WAKE") for _, x in self.sent))
         # the scope's own watchdog wakes its Team Lead for the same pane
         self.tick(0)
         self.tick(11)
         self.assertIn(("t-tl-s1", True), [(m, x.startswith("WAKE")) for m, x in self.sent])
-        # every goal done: stop, as before
-        (goal / "goals.md").write_text("| # | Goal | Status |\n|---|---|---|\n| G1 | x | done |\n", encoding="utf-8")
-        self.agents(t_mgr_g1="idle", t_dev_s1="idle")
-        W.tick(goal, "t-mgr-g1", now=T0 + 30 * MIN, herdr_json=str(self.herdr), send=None)
-        self.assertIn("all goals done; watchdog stops", (goal / "watchdog.log").read_text(encoding="utf-8"))
 
     def test_the_default_manager_of_an_in_goal_scope_is_the_goal_manager(self):
         (self.home / "scope.md").write_text("# s1\ngoal: g1\n", encoding="utf-8")

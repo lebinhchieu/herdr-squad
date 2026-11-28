@@ -37,4 +37,11 @@ if [[ -d $home ]]; then
   "$(dirname "$(readlink -f "$0")")/squad-event" "$home" retire "$name" "${row_role:-}" "${row_scope:-}" 2>/dev/null \
     || echo "warning: could not write the retire event to $home/usage-events.jsonl; going on" >&2
 fi
+# The last agent of the home's roster gone: stop its watchdog (its herdr tab closes); the next squad-spawn into the home starts
+# one. A goal Manager has no $SCOPE_DIR: the watchdog finds the scope whose roster lists the agent. A failure only warns.
+wd_home=${SCOPE_DIR:-${GOAL_DIR:-}}
+if [[ -n $wd_home && -d $wd_home ]]; then
+  python3 "$(dirname "$(readlink -f "$0")")/squad-watchdog" stop --if-pod-gone --gone "$name" --agent "$name" --home "$wd_home" >/dev/null 2>&1 \
+    || echo "warning: could not stop the watchdog of $wd_home; going on" >&2
+fi
 jq -n --arg name "$name" --arg pane "$pane" '{name:$name, pane:$pane, status:"retired"}'
