@@ -552,7 +552,16 @@ start_err=$(herdr agent start "$name" --kind claude --pane "$pane" --timeout 120
     # herdr found no shell prompt in the new pane. On Windows it only hooks PowerShell, so a Git Bash
     # default_shell lands here. Do what `agent start` would: type the command into the pane, wait until herdr
     # detects Claude there, then give the agent its name. The pane already holds the SQUAD_* env (--env above).
-    printf -v claude_cmd '%q ' claude "${claude_args[@]}"
+    # The pane's shell may be PowerShell, where `printf %q` (a space as backslash-space, a comma as backslash-comma) splits a
+    # path at its space. Single quotes mean the same in PowerShell and in bash; only an embedded quote is written differently.
+    q="'"
+    pane_title=$(herdr pane get "$pane" 2>/dev/null | jq -r '.result.pane.terminal_title // empty' 2>/dev/null) || pane_title=""
+    if [[ ${pane_title,,} == *pwsh* || ${pane_title,,} == *powershell* ]]; then sq_inner="$q$q"; else sq_inner="'\\''"; fi
+    claude_cmd="claude"
+    for a in "${claude_args[@]}"; do
+      if [[ $a =~ ^[A-Za-z0-9_./:=@%+-]+$ ]]; then claude_cmd+=" $a"; else claude_cmd+=" $q${a//"$q"/$sq_inner}$q"; fi
+    done
+    claude_cmd+=" "
     herdr pane run "$pane" "$claude_cmd" >/dev/null 2>&1 || start_err="$start_err (pane run failed)"
     ready=0
     for _ in $(seq 1 120); do

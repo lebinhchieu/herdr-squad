@@ -201,6 +201,15 @@ class SpawnDryRunTest(unittest.TestCase):
         self.assertFalse(marker.exists(), r.stderr)
         self.assertIs(json.loads(r.stdout)["started"], True)
 
+    def test_busy_pane_fallback_types_a_command_a_powershell_pane_can_read(self):
+        r"""0.11.6: `printf %q` typed `Guardian\ -\ Learn` and `project\,local` into a PowerShell pane, which split the path."""
+        self.env.update(BUSY_START="1", PANE_TITLE="C:/Program Files/PowerShell/pwsh.exe")
+        r = self._spawn_with_status("idle", "")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        [typed] = [l for l in self.log.read_text(encoding="utf-8").splitlines() if l.startswith("pane run p-new ")]
+        self.assertIn("'project,local'", typed)
+        self.assertNotRegex(typed, r"\\[ ,]")   # no backslash escapes
+
     def test_working_from_another_message_is_not_a_start(self):
         """The gap of 0.11.3: a cross-session message makes the agent `working` while its prompt is only typed."""
         self.env.update(SQUAD_NAME="tl-1", CLAUDE_CONFIG_DIR=str(Path(self.tmp.name) / "cfg"),

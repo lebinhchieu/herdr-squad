@@ -72,6 +72,7 @@ def squad_home(root, process=None, scope=None):
 #   AGENT_STATUS  status `agent get` reports (a test that sets it also sees a started agent as up; without it `agent get` gives `working`)   AGENT_STATUS_AFTER_KEYS  status once `agent send-keys <name>` was logged KEYS_NEEDED times (default 1)   READY_AFTER_GETS  `interactive_ready` is null for the first N `agent get <name>` calls
 #   TRANSCRIPT_TEXT  with CLAUDE_CONFIG_DIR: `agent get` writes it as the started agent's transcript (a message that is not the prompt)
 #   LIVE / DEAD  space-separated agent names that are (not) found; the rest follows the mode
+#   BUSY_START  `agent start` fails with agent_pane_busy (the fallback types the command with `pane run`); PANE_TITLE  the terminal title `pane get` reports
 #   FAIL_PROMPT  agents whose `agent prompt --wait` fails (no DONE)   FAIL_RENAME  `tab rename` fails        PANES  a table "pane tab agent" that agent get / tab close / pane close use
 _FAKE_HERDR = r"""#!/usr/bin/env bash
 [[ -n ${HERDR_LOG:-} ]] && echo "$@" >> "$HERDR_LOG"
@@ -99,6 +100,8 @@ case "$1 $2" in
     ir=true
     [[ -n ${READY_AFTER_GETS:-} && -n ${HERDR_LOG:-} ]] && (( $(grep -c "^agent get $3\$" "$HERDR_LOG") <= READY_AFTER_GETS )) && ir=null
     echo "{\"result\":{\"agent\":{\"name\":\"$3\",\"interactive_ready\":$ir,\"pane_id\":\"p-$3\",\"tab_id\":\"tab-$3\",\"agent_status\":\"$ast\"}}}" ;;
+  "agent start") [[ -n ${BUSY_START:-} ]] && { echo '{"error":{"code":"agent_pane_busy"}}'; exit 1; } ;;
+  "pane get") echo "{\"result\":{\"pane\":{\"agent\":\"claude\",\"terminal_title\":\"${PANE_TITLE:-}\"}}}" ;;
   "agent prompt") [[ " ${FAIL_PROMPT:-} " == *" $3 "* ]] && { echo timeout >&2; exit 1; } ;;
   "tab create") echo '{"result":{"root_pane":{"pane_id":"p-new"},"tab":{"tab_id":"t-new"}}}' ;;
   "tab rename") [[ -n ${FAIL_RENAME:-} ]] && { echo boom >&2; exit 1; } ;;

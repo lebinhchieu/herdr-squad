@@ -1,3 +1,12 @@
+## v38 — 2026-11-29
+
+Plugin 0.11.7. `squad-spawn` types a command a PowerShell pane can read; no rule changes.
+
+changed:
+- `squad-spawn` (the `agent_pane_busy` fallback that types the `claude` command into the pane with `herdr pane run`): every argument that is not plain is single-quoted, and an embedded quote is written for the pane's shell (`''` in PowerShell, `'\''` in bash). why: `printf %q` wrote `Guardian\ -\ Learn` and `project\,local`, which PowerShell does not read as escapes, so a repo path with a space split at the space and `claude` stopped with `Cannot use settings file (EISDIR ...)` (seen starting the game-balance Manager in `Guardian - Learn`).
+
+Deploy (Chieu): merge; `claude plugin update` to 0.11.7; re-pin squads. No `/squad:squad-process-update` run is needed. Rollback: revert the merge.
+
 ## v37 — 2026-11-29
 
 Plugin 0.11.6. The watchdog stops when its home has nobody left, and a goal home stops nudging; no rule changes.
