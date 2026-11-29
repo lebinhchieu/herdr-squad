@@ -147,7 +147,7 @@ def name_workspace(name):
     if os.environ.get("HERDR_ENV") != "1" or not ws:
         return
     try:
-        r = subprocess.run(["herdr", "workspace", "rename", ws, name], capture_output=True, text=True, timeout=10,
+        r = subprocess.run([squadio.herdr_bin(), "workspace", "rename", ws, name], capture_output=True, text=True, timeout=10,
                            encoding="utf-8", errors="replace")
     except (OSError, subprocess.TimeoutExpired) as e:
         print(f"workspace not renamed: {e}", file=sys.stderr)

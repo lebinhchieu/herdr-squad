@@ -136,12 +136,12 @@ log_respawn() {
     { flock 9 2>/dev/null; printf '%s\n' "$record" >&9; } 9>>"$log" || return 1
   else
     held=
-    n=0
+    n=$SECONDS  # the wait is 5 s of wall clock: a process start costs tens of ms on Windows
     until mkdir "$log.lock" 2>/dev/null; do
-      (( ++n > 250 )) && { rmdir "$log.lock" 2>/dev/null; break; }
+      (( SECONDS - n >= 5 )) && { rmdir "$log.lock" 2>/dev/null; break; }
       sleep 0.02
     done
-    (( n <= 250 )) && held=1
+    (( SECONDS - n < 5 )) && held=1
     { printf '%s\n' "$record" >&9; } 9>>"$log" || rc=1
     [[ -z $held ]] || rmdir "$log.lock" 2>/dev/null
     return $rc

@@ -4,12 +4,14 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 import winlaunch
+import squadio
 from squadtest import BIN, clean_env, fake_herdr, git, load_cli
 
 _DEV = json.loads((BIN.parent / "templates/squad/settings/dev.json").read_text(encoding="utf-8"))
@@ -33,8 +35,9 @@ class RespawnTest(unittest.TestCase):
         self.log = self.root / "herdr.log"
         self.env = clean_env()
         self.env.update(HERDR_ENV="1", SQUAD_DIR=str(self.squad), HERDR_LOG=str(self.log),
-                        PATH=f"{fake}:{os.environ['PATH']}")
+                        PATH=f"{fake}{os.pathsep}{os.environ['PATH']}")
 
+        self.real_bash = squadio.pick_bash(shutil.which, os.path.exists, os.name == "nt", os.environ.get("SystemRoot", ""))
         self.put_notes("dev-1")  # squad-respawn refuses an agent without fresh notes
 
     def tearDown(self):
@@ -307,7 +310,12 @@ class RespawnTest(unittest.TestCase):
         for name in ("bash", "sh", "env", "basename", "ls", "jq", "date", "find", "stat", "wc", "tr", "sed", "dirname", "readlink", "sleep",
                      "mkdir", "rmdir", "cat", "python3", "awk", "grep", "git", "head", "tail", "cut", "sort", "mv", "rm", "uname", "id"):
             found = shutil.which(name)
-            if found:
+            if os.name == "nt":  # no symlink privilege: a one-line sh wrapper stands for each tool; Git's own tools win over System32's bash
+                usr = next((p / "usr" / "bin" for p in Path(self.real_bash).parents if (p / "usr" / "bin").is_dir()), None)
+                found = next((str(c) for c in (usr / f"{name}.exe",) if usr and c.exists()), found) if name != "python3" else sys.executable
+                if found:
+                    (tools / name).write_text(f'#!/bin/sh\nexec "{Path(found).as_posix()}" "$@"\n', encoding="utf-8", newline="\n")
+            elif found:
                 (tools / name).symlink_to(found)
         shutil.copy(self.root / "fakebin" / "herdr", tools / "herdr")
         env = dict(self.env, PATH=str(tools))

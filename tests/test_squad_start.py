@@ -12,6 +12,7 @@ from unittest import mock
 from pathlib import Path
 
 import winlaunch
+import squadio
 from squadtest import BIN, ROOT, clean_env, fake_herdr, load_cli
 
 SCRIPT = BIN / "squad-start"
@@ -35,7 +36,7 @@ class StartTest(unittest.TestCase):
         fake_herdr(fake)
         self.log = self.root / "herdr.log"
         self.env = clean_env()
-        self.env.update(HERDR_ENV="1", SQUAD_DIR=str(self.squad), HERDR_LOG=str(self.log), PATH=f"{fake}:{os.environ['PATH']}",
+        self.env.update(HERDR_ENV="1", SQUAD_DIR=str(self.squad), HERDR_LOG=str(self.log), PATH=f"{fake}{os.pathsep}{os.environ['PATH']}",
                         PYTHONDONTWRITEBYTECODE="1")  # clean_env turns the watchdog off; a test that wants it pops SQUAD_WATCHDOG
 
     def tearDown(self):
@@ -66,7 +67,7 @@ class StartTest(unittest.TestCase):
         self.assertTrue((sc / "escalations.md").exists())
         h = self.herdr()
         self.assertIn("--label 🦀 Manager", h)
-        self.assertIn(f"SCOPE_DIR={sc}", h)
+        self.assertIn(f"SCOPE_DIR={sc.as_posix()}", h)
         self.assertIn("scope.md", next(l for l in h.splitlines() if l.startswith("agent prompt")))
         self.assertIn("| t-mgr-sec04 | manager | sec04 |", (sc / "roster.md").read_text(encoding="utf-8"))
 
@@ -94,7 +95,7 @@ class StartTest(unittest.TestCase):
         calls = self.root / "herdr-calls.log"
         f = self.root / "fakebin" / "herdr"
         head, _ = f.read_text(encoding="utf-8").rsplit("exit 0\n", 1)
-        f.write_text(head + f'echo "$@" >> {calls}\nexit 0\n', encoding="utf-8", newline="\n")
+        f.write_text(head + f'echo "$@" >> {calls.as_posix()}\nexit 0\n', encoding="utf-8", newline="\n")
         for text, kind, name, extra in (("Task one", "scopes", "one", ()), ("goal: Big", "goals", "big", ()),
                                         ("Tabs", "scopes", "s1", ("--in-goal", "big"))):
             self.assertEqual(self.start(text, "--name", name, *extra).returncode, 0)
@@ -140,7 +141,7 @@ class StartTest(unittest.TestCase):
         self.assertNotIn("goal:", (g / "goal.md").read_text(encoding="utf-8").splitlines()[2])  # the prefix is not part of the brief
         for p in ("shared/decisions.md", "shared/summaries", "shared/contracts", "roles", "roster.md", "escalations.md"):
             self.assertTrue((g / p).exists(), p)
-        self.assertIn(f"GOAL_DIR={g}", self.herdr())
+        self.assertIn(f"GOAL_DIR={g.as_posix()}", self.herdr())
         self.assertNotIn("SCOPE_DIR", self.herdr())
         self.assertIn("| t-mgr-settings | manager |", (g / "roster.md").read_text(encoding="utf-8"))
 
@@ -220,7 +221,7 @@ class StartTest(unittest.TestCase):
         self.assertNotIn("board", json.loads(r.stdout))
         self.assertEqual((sc / "tasks" / "T-1.md").read_text(encoding="utf-8"), "keep me")
         h = self.herdr()
-        self.assertIn(f"SCOPE_DIR={sc}", h)
+        self.assertIn(f"SCOPE_DIR={sc.as_posix()}", h)
         prompt = next(l for l in h.splitlines() if l.startswith("agent prompt"))
         self.assertIn("RESPAWN", prompt)
         self.assertIn("roles/t-mgr-one.notes.md", prompt)
@@ -230,7 +231,7 @@ class StartTest(unittest.TestCase):
         self.log.unlink()
         r = self.start("--resume", "g1")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn(f"GOAL_DIR={self.squad / 'goals' / 'g1'}", self.herdr())
+        self.assertIn(f"GOAL_DIR={(self.squad / 'goals' / 'g1').as_posix()}", self.herdr())
 
     def test_resume_refuses_a_scope_that_belongs_to_a_goal_unknown_names_and_extra_text(self):
         self.start("goal: Rebuild", "--name", "g1")
@@ -456,11 +457,17 @@ class LauncherTest(unittest.TestCase):
 
     def setUp(self):
         StartTest.setUp(self)
-        self.real_bash = shutil.which("bash")
+        self.real_bash = squadio.pick_bash(shutil.which, os.path.exists, os.name == "nt", os.environ.get("SystemRoot", ""))
         self.argv = self.root / "bash.argv"
         stub = self.root / "fakebin" / "bash"
-        stub.write_text(f'#!{self.real_bash}\n[ -e "$BASH_ARGV_LOG" ] || printf "%s\\n" "$@" > "$BASH_ARGV_LOG"\nexec {self.real_bash} "$@"\n', encoding="utf-8")
+        if os.name == "nt":  # a bare `bash` is found only as bash.cmd/.exe here, and Windows cannot run an extensionless stub
+            stub = stub.with_suffix(".cmd")
+            stub.write_text('@echo off\r\nif not exist "%BASH_ARGV_LOG%" (\r\n  echo %~1>"%BASH_ARGV_LOG%"\r\n  echo %~2>>"%BASH_ARGV_LOG%"\r\n'
+                            f'  echo %~3>>"%BASH_ARGV_LOG%"\r\n)\r\n"{self.real_bash}" %*\r\n', encoding="utf-8", newline="")
+        else:
+            stub.write_text(f'#!{self.real_bash}\n[ -e "$BASH_ARGV_LOG" ] || printf "%s\\n" "$@" > "$BASH_ARGV_LOG"\nexec {self.real_bash} "$@"\n', encoding="utf-8")
         stub.chmod(0o755)
+        self.stub = stub
         self.env["BASH_ARGV_LOG"] = str(self.argv)
 
     tearDown = StartTest.tearDown
@@ -481,7 +488,7 @@ class LauncherTest(unittest.TestCase):
         self.assertEqual(self.start("Task one", "--name", "one").returncode, 0)
         self.log.unlink()
         self.env.update(HERDR_WORKSPACE_ID="wK", PATH=str(self.root / "fakebin"))
-        (self.root / "fakebin" / "bash").unlink()
+        self.stub.unlink()
         for args, made in ((("Task two", "--name", "two"), "two"), (("--resume", "one"), None)):
             with self.subTest(args=args):
                 r = run_child([winlaunch.python(), str(SCRIPT), *args], env=self.env)
@@ -497,7 +504,7 @@ class LauncherTest(unittest.TestCase):
 
     def test_dry_run_needs_no_bash(self):
         self.env["PATH"] = str(self.root / "fakebin")
-        (self.root / "fakebin" / "bash").unlink()
+        self.stub.unlink()
         r = run_child([winlaunch.python(), str(SCRIPT), "x", "--name", "one", "--dry-run"],
                            env=self.env)
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -523,7 +530,7 @@ class LauncherTest(unittest.TestCase):
         self.assertEqual(self.start("Task one", "--name", "one").returncode, 0)
         r = self.start("--resume", "one")
         self.assertEqual(r.returncode, 0, r.stderr)
-        want = str(squad / "scopes" / "one").encode("utf-8", "surrogateescape").decode("utf-8")
+        want = (squad / "scopes" / "one").as_posix().encode("utf-8", "surrogateescape").decode("utf-8")
         self.assertIn(f"SCOPE_DIR={want}", self.herdr())
 
 
@@ -583,7 +590,10 @@ class WatchdogTabTest(unittest.TestCase):
         self.assertEqual(create, ["herdr", "tab", "create", "--cwd", str(self.home), "--label", "watchdog", "--no-focus", "--workspace", "w4G"])
         self.assertLessEqual(kw["timeout"], 10)
         self.assertEqual(run[:4], ["herdr", "pane", "run", "w4G:pD"])
-        self.assertRegex(run[4], r"^exec .*squad-watchdog run --home .*one --manager t-mgr-one$")  # exec: the tab closes when it ends
+        if os.name == "nt":  # a PowerShell pane: `; exit` closes the tab when the watchdog ends
+            self.assertRegex(run[4], r"^& '.*' '.*squad-watchdog' 'run' '--home' '.*one' '--manager' 't-mgr-one'; exit$")
+        else:
+            self.assertRegex(run[4], r"^exec .*squad-watchdog run --home .*one --manager t-mgr-one$")  # exec: the tab closes when it ends
         self.assertEqual(self.popen, [])
 
     def test_windows_types_a_powershell_command_that_exits(self):
