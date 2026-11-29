@@ -1074,6 +1074,13 @@ class ColdCacheTest(unittest.TestCase):
         self.assertEqual(len(self.calls), 1)
         self.assertIn("cold-cache: respawn lazy failed t-dev-s1: timeout", self.log())
 
+    def test_respawn_runs_the_bash_script_through_bash_on_windows(self):
+        """0.11.8: subprocess.run of the bash script failed with WinError 193, so no Manager was ever respawned on Windows."""
+        argv = ["C:/p/bin/squad-respawn", "t-mgr-s1", "--lazy"]
+        self.assertEqual(W.bash_argv(argv, nt=True, pick=lambda: "C:/Git/bin/bash.exe"), ["C:/Git/bin/bash.exe"] + argv)
+        self.assertIsNone(W.bash_argv(argv, nt=True, pick=lambda: None))
+        self.assertEqual(W.bash_argv(argv, nt=False), argv)
+
     # AC10
     def test_a_goal_home_respawns_its_own_manager_with_goal_dir_and_no_scope_dir(self):
         goal = self.home.parent.parent / "goals" / "g1"

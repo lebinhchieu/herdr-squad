@@ -614,8 +614,20 @@ def unsent_pass(home, manager, team_lead, snap, now, send, st):
     st["unsent_sent"] = {n: m for n, m in sent.items() if n in live}
 
 
+def bash_argv(argv, nt=None, pick=None):
+    """argv for a bash script: on Windows the script cannot be run directly (WinError 193), so Git for Windows' bash goes first.
+    -> the argv, or None on Windows when no bash is found."""
+    if not (os.name == "nt" if nt is None else nt):
+        return argv
+    bash = (pick or (lambda: squadio.pick_bash(shutil.which, os.path.exists, True, os.environ.get("SystemRoot", ""))))()
+    return [bash] + argv if bash else None
+
+
 def respawn(argv, env, timeout):
     """-> (ok, reason): run `squad-respawn <name> --lazy` (the cold-cache pass; tests pass a fake)."""
+    argv = bash_argv(argv)
+    if argv is None:
+        return False, "bash not found (install Git for Windows or add its bin folder to PATH)"
     try:
         r = subprocess.run(argv, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
     except subprocess.TimeoutExpired:
