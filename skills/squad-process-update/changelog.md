@@ -4,6 +4,7 @@ Plugin 0.11.8. The watchdog's lazy respawn runs on Windows; no rule changes.
 
 changed:
 - `squad-watchdog` (cold-cache pass): `squad-respawn <name> --lazy` is run through Git for Windows' bash on Windows (`bash_argv`); other hosts are unchanged. A missing bash is logged as `respawn lazy failed ...: bash not found`. why: the script was run directly and failed with `[WinError 193] %1 is not a valid Win32 application`, so no idle session was ever respawned after its COLD CACHE notes (seen on the game-balance Manager in `Guardian - Learn`: prompted, notes written, never restarted).
+- `squadio.herdr_bin()` (used by `squad-watchdog` and `squad-start` to run `herdr`): a `herdr.cmd`/`.bat` on PATH is run by its path, else the bare name as before. why: a bare name never finds a `.cmd` shim on Windows, so the tests' fake `herdr` could not be used and the watchdog tests called the real one. No change for a real `herdr.exe`.
 
 Deploy (Chieu): merge; `claude plugin update` to 0.11.8. No `/squad:squad-process-update` run is needed. Live watchdogs keep the old code until they stop (`squad-watchdog stop`, then the next spawn starts one). Rollback: revert the merge.
 

@@ -38,6 +38,12 @@ def pick_bash(which, exists, nt, system_root):
     return None
 
 
+def herdr_bin():
+    """What to run for `herdr`: a bare name never finds a herdr.cmd/.bat shim on Windows, so a shim on PATH is used by its path; else the bare name."""
+    found = shutil.which("herdr")
+    return found if found and found.lower().endswith((".cmd", ".bat")) else "herdr"
+
+
 def need_bash():
     bash = pick_bash(shutil.which, os.path.exists, os.name == "nt", os.environ.get("SystemRoot", ""))
     if not bash:

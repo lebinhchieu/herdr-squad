@@ -496,7 +496,7 @@ def decide(st, snap, now, sleep_enabled, sleep_after=SLEEP_AFTER_MIN * 60, bg_ma
 def send(manager, text):
     """-> (ok, reason)."""
     try:
-        r = subprocess.run(["herdr", "agent", "prompt", manager, text], capture_output=True, text=True, encoding="utf-8",
+        r = subprocess.run([squadio.herdr_bin(), "agent", "prompt", manager, text], capture_output=True, text=True, encoding="utf-8",
                            errors="replace", timeout=30)
     except (OSError, subprocess.SubprocessError) as e:
         return False, str(e)

@@ -8,7 +8,7 @@ from unittest import mock
 from pathlib import Path
 
 import winlaunch
-from squadtest import BIN, clean_env, load_cli
+from squadtest import BIN, clean_env, herdr_shim, load_cli
 
 W = load_cli("squad-watchdog")
 T0 = 1_800_000_000.0
@@ -391,10 +391,11 @@ class WatchdogTest(unittest.TestCase):
         fake.mkdir()
         (fake / "herdr").write_text('#!/usr/bin/env bash\necho "$@" >> "$HERDR_LOG"\n', encoding="utf-8", newline="\n")
         (fake / "herdr").chmod(0o755)
+        herdr_shim(fake)
         log = Path(self.tmp.name) / "h.log"
         self.tickets(t03="ready")
         self.agents(t_mgr_s1="idle")
-        env = clean_env(HERDR_LOG=str(log), PATH=f"{fake}:{os.environ['PATH']}", PYTHONDONTWRITEBYTECODE="1")
+        env = clean_env(HERDR_LOG=str(log), PATH=f"{fake}{os.pathsep}{os.environ['PATH']}", PYTHONDONTWRITEBYTECODE="1")
         # the state says the spell began 20 minutes ago: both nudges are due; a running watchdog (pid 4242) owns the home
         beat = time.time()
         (self.home / "watchdog.state.json").write_text(json.dumps({"idle_since": 0, "nudged": [], "beat": beat, "pid": 4242}), encoding="utf-8")
@@ -500,7 +501,7 @@ class WakeTest(WatchdogTest):
         bindir.mkdir()
         fake_herdr(bindir)
         hlog = Path(self.tmp.name) / "h.log"
-        env = clean_env(PYTHONDONTWRITEBYTECODE="1", HERDR_ENV="1", HERDR_LOG=str(hlog), PATH=f"{bindir}:{os.environ['PATH']}")
+        env = clean_env(PYTHONDONTWRITEBYTECODE="1", HERDR_ENV="1", HERDR_LOG=str(hlog), PATH=f"{bindir}{os.pathsep}{os.environ['PATH']}")
         env.pop("SQUAD_WATCHDOG", None)
         def run(*a):
             return winlaunch.run_script(str(BIN / "squad-watchdog"), list(a) + ["--home", str(self.home)], env, utf8=True,

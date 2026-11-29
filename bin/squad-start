@@ -179,7 +179,7 @@ def pane_command(argv, windows=None):
 
 def herdr_json(args):
     """Run herdr with a list argv and a timeout -> parsed JSON; raises OSError, SubprocessError or ValueError."""
-    r = subprocess.run(["herdr", *args], capture_output=True, text=True, timeout=10, encoding="utf-8", errors="replace")
+    r = subprocess.run([squadio.herdr_bin(), *args], capture_output=True, text=True, timeout=10, encoding="utf-8", errors="replace")
     if r.returncode != 0:
         raise OSError((r.stderr.strip().splitlines() or ["herdr refused"])[-1])
     return json.loads(r.stdout) if r.stdout.strip() else {}

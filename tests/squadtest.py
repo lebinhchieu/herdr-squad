@@ -119,7 +119,18 @@ def fake_herdr(dir, mode="dead"):
     path = Path(dir) / "herdr"
     path.write_text(_FAKE_HERDR.replace("@UP@", "1" if mode == "live" else "0"), encoding="utf-8", newline="\n")
     path.chmod(0o755)
+    herdr_shim(dir)
     return path
+
+
+def herdr_shim(dir):
+    """Windows: Python's subprocess finds `herdr` only as herdr.cmd/.exe, never as an extensionless script. Write a
+    `herdr.cmd` that runs the bash script `<dir>/herdr` through Git for Windows' bash. No-op elsewhere."""
+    if os.name != "nt":
+        return
+    import squadio
+    bash = squadio.pick_bash(shutil.which, os.path.exists, True, os.environ.get("SystemRoot", ""))
+    (Path(dir) / "herdr.cmd").write_text('@"%s" "%%~dp0herdr" %%*\r\n' % bash.replace("/", "\\"), encoding="utf-8", newline="")
 
 
 # --- plugin copy -------------------------------------------------------------------------------------------------
