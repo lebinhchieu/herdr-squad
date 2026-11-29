@@ -5,6 +5,9 @@ Plugin 0.11.8. The watchdog's lazy respawn runs on Windows; no rule changes.
 changed:
 - `squad-watchdog` (cold-cache pass): `squad-respawn <name> --lazy` is run through Git for Windows' bash on Windows (`bash_argv`); other hosts are unchanged. A missing bash is logged as `respawn lazy failed ...: bash not found`. why: the script was run directly and failed with `[WinError 193] %1 is not a valid Win32 application`, so no idle session was ever respawned after its COLD CACHE notes (seen on the game-balance Manager in `Guardian - Learn`: prompted, notes written, never restarted).
 - `squadio.herdr_bin()` (used by `squad-watchdog` and `squad-start` to run `herdr`): a `herdr.cmd`/`.bat` on PATH is run by its path, else the bare name as before. why: a bare name never finds a `.cmd` shim on Windows, so the tests' fake `herdr` could not be used and the watchdog tests called the real one. No change for a real `herdr.exe`.
+- `squad-usage-hook` (Windows): the two `jq` reads drop the CR that `jq.exe` ends its lines with. why: the last field (the transcript path) was a lone CR, `squad-usage` failed on it, and the cost-rule notice (`fresh`, the 600k line) never fired on Windows.
+- `squad-usage-hook`, `squad-respawn`, `squad-event`, `squad-log-message` (hosts without `flock`): the mkdir-lock wait is 5 s of wall clock (`SECONDS`), not 250 loops of `sleep 0.02`. why: a loop costs tens of ms on Windows, so the wait took minutes. No change on Linux and WSL, which have `flock`.
+- `squad-start`: the workspace rename also runs `herdr` through `herdr_bin()`.
 
 Deploy (Chieu): merge; `claude plugin update` to 0.11.8. No `/squad:squad-process-update` run is needed. Live watchdogs keep the old code until they stop (`squad-watchdog stop`, then the next spawn starts one). Rollback: revert the merge.
 
