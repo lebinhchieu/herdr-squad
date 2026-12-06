@@ -69,18 +69,23 @@ def title_of(text, nn, stem=""):
     return re.sub(r"^\d+-?", "", stem) or stem
 
 
+STATUS_LINES = 30   # how far down a ticket file `Status:` may sit (a ticket with a long context block has it at line 20+)
+_MD = "*_`"          # markdown the key or the value may be wrapped in: **Status:** ready, __Status__: ready, `ready`
+
+
 def status_of(text):
-    """`Status:` value in the first 12 lines (else the `State:` value), lowercase, first word only."""
-    lines = (text or "").splitlines()[:12]
+    """`Status:` value in the first 30 lines (else the `State:` value), lowercase, first word only. The key may carry markdown:
+    `Status:`, `**Status:** ready`, `**Status**: ready`, `- Status: ready`, `> **State:** ready`."""
+    lines = (text or "").splitlines()[:STATUS_LINES]
     for key in ("Status", "State"):
         for line in lines:
-            m = re.match(r"^" + key + r":[ \t]*(.*)$", line)
+            m = re.match(r"^[ \t>]*(?:[-*+][ \t]+)?[" + re.escape(_MD) + r"]*" + key + r"[" + re.escape(_MD) + r"]*[ \t]*:[ \t]*(.*)$", line)
             if m:
-                v = m.group(1).strip().lower()
+                v = m.group(1).strip().lstrip(_MD + " \t").lower()
                 for phrase in ("handed in", "in progress"):
                     if v.startswith(phrase):
                         return phrase
-                w = re.match(r"[^\s,;:(]*", v)
+                w = re.match(r"[^\s,;:(" + re.escape(_MD) + r"]*", v)
                 return w.group(0)
     return ""
 
