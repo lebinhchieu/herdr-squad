@@ -1,3 +1,14 @@
+## v40 — 2026-12-06
+
+Plugin 0.11.9. The watchdog wakes a Team Lead whose tickets have no readable status; no rule changes.
+
+changed:
+- `squadtickets.status_of`: reads `Status:` (else `State:`) with optional markdown (`**Status:** ready`, `**Status**: ready`, `- Status: ready`, backticks around the value) and looks in the first 30 lines, not 12. why: the squad's ticket files use bold `**Status:**`, and one had it at line 22, so every status read as empty.
+- `squad-watchdog`: a ticket waits when it has not passed (event store, a `passed`/`done`/`merged` status, or a `merged` event) and its status is open or unknown (empty), not only when it is a known open word. The 5 and 15 minute nudges and the `blind` line (once per spell) now follow for a scope with no readable status; the text says `no status`. why: scope baltune3 (game-balance) logged `blind` once on 2026-12-03 and never nudged; its Team Lead said "next: I spawn the Developer for ticket 06", ended its turn and sat idle for 7.7 h.
+- `squad-watchdog` (goal home, ADR 0037 amended): after 20 idle minutes it sends ONE message per scope and spell to the Team Lead of each scope with a waiting ticket whose own watchdog sent no nudge since the spell began (the goal Manager when that Team Lead is absent or blocked). Log line `fallback 20 min to ...`. A goal that waits on Chieu with no waiting ticket is still never nudged; nothing goes into a `blocked` pane. why: the goal watchdog saw the 7.7 h idle spell and had to stay silent.
+
+Deploy (Chieu): merge; `claude plugin update` to 0.11.9; re-pin squads (`squad-process homes --check`). No `/squad:squad-process-update` run is needed. Live watchdogs keep the old code until they stop (`squad-watchdog stop`, then the next spawn starts one). Rollback: revert the merge.
+
 ## v39 — 2026-11-29
 
 Plugin 0.11.8. The watchdog's lazy respawn runs on Windows; no rule changes.

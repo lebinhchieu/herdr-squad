@@ -962,6 +962,46 @@ class TeamLeadTest(unittest.TestCase):
         self.tick(11)
         self.assertIn(("t-tl-s1", True), [(m, x.startswith("WAKE")) for m, x in self.sent])
 
+    def test_tickets_with_no_readable_status_wait_so_the_idle_spell_starts_and_nudges_but_a_passed_one_never_waits(self):
+        for n in ("03", "04", "05"):  # the 2026-12-05 stall: a status the old reader could not see, so nobody was ever told
+            (self.home / "tasks" / f"{n}.md").write_text("# T\n\nno status line\n", encoding="utf-8")
+        self.up()
+        snap = W.snapshot(self.home, str(self.herdr))
+        self.assertEqual([t["status"] for t in snap["tickets"]], ["", "", ""])
+        st, ev = W.decide({}, snap, T0, False)
+        self.assertEqual([e[0] for e in ev], ["start", "blind"])
+        self.assertEqual([e[0] for e in W.decide(st, snap, T0 + 5 * MIN, False)[1]], ["nudge"])
+        snap["tickets"][0]["passed"] = True  # the event store says passed while the file says nothing (or still `ready`)
+        self.assertEqual(len(W.waiting(snap)), 2)
+        for t in snap["tickets"]:
+            t["passed"] = True
+        self.assertEqual(W.waiting(snap), [])
+
+    def test_a_goal_home_nudges_a_scope_team_lead_once_after_20_idle_minutes_unless_the_scope_watchdog_already_did(self):
+        squad = self.home.parent.parent
+        goal = squad / "goals" / "g1"
+        goal.mkdir(parents=True)
+        (goal / "goal.md").write_text("# g1\n", encoding="utf-8")
+        (goal / "roster.md").write_text(ROSTER.replace("s1", "g1"), encoding="utf-8")
+        (goal / "goals.md").write_text("| # | Goal | Status |\n|---|---|---|\n| G1 | x | in progress |\n", encoding="utf-8")
+        (self.home / "scope.md").write_text("# s1\ngoal: g1\n", encoding="utf-8")
+        self.tickets(t03="ready")
+        self.up()
+        scope_log = self.home / "watchdog.log"
+        scope_log.write_text(f"{W.iso(T0 + 5 * MIN)} nudge 5 min to t-tl-s1: sent: WATCHDOG\n", encoding="utf-8")
+
+        def goal_tick(m):
+            W.tick(goal, "t-mgr-g1", now=T0 + m * MIN, herdr_json=str(self.herdr), send=lambda t, x: (self.sent.append((t, x)) or (True, "")))
+        for m in (0, 20, 21):
+            goal_tick(m)
+        self.assertEqual(self.sent, [])  # the scope's watchdog nudged inside the spell: nothing to add
+        scope_log.write_text(f"{W.iso(T0 - 5 * MIN)} nudge 5 min to t-tl-s1: sent: WATCHDOG\n", encoding="utf-8")  # an older spell: no longer counts
+        for m in (22, 23):
+            goal_tick(m)
+        self.assertEqual([t for t, _ in self.sent], ["t-tl-s1"])  # once, to the Team Lead, not the goal Manager
+        self.assertIn("Waiting: 03 ready", self.sent[0][1])
+        self.assertIn("fallback 20 min to t-tl-s1 (s1): sent:", (goal / "watchdog.log").read_text(encoding="utf-8"))
+
     def test_the_default_manager_of_an_in_goal_scope_is_the_goal_manager(self):
         (self.home / "scope.md").write_text("# s1\ngoal: g1\n", encoding="utf-8")
         self.assertEqual(W.default_manager(self.home), "t-mgr-g1")
