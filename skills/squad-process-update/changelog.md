@@ -1,3 +1,20 @@
+## v40 — unreleased
+
+Process skills: process text can reach a role as a Claude Code skill. The plugin ships the mechanism and no process skill yet.
+
+added:
+- Skill folders: `templates/squad/skills/` (the plugin set, pinned with the plugin) and `<squad>/skills/` (the squad's adds and overrides, live), one `sq-<name>/SKILL.md` each, targeted by `squad-roles` and `squad-when`. `squad-init` seeds `<squad>/skills/README.md`. why: a squad needs a place to add, override or drop process text without editing the plugin.
+- `squad-process skills <role>`: builds the effective set, selects the role's skills and copies them to one folder; `--dry-run` only lists them with their listing bytes. why: one seam does selection and copy, and the listing bytes are what a moved rule costs.
+- Rule header `skill: sq-<name>` (also in an overlay operation): the rule stays as the trigger and names the skill that holds its text. Only a rule that uses it changes its hash. why: a rule had no way to say which skill holds its text.
+- Skill lint in `squad-process lint` (and `--squad-dir` for the squad folder): folder name, description at most 300 bytes, `squad-*` keys, duplicate names, stale, clash and orphan copies, and the pointers between rules and skills. why: Claude Code ignores unknown keys, so a typo delivered nothing and said nothing.
+- `squad-process upgrade`: a Skills part. `--check` lists stale, clash and orphan squad copies, `--apply` takes `--resolve sq-<name>=<keep|take>` (`take` backs the copy up under `squad-backups/`), and `upstream` lists copies marked `squad-upstream: proposed`. why: a refused spawn needs a way back that the PO confirms.
+
+changed:
+- Spawn delivery: `squad-spawn` puts the role's skills into `roles/<agent>.skills/` and passes `--add-dir`, also with `SQUAD_SPAWN_USER_CONFIG=1` when at least one skill is delivered; respawn does the same. A name that also exists in the project's or user's skills is warned about. why: a spawned role loads skills only from folders it is given.
+- `squad-spawn` and `squad-respawn` refuse (exit 2) on a stale, clash, orphan or unreadable squad copy, before any worktree, label or herdr call. why: an outdated override would hand a role old process text.
+
+No migration: an existing squad without `<squad>/skills/` has no squad skills. A pin older than process skills delivers none.
+
 ## v39 — 2026-11-29
 
 Plugin 0.11.8. The watchdog's lazy respawn runs on Windows; no rule changes.

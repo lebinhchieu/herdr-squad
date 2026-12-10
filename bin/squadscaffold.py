@@ -1,7 +1,7 @@
 """squad-process scaffold: a new composed squad.
 
   squad-process scaffold --squad-dir D [--plugin-root R] [--new-pin "<version> <sha>"]
-      process.local.md (header only), plugin.pin, settings/<role>.local.json, project.md (if absent).
+      process.local.md (header only), plugin.pin, settings/<role>.local.json, project.md, skills/README.md (if absent).
 Exit: 0 done / nothing to create, 1 missing input, 2 refused.
 """
 import argparse
@@ -17,6 +17,35 @@ import squadupgrade as su  # noqa: E402
 
 DEFAULT_ROOT = su.DEFAULT_ROOT
 HEADER = "# Local process\n"  # only a title may stand before the first operation
+SKILLS_README = f"""# Squad process skills
+
+This folder holds the squad's own process skills: adds, and overrides of plugin skills. The Manager edits it.
+It is live, not pinned: the next spawn or respawn reads it. An empty folder changes nothing.
+
+One folder per skill, named `sq-<name>` (lowercase letters, digits and `-`), with a `SKILL.md` in it.
+Besides this file and dot-files, nothing else may stand here.
+
+`SKILL.md` starts with a `---` block of flat one-line `key: value` lines:
+
+| Key | Value |
+|---|---|
+| `name` | optional; equal to the folder name |
+| `description` | required; with `when_to_use` at most 300 bytes |
+| `squad-roles` | required; `all`, `none`, or a comma list of: {", ".join(sr.ROLES)} |
+| `squad-when` | optional; the grammar of a rule's `when:` |
+| `squad-why` | required; reason, metric, baseline |
+| `squad-upstream` | required; `proposed`, `local-only` or `rejected` |
+| `squad-base` | override only; the hash of the plugin skill it replaces |
+
+Never set `disable-model-invocation: true`: the role must be able to invoke the skill.
+
+**Override a plugin skill:** copy its folder from the plugin's `templates/squad/skills/` to here under the same
+name and add `squad-why` and `squad-upstream`. Without `squad-base` it is a clash, which stops the spawn:
+run `/squad:squad-process-update` and choose `keep`, which writes `squad-base`. When the plugin skill changes
+later, the copy is stale and the same run asks again.
+
+**Drop a plugin skill:** override it with `squad-roles: none`.
+"""
 
 
 class ScaffoldError(Exception):
@@ -81,6 +110,7 @@ def scaffold(squad_dir, plugin_root, pin):
     for name in ("project.md", "process-log.md"):
         if os.path.isfile(os.path.join(tpl, name)):
             put(name, _slurp(os.path.join(tpl, name)))
+    put("skills/README.md", SKILLS_README)
     for d in ("scopes", "goals"):
         os.makedirs(os.path.join(squad_dir, d), exist_ok=True)
     return created, notes
