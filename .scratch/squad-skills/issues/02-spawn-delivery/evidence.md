@@ -1,6 +1,6 @@
 ## Behaviour
 
-Code sha 1ecc3b1 (base a572ea0).
+Code sha 48c2940 (base a572ea0).
 
 `squad-spawn dev demo-1 --scope a --dry-run` on a scratch composed squad with `skills/sq-probe` and a project skill of the same name, runtime not materialised:
 
@@ -12,7 +12,7 @@ exit 0
 
 Nothing was written (the scope folder still holds only `scope.md`). With no skill to deliver the `would deliver skills:` line is left out.
 
-Tests, all on 1ecc3b1:
+Tests on 48c2940 (the other grep hits ran on 1ecc3b1; 48c2940 only renames a read variable and tightens the AC6 assert):
 
 | Run | Result |
 |---|---|
@@ -20,7 +20,7 @@ Tests, all on 1ecc3b1:
 | `unittest discover -p test_windows_safe.py` | Ran 14, OK |
 | `unittest discover -p test_utf8_helpers.py` | Ran 14, OK |
 | `unittest discover -p test_instructions.py` | Ran 16, OK |
-| `unittest discover -p test_squad_watchdog.py` | Ran 121, OK |
+| `unittest discover -p test_squad_watchdog.py` (1ecc3b1) | Ran 121, OK |
 | `grep -rl 'squad-spawn' tests/` test files plus `test_squadskills.py`, one file at a time | all OK |
 
 No test is newly skipped.
