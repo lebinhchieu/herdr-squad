@@ -6,20 +6,19 @@ Status: accepted. Relates to 0033 (the watchdog respawns roles) and 0012 (the ac
 A resume on another account has no usable prompt cache: the new session pays to rewrite its whole context.
 
 ## Decision
-- `cautoswitch` prompts a squad agent that is off its **Workspace default** to write its notes and then run `squad-respawn` itself (**Switch by respawn**). The agent picks the form: plain when it was mid-task, `--lazy` when it was idle or waiting.
-- It is asked when it is not on Windows, `CSWITCH_RESPAWN` is not `off`, its **Home**'s roster has a row for it and it is not a **Token Coach** (which may not run `squad-respawn`).
-- `cautoswitch` verifies the move by looking for a new pane of the same name.
-- The fallback is a `cswitch` resume: for an agent that is not asked; for one whose account is at 100%; for one that has not respawned in time and is not working; and for a respawned one that is soon off the same **Workspace default** again.
-- The new pane takes its account from the shell rc line that sets `CLAUDE_CONFIG_DIR` from `cdefault`. That line is a stated requirement. ADR 0012 stands: the plugin does not call the launchers.
+- **Switch by respawn.** `cautoswitch` prompts a squad agent that is off its **Workspace default** to write its notes and then run `squad-respawn` itself. The agent picks the form: plain when it was mid-task, `--lazy` when it was idle or waiting.
+- **Who is asked:** not on Windows, `CSWITCH_RESPAWN` not `off`, the agent's **Home** has a roster row for it, and it is not a **Token Coach** (which may not run `squad-respawn`). A blocked pane, or one with background work, is not asked: it is retried later.
+- **Verified:** `cautoswitch` looks for a new pane of the same name.
+- **Fallback, a `cswitch` resume:** for an agent that does not qualify to be asked; for one whose account is at 100% (once asked, only when it is not working); for one that has not respawned in time and is not working; and for a respawned one that is off the same **Workspace default** again within an hour.
+- **Account of the new pane:** the shell rc line that sets `CLAUDE_CONFIG_DIR` from `cdefault`. That line is a stated requirement.
 
-ADR 0033 rejected a role-run respawn as droppable and unverifiable. Here `cautoswitch` verifies it and has a fallback. 0033 stands for the **Cold cache**.
-
-## Rejected
-- Resume only: the cache.
-- `cautoswitch` runs `squad-respawn` itself: it cannot know mid-task from idle, and would use its own herdr workspace.
-- `squad-spawn` forces the account on the new pane: it breaks ADR 0012 and only covers a missing rc line.
+## 0033 and 0012 stand
+- ADR 0033 rejected a role-run respawn as droppable and unverifiable. Here `cautoswitch` verifies it and has a fallback. 0033 stands for the **Cold cache**.
+- ADR 0012: the plugin still does not call the launchers.
 
 ## Consequences
 - `install.sh` never edits `.bashrc`, so the PO keeps the rc line. Without it a respawned pane can start on the wrong account and is then resumed.
 - A running `cautoswitch` keeps its old code until restarted. `CSWITCH_RESPAWN=off` restores resume.
 - The live ask and the self-respawn are unverified until a real switch.
+
+**Alternatives rejected:** resume only (the cache); `cautoswitch` runs `squad-respawn` itself (it cannot know mid-task from idle, and would use its own herdr workspace); `squad-spawn` forces the account on the new pane (breaks ADR 0012, and only covers a missing rc line).

@@ -201,7 +201,7 @@ A respawn (`squad-respawn <name> --lazy`) that starts the new session but sends 
 _Avoid_: soft respawn
 
 **Switch by respawn**:
-How `cautoswitch` moves a squad agent to another account: it prompts the agent to write its notes and run `squad-respawn` (mid-task) or `squad-respawn --lazy` (idle or waiting); the new session starts on the **Workspace default**. A `cswitch` resume of the old session is the fallback: no roster row, Windows, a hard limit, or no respawn in time. ADR 0041.
+How `cautoswitch` moves a squad agent to another account: it prompts the agent to write its notes and run `squad-respawn` (mid-task) or `squad-respawn --lazy` (idle or waiting); the new session starts on the **Workspace default**. A `cswitch` resume is the fallback: no roster row, Windows, a hard limit, or no respawn in time. ADR 0041.
 _Avoid_: soft switch, migration
 
 **Resume**:
