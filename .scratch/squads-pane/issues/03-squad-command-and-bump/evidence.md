@@ -1,6 +1,6 @@
 # Evidence: 03 /squad for the session's squad, and the version bump
 
-sha: SHA_PLACEHOLDER
+sha: bde1a0b
 
 ## Behaviour
 
