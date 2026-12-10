@@ -17,9 +17,9 @@ const HERDR_DOWN = () => {
   return t
 }
 
-async function open($: any, on: any, tree: unknown, cols = 100, rows = 30) {
-  const w = await boot($, on, typeof tree === 'string' ? tree : J(tree))
-  await $.command.run({ command: 'squads', args: '' })
+async function open($: any, on: any, tree: unknown, cols = 100, rows = 30, command = 'squads', env: Record<string, string> = {}) {
+  const w = await boot($, on, typeof tree === 'string' ? tree : J(tree), env)
+  await $.command.run({ command, args: '' })
   await w.clock.settle()
   const ui = await $.ui.mount(pane('terminal', cols, rows))
   const text = async () => dumpText(await ui.drawn(), cols)
@@ -223,6 +223,44 @@ test('windowOf counts the rows above and below', () => {
   expect(windowOf(10, 0, 4)).toEqual({ from: 0, count: 3, above: 0, below: 7 })
   expect(windowOf(10, 3, 4)).toEqual({ from: 3, count: 2, above: 3, below: 5 })
   expect(windowOf(3, 0, 4)).toEqual({ from: 0, count: 3, above: 0, below: 0 })
+})
+
+// A tree for /squad: the repo has two squads, `squad-tree --squad plugin` prints only the first.
+const ONE = () => ({ ...copy(TREE), squads: copy(TREE).squads.filter((x: any) => x.name === 'plugin') })
+const SQUAD_ENV = { SQUAD_DIR: '/work/repo/.claude/squads/plugin' }
+
+test('/squad: SQUAD_DIR names the squad; the pane is titled Squad: plugin and runs squad-tree --json --squad plugin (AC1)', async ($, on) => {
+  const { w, text } = await open($, on, ONE(), 100, 30, 'squad', SQUAD_ENV)
+  const out = await text()
+  expect(w.runs[w.runs.length - 1]).toEqual(['python3', expect.stringMatching(/bin\/squad-tree$/), '--json', '--squad', 'plugin'])
+  expect(w.opened[0]).toMatchObject({ id: 'squads', title: 'Squad: plugin' })
+  expect(out).toContain('Squad: plugin')
+  expect(out).toContain('g1')
+  expect(out).not.toContain('old-flat')
+})
+
+test('/squad in a plain session: one notice, no pane, no squad-tree run (AC3)', async ($, on) => {
+  const w = await boot($, on, J(TREE))
+  await w.clock.settle()
+  const before = w.runs.length
+  await $.command.run({ command: 'squad', args: '' })
+  await w.clock.settle()
+  expect(JSON.stringify(w.toasts)).toContain('/squad works in a squad session. /squads lists every squad.')
+  expect(w.toasts.length).toBe(1)
+  expect(w.opened).toEqual([])
+  expect(w.runs.length).toBe(before)
+})
+
+test('/squads after /squad runs squad-tree with no --squad and lists every squad again (AC2, AC4)', async ($, on) => {
+  const { w, ui } = await open($, on, ONE(), 100, 30, 'squad', SQUAD_ENV)
+  w.reply = { exitCode: 0, stdout: J(TREE), stderr: '' }
+  await $.command.run({ command: 'squads', args: '' })
+  await w.clock.settle()
+  const out = dumpText(await ui.drawn(), 100)
+  expect(w.runs[w.runs.length - 1]).toEqual(['python3', expect.stringMatching(/bin\/squad-tree$/), '--json'])
+  expect(w.opened[1].title).toBe('Squads')
+  expect(out).toContain('old-flat')
+  expect(out).not.toContain('Squad: plugin')
 })
 
 test('a state the previous shape wrote is declined', async ($, on) => {

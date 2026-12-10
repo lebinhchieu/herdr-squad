@@ -9,17 +9,26 @@ export const PANE = 'squads'
 const REFRESH_MS = 10000
 const CLI_TIMEOUT_MS = 20000
 
-export const FRESH_UI: SquadsUi = { isOpen: false, path: [], folded: [], filter: '', top: 0, isFiltering: false, notice: null }
+export const FRESH_UI: SquadsUi = { isOpen: false, path: [], folded: [], filter: '', top: 0, isFiltering: false, notice: null, squad: null }
 
 // `shape` declines a value an earlier version of these fields stored (it outlives a reload).
 export const treeAtom = atom({ plugin: 'squad', key: 'squadsTree' } as const, null as SquadsTree | null, { shape: 'squads-tree-1' })
 export const errorAtom = atom({ plugin: 'squad', key: 'squadsError' } as const, null as string | null, { shape: 'squads-error-1' })
-export const uiAtom = atom({ plugin: 'squad', key: 'squadsUi' } as const, FRESH_UI, { shape: 'squads-ui-1' })
+export const uiAtom = atom({ plugin: 'squad', key: 'squadsUi' } as const, FRESH_UI, { shape: 'squads-ui-2' })
 
 // Module state: one load of the mod. A reload starts it over (the atoms stay).
-const run = { isPending: false, timer: undefined as { cancel: () => void } | undefined, isCommandRegistered: false }
+// `treeSquad` is the squad the stored tree was read for (null = every squad, undefined = not known since this load).
+const run = { isPending: false, timer: undefined as { cancel: () => void } | undefined, isCommandRegistered: false, treeSquad: undefined as string | null | undefined }
 
-export const cliArgv = (root: string): string[] => ['python3', `${root}/bin/squad-tree`, '--json']
+export const cliArgv = (root: string, squad: string | null = null): string[] => ['python3', `${root}/bin/squad-tree`, '--json', ...(squad ? ['--squad', squad] : [])]
+
+// The session's squad: the last part of SQUAD_DIR (po-inbox's homeOf reads its env the same way). Null in a plain session.
+export async function squadOf($: any): Promise<string | null> {
+  const dir = await $.env.get('SQUAD_DIR')
+  if (!dir) return null
+  const name = String(dir).split(/[\\/]+/).filter(Boolean).pop()
+  return name || null
+}
 
 function failure(r: { exitCode: number; stdout: string; stderr: string }): string {
   const said = line((r.stderr || r.stdout).trim().split('\n')[0] ?? '').slice(0, 300)
@@ -31,13 +40,19 @@ export async function refresh($: any): Promise<boolean> {
   if (run.isPending) return false
   run.isPending = true
   try {
-    const r = await $.process.run(cliArgv($.plugin.root), { timeoutMs: CLI_TIMEOUT_MS })
-    if (r.exitCode !== 0) throw new Error(`squad-tree failed: ${failure(r)}`)
-    const parsed = parseTree(r.stdout)
-    if (!parsed.ok) throw new Error(parsed.error)
-    await update($, treeAtom, () => parsed.tree)
-    await update($, errorAtom, () => null)
-    return true
+    // The pane may switch between /squads and /squad while a run is out: that run's tree is dropped and one more is read.
+    for (let tries = 0; ; tries++) {
+      const squad = (await read($, uiAtom)).squad
+      const r = await $.process.run(cliArgv($.plugin.root, squad), { timeoutMs: CLI_TIMEOUT_MS })
+      if (r.exitCode !== 0) throw new Error(`squad-tree failed: ${failure(r)}`)
+      const parsed = parseTree(r.stdout)
+      if (!parsed.ok) throw new Error(parsed.error)
+      if ((await read($, uiAtom)).squad !== squad && tries < 2) continue
+      run.treeSquad = squad
+      await update($, treeAtom, () => parsed.tree)
+      await update($, errorAtom, () => null)
+      return true
+    }
   } catch (e) {
     try {
       await update($, errorAtom, () => (e instanceof Error ? e.message : String(e)))
@@ -54,6 +69,7 @@ export async function start($: any): Promise<void> {
   if (!run.isCommandRegistered) {
     run.isCommandRegistered = true
     await $.command.register({ name: 'squads', description: 'List every squad, goal and scope, with the next step and commands to copy' })
+    await $.command.register({ name: 'squad', description: "List this session's squad: goals, scopes, next step" })
   }
   if (run.timer) run.timer.cancel()
   // The tick runs the data command only while the pane is open and no run is pending.
@@ -65,10 +81,28 @@ export async function start($: any): Promise<void> {
   void refresh($)
 }
 
-export async function openPane($: any): Promise<void> {
-  await update($, uiAtom, (ui) => ({ ...ui, isOpen: true, path: [], notice: null }))
-  await $.ui.open({ id: PANE, title: 'Squads', focus: true, closeOnEscape: true, rows: 18 })
+// `squad` null: every squad (/squads). A name: that squad only (/squad). A tree read for the other one is dropped, not shown.
+export async function openPane($: any, squad: string | null = null): Promise<void> {
+  if (run.treeSquad !== squad) await update($, treeAtom, () => null)
+  await update($, uiAtom, (ui) => ({ ...ui, isOpen: true, path: [], notice: null, squad }))
+  await $.ui.open({ id: PANE, title: squad ? `Squad: ${squad}` : 'Squads', focus: true, closeOnEscape: true, rows: 18 })
   void refresh($)
+}
+
+export const NOT_IN_SQUAD = '/squad works in a squad session. /squads lists every squad.'
+
+// /squad: the pane for this session's squad; a plain session gets one line and no pane, no process.
+export async function openSquadPane($: any): Promise<void> {
+  const squad = await squadOf($)
+  if (!squad) {
+    try {
+      await $.ui.toast(NOT_IN_SQUAD)
+    } catch {
+      // best effort: a hook must not throw
+    }
+    return
+  }
+  await openPane($, squad)
 }
 
 export async function view($: any): Promise<{ ui: SquadsUi; tree: SquadsTree | null; error: string | null }> {

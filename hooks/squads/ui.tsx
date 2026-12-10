@@ -39,7 +39,8 @@ function listScreen($: any, e: any, T: any, tree: SquadsTree | null, ui: SquadsU
   const narrow = cols < 40
   const need = tree ? needsTotal(tree) : 0
   const refreshBtn = <Button key="refresh" hotkey="r" label={narrow ? 'r' : 'Refresh (r)'} onPress={() => { void refresh($) }} />
-  const title = need > 0 ? `Squads  ${need} need you` : 'Squads'
+  const name = ui.squad ? `Squad: ${ui.squad}` : 'Squads'
+  const title = need > 0 ? `${name}  ${need} need you` : name
   const header = (
     <Box key="head">
       <Text bold>{fitCells(title, Math.max(6, cols - (narrow ? 5 : 16)))}</Text>
