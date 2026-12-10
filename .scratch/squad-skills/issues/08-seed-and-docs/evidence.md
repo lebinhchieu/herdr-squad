@@ -26,5 +26,8 @@ Tests:
 | `python3 tests/test_windows_safe.py` | Ran 14, OK |
 | `python3 tests/test_utf8_helpers.py` | Ran 14, OK |
 | `python3 tests/test_instructions.py` | Ran 16, OK |
+| `python3 tests/test_dev_rules_size.py` | Ran 9, OK |
+| `python3 tests/test_squadcompose.py` | Ran 44, OK |
+| `bin/squad-process lint` | exit 0 |
 
 No test added or newly skipped; two `test_squadscaffold` tests are extended.
