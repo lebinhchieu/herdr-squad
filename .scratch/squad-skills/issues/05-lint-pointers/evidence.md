@@ -15,6 +15,22 @@ exit 1
 
 `bin/squad-process lint` on the repo as built: no output, exit 0, both with `SQUAD_DIR` unset and with this squad's.
 
+AC5 `replace` cases, on a `git archive` copy of the repo where CLOSE-1 has `skill: sq-probe` (`squad-roles: all`), the squad adds `sq-other` (`squad-roles: token-coach`), and the overlay replaces CLOSE-1:
+
+```
+--- (a) no skill:, body without the name
+CLOSE-1: skill: sq-probe: the body does not name `sq-probe`
+warning: sq-other: no rule points at this skill
+exit 1
+--- (b) no skill:, body with the name
+warning: sq-other: no rule points at this skill
+exit 0
+--- (c) skill: sq-other
+CLOSE-1: skill: sq-other: the skill does not reach manager (squad-roles: token-coach)
+warning: sq-probe: no rule points at this skill
+exit 1
+```
+
 How it behaves:
 - An `[ID]` error in a squad skill file starts with `skills/<name>/...`, relative to `<squad>`; a plugin skill file starts with `templates/squad/skills/...`.
 - An L9 error names the rule ID and the skill (effective rules carry no file or line).
