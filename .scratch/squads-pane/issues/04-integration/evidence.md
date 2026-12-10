@@ -1,6 +1,6 @@
 # Evidence: 04 Integrate start-resume into squads-pane
 
-sha: PENDING
+sha: 42a0c09
 
 ## Behaviour
 
