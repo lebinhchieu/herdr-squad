@@ -6,6 +6,7 @@
   squad-process who <ID> [--squad-dir D] [--plugin-root R]
   squad-process phase <merge|close|coach> --home D [--role R] [--plugin-root R] [--squad-dir D]
   squad-process team --home D [--has ROLE]
+  squad-process skills <role> --home D --agent A --squad-dir S --plugin-root R --out DIR [--dry-run]
 """
 import argparse
 import datetime
@@ -16,6 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import squadio  # noqa: E402
 import squadcompose as sc  # noqa: E402
 import squadrules as sr  # noqa: E402
+import squadskills as sk  # noqa: E402
 
 DEFAULT_ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 
@@ -92,6 +94,43 @@ def _runtime_root(a, info):
             f"pin is plugin {pin[0]} but the running plugin is {sc.running_version()}; "
             "pass --plugin-root <that version's plugin folder>")
     return root or sc.DEFAULT_ROOT
+
+
+def cmd_skills(a):
+    """Copy the role's process skills into --out and print `<name>\t<plugin|squad>\t<listing bytes>` and a total.
+    Exit 2 on a refusal, before anything is written."""
+    try:
+        if a.role not in sr.ROLES:
+            raise sc.ComposeError(f"skills: unknown role {a.role!r} (one of {', '.join(sr.ROLES)})")
+        info = sc.read_home(a.home)
+        if info["team_source"] == "old":
+            raise sc.old_format_error(a.home)
+        pset = sk.plugin_dir(_runtime_root(a, info))
+        squad = sk.squad_dir_of(a.squad_dir) if a.squad_dir else None
+        ignored, got = None, []
+        if not os.path.isdir(pset):  # a pin older than process skills: nothing, the squad folder included
+            pin = info["pin"][0] if info["pin"] else "?"
+            ignored = f"pin {pin} predates process skills; {squad}{os.sep} is ignored for this scope"
+        else:
+            squad_in = squad
+            if squad and not os.path.isfile(os.path.join(a.squad_dir, sr.OVERLAY_FILE)):  # legacy squad
+                squad_in = None
+                ignored = f"legacy squad (no {sr.OVERLAY_FILE}); {squad}{os.sep} is ignored"
+            got = [(s, meta) for s, meta in sk.effective_set(pset, squad_in)
+                   if sk.targets(meta, a.role, info["facts"])]
+        if ignored and squad and sk.skill_names(squad):
+            print(f"squad-process: {ignored}", file=sys.stderr)
+        total = 0
+        for s, meta in got:
+            if not a.dry_run:
+                sk.copy(s.dir, os.path.join(a.out, s.name))
+            size = sk.listing_bytes(s.name, meta)
+            total += size
+            print(f"{s.name}\t{s.source}\t{size}")
+        print(f"total\t{len(got)}\t{total}")
+    except sc.ComposeError as e:
+        return _fail(e)
+    return 0
 
 
 def cmd_phase(a):
@@ -179,16 +218,23 @@ def main(argv=None):
     tp = sub.add_parser("team", help="print the scope's team; --has ROLE exits 0/1")
     tp.add_argument("--home", required=True)
     tp.add_argument("--has", metavar="ROLE")
+    kp = sub.add_parser("skills", help="copy a role's process skills into a folder and list them")
+    kp.add_argument("role")
+    kp.add_argument("--home", required=True)
+    kp.add_argument("--agent", required=True)
+    kp.add_argument("--out", required=True)
+    kp.add_argument("--dry-run", action="store_true")
     for name, text in (("rule", "print the effective text of a rule"),
                        ("who", "which roles a rule acts on or only knows about, for each value of the duty and role "
                                "keys in its when: (ba, tech-lead, qa-white, qa-black, code-check, ...)")):
         p = sub.add_parser(name, help=text, description=text)
         p.add_argument("id")
-    for p in (cp, pp, sub.choices["rule"], sub.choices["who"]):
+    for p in (cp, pp, kp, sub.choices["rule"], sub.choices["who"]):
         p.add_argument("--squad-dir", default=os.environ.get("SQUAD_DIR"))
         p.add_argument("--plugin-root", default=None)
     a = ap.parse_args(argv)
-    return {"lint": cmd_lint, "compose": cmd_compose, "phase": cmd_phase, "rule": cmd_rule, "who": cmd_who, "team": cmd_team}[a.cmd](a)
+    return {"lint": cmd_lint, "compose": cmd_compose, "phase": cmd_phase, "rule": cmd_rule, "who": cmd_who, "team": cmd_team,
+            "skills": cmd_skills}[a.cmd](a)
 
 
 if __name__ == "__main__":
