@@ -515,6 +515,24 @@ class Skills(Base):
             r = self.go("--apply", sq, *extra)
             self.assertIn(r.returncode, (2, 3), r.stdout + r.stderr)
             self.assertEqual(self.tree(sq), before, extra)
+        # one gate for both kinds: a rule choice without the skill choice, and the reverse
+        sq = self.squad("change-stale")
+        skill_md(sq / "skills", "sq-clash", *self.SQUAD)
+        skill_md(self.plugin, "sq-clash")
+        before = self.tree(sq)
+        for resolve in ("REV-2=keep", "sq-clash=take"):
+            r = run(*self.args("--apply", "change-stale", sq, "--yes", "--resolve", resolve),
+                    "--plugin-root", str(self.mixed_root()))
+            self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+            self.assertEqual(self.tree(sq), before, resolve)
+
+    def mixed_root(self):
+        """The change-stale fixture's new plugin plus this test's skill set."""
+        root = Path(self._tmp.name) / "mixed"
+        if not root.exists():
+            shutil.copytree(FIX / "change-stale" / "new", root)
+            shutil.copytree(self.plugin, root / "templates" / "squad" / "skills")
+        return root
 
     def test_keep_and_take_give_a_set_the_seam_accepts(self):  # AC3
         for choice in ("keep", "take"):
