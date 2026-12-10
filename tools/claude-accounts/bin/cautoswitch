@@ -210,10 +210,10 @@ def agent_state(pane):
 
 def ask_text(name, old, new, home):
     return (f"ACCOUNT SWITCH: this workspace moved from account c{old} to c{new}. If you already run on c{new} "
-            "(`CLAUDE_CONFIG_DIR` unset = c1, `~/.claude-N` = cN), ignore this. Otherwise, start nothing else:\n"
-            "1. Once no background shell, monitor or subagent of yours is running, write "
-            f"{home}/roles/{name}.notes.md (NOTE-1), including any message you still owe or failed to send.\n"
-            f"2. Run `squad-respawn {name}` if you were in the middle of work when this arrived, or "
+            "(`CLAUDE_CONFIG_DIR` unset = c1, `~/.claude-N` = cN), ignore this. Otherwise, start nothing else: "
+            "(1) Once no background shell, monitor or subagent of yours is running, write "
+            f"{home}/roles/{name}.notes.md (NOTE-1), including any message you still owe or failed to send. "
+            f"(2) Run `squad-respawn {name}` if you were in the middle of work when this arrived, or "
             f"`squad-respawn {name} --lazy` if you were idle or waiting for someone. "
             "Give the Bash call a 10 minute timeout.")
 
@@ -445,7 +445,9 @@ def wake_step(panes, target, back):
                 time.sleep(gap)
             old = OLD_ACCT.get(p)
             run_bin("cwake", p, *(["--old", old, "--new", target[ws]] if old else []))
-        if wp <= back:  # the whole batch is back (a resume deferred past this step still counts from the first ask)
+        # Kept until the whole batch is back, so a resume deferred past this step still counts from the first ask;
+        # an old or stuck pane must not keep it for ever.
+        if wp <= back or time.time() - FIRST_ASK.get(ws, 0) >= MARKER_MAX_AGE:
             FIRST_ASK.pop(ws, None)
             for p in wp:
                 FRESH.pop(p, None)

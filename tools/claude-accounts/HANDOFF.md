@@ -94,13 +94,10 @@ A resume replays the whole session on the new account with a cold cache. A squad
 - **Who is asked:** not Windows; `CSWITCH_RESPAWN` is not `off`; the pane has a home (`SCOPE_DIR`, else `GOAL_DIR`, else `SQUAD_DIR`) whose `roster.md` has a row for the name; `SQUAD_ROLE` is not `token-coach` (it may not run `squad-respawn`). Everyone else is resumed.
 - **The ask:** one `herdr agent prompt`: write `<home>/roles/<name>.notes.md` once no background work runs, then `squad-respawn <name>` (was working) or `squad-respawn <name> --lazy` (was idle or waiting). A `blocked` pane or one with background work (`tokens.bg`) is not asked and backs off. Asks and resumes together stay within `MAX_INFLIGHT`. While an ask is open the loop sleeps at most 60 s, and its workspace is not woken.
 - **Fallback to `cswitch` resume:** the agent is still on the old pane after `CSWITCH_NOTES_WAIT` seconds (default 600) and not `working`; its account is at 100% (5h or 7d) and it is not `working`; or it was respawned within the last hour and is off the same default again (loop guard, logged). A name that fell back is not asked again until it is back on its default.
-- **Required shell rc line:** a respawned pane gets the herdr server's environment, so `~/.bashrc` must set `CLAUDE_CONFIG_DIR` from the workspace default (`cdefault` prints it; account 1 = unset). `install.sh` never edits `.bashrc`. Without it the new session lands on the wrong account, is resumed, and `cswitch.log` says to check the line. For example:
+- **Required shell rc line:** a respawned pane gets the herdr server's environment, so `~/.bashrc` must set `CLAUDE_CONFIG_DIR` from the workspace default (`cdefault` prints it; account 1 = unset). `install.sh` never edits `.bashrc`. Without it the new session lands on the wrong account, is resumed, and `cswitch.log` says to check the line. The line in use:
 
   ```bash
-  if [ -n "$HERDR_WORKSPACE_ID" ]; then
-    n=$(~/.claude-accounts/bin/cdefault)
-    if [ "$n" = 1 ]; then unset CLAUDE_CONFIG_DIR; else export CLAUDE_CONFIG_DIR="$HOME/.claude-$n"; fi
-  fi
+  d=$("$HOME/.claude-accounts/bin/cdefault" 2>/dev/null); case "$d" in 2|3) export CLAUDE_CONFIG_DIR="$HOME/.claude-$d" ;; *) unset CLAUDE_CONFIG_DIR ;; esac; unset d
   ```
 
 - **Deploy:** a running `cautoswitch` keeps the old code: restart it after the merge, then run `cautoswitch --once --dry-run` (it logs `would ask` and prompts nothing). At the first real switch read `cswitch.log` (`asked:`, `respawned:`) and check the account of the new panes. A scope pinned to a plugin below 0.10.10 has no `--lazy`: that respawn fails and the pane is resumed. Rollback: restart with `CSWITCH_RESPAWN=off`.
