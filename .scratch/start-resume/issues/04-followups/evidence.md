@@ -1,9 +1,9 @@
 # Evidence: 04 Follow-ups of 01 to 03
-sha: SHA
+sha: 016507f
 
 ## Behaviour
 
-Text-only ticket; checks are the ACs run on sha 57c3720 (stacked on 03: `git merge-base --is-ancestor f438db2 HEAD` exit 0).
+Text-only ticket; checks are the ACs run on sha 016507f (code sha 57c3720, then ADR 0039 line and evidence) (stacked on 03: `git merge-base --is-ancestor f438db2 HEAD` exit 0).
 
 - AC1: `tests/test_squadcommands.py` now asserts `words[:4] == ["squad-watchdog", "ensure", "--home", "/r/sq/goals/g1;"]` (a `;` joined to the home, no `&&`); OK (9 tests). Fixtures regenerated with `python3 tests/test_squadtree.py --regen`; `git diff --stat f438db2 -- hooks`:
   ```
