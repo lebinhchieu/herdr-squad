@@ -10,6 +10,9 @@
                                         the rules that print when a phase starts (exit 2 on an unknown phase)
   squad-process team --home D [--has ROLE]
                                         the scope's team (comma list, `none`, `undecided`); --has ROLE exits 0 (on it) / 1
+  squad-process skills <role> --home D --agent A --squad-dir S --plugin-root R --out DIR [--dry-run]
+                                        copy the role's process skills into DIR and print each with its listing bytes
+                                        (exit 2 on a stale, clash, orphan or bad skill, nothing written)
   squad-process upgrade --check | --apply [--resolve ID=choice ...] [--yes] [--squad-dir D] [--plugin-root R]
                                         composed squads: move the overlay to the running plugin one rule at a time
                                         (exit 0 nothing to decide, 3 a decision is needed, 2 refused)

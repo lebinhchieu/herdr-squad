@@ -950,7 +950,8 @@ def stop(home, if_pod_gone=False, gone=(), herdr_json=None):
                 a["state"] = "gone"
         if not pod_gone(snap):
             return "watchdog kept: an agent of this home is still alive"
-    (home / STOP).write_text(str(pid), encoding="utf-8")  # first: `ensure` treats a pending marker as "not alive"
+    with open(home / STOP, "w", encoding="utf-8", newline="\n") as f:  # first: `ensure` treats a pending marker as "not alive"
+        f.write(str(pid))
     cur = read_state(home)  # re-read: only the beat is cleared, never a pass the watchdog wrote since `st` was read
     if cur.get("pid") == pid:
         cur["beat"], cur["pid"] = None, None

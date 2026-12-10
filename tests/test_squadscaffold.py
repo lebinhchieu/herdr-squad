@@ -53,8 +53,11 @@ class Scaffold(Base):
         r = run("scaffold", "--squad-dir", str(sq), "--plugin-root", str(ROOT), "--new-pin", PIN)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertFalse((sq / "process.md").exists())
-        for f in ("process.local.md", "plugin.pin", "project.md"):
+        for f in ("process.local.md", "plugin.pin", "project.md", "skills/README.md"):
             self.assertTrue((sq / f).is_file(), f)
+        readme = (sq / "skills/README.md").read_text(encoding="utf-8")
+        for text in ("`sq-<name>`", "squad-base", "squad-roles: none"):
+            self.assertIn(text, readme)
         self.assertEqual(len(list((sq / "settings").glob("*.local.json"))), 10)
         self.assertEqual(list((sq / "settings").glob("*.json")), list((sq / "settings").glob("*.local.json")))
         self.assertEqual(json.loads((sq / "settings/qa-blackbox.local.json").read_text()), {})
@@ -75,10 +78,12 @@ class Scaffold(Base):
         run("scaffold", "--squad-dir", str(sq), "--plugin-root", str(ROOT), "--new-pin", PIN)
         (sq / "process.local.md").write_text("# mine\n", encoding="utf-8")
         (sq / "project.md").write_text("# mine\n", encoding="utf-8")
+        (sq / "skills/README.md").write_text("# mine\n", encoding="utf-8")
         r = run("scaffold", "--squad-dir", str(sq), "--plugin-root", str(ROOT), "--new-pin", "0.8.0 1111111")
         self.assertEqual(r.returncode, 0)
         self.assertEqual((sq / "process.local.md").read_text(), "# mine\n")
         self.assertEqual((sq / "plugin.pin").read_text().strip(), PIN)
+        self.assertEqual((sq / "skills/README.md").read_text(), "# mine\n")
         old = self.root / ".claude" / "squads" / "old"
         old.mkdir(parents=True)
         (old / "process.md").write_text("# Process\n", encoding="utf-8")

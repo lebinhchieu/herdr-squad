@@ -11,6 +11,7 @@ from squadtest import BIN, ROOT, load_cli
 
 FIX = Path(__file__).resolve().parent / "fixtures" / "rules"
 sys.path.insert(0, str(BIN))
+import squadcompose as sc  # noqa: E402
 import squadrules as sr  # noqa: E402
 
 GOLDEN_ATTRS = "roles: qa-whitebox, qa-blackbox\naware: dev, team-lead\nwhen: qa-white = yes\ntopic: review"
@@ -145,6 +146,10 @@ class HashTest(unittest.TestCase):
         self.assertNotEqual(sr.rule_hash(GOLDEN_ATTRS.replace("= yes", "= no"), GOLDEN_BODY), want)
         a = GOLDEN_ATTRS.split("\n")
         self.assertNotEqual(sr.rule_hash("\n".join([a[1], a[0], a[2], a[3]]), GOLDEN_BODY), want)
+
+    def test_a_skill_line_changes_the_hash(self):
+        self.assertNotEqual(sr.rule_hash(GOLDEN_ATTRS + "\nskill: sq-x", GOLDEN_BODY),
+                            sr.rule_hash(GOLDEN_ATTRS, GOLDEN_BODY))
 
 
 class MatchesTest(unittest.TestCase):
@@ -312,6 +317,31 @@ class LintClassTest(Clean):
     def test_tombstone_replaced_by_missing(self):
         self.edit(f"{PROC}/_removed.md", lambda t: t.replace("replaced_by: SAFE-1", "replaced_by: SAFE-7"))
         self.only("replaced_by names missing ID SAFE-7")
+
+    def test_skill_is_one_sq_name_on_a_rule_and_an_overlay_op(self):
+        self.edit(f"{PROC}/safety.md", lambda t: t.replace("topic: safety\n", "topic: safety\nskill: sq-x\n", 1))
+        self.assertEqual(self.lint()[0], [])
+        prev = "sq-x"
+        for bad in ("x", "sq-A", "sq-a, sq-b", ""):
+            with self.subTest(skill=bad):
+                self.edit(f"{PROC}/safety.md", lambda t: t.replace(f"skill: {prev}\n", f"skill: {bad}\n"))
+                self.only(f"skill {bad!r} is not one sq-<name>")
+            prev = bad
+        self.edit(f"{PROC}/safety.md", lambda t: t.replace("skill: \n", ""))
+        op = "## add SQ-1 New\nroles: dev\ntopic: safety\nskill: {}\nwhy: w\nupstream: proposed\nShort.\n"
+        self.overlay(op.format("sq-x"))
+        self.assertEqual(self.lint()[0], [])
+        self.overlay(op.format("sq-a, sq-b"))
+        self.only("is not one sq-<name>")
+
+    def test_effective_rules_carry_skill_through_replace_and_add(self):
+        self.edit(f"{PROC}/safety.md", lambda t: t.replace("topic: safety\n", "topic: safety\nskill: sq-own\n", 1))
+        safe = next(r for r in sr.load_rules(str(self.root / PROC))[0] if r.id == "SAFE-1")
+        add = "## add SQ-1 New\nroles: dev\ntopic: safety\nskill: sq-new\nwhy: w\nupstream: proposed\nShort.\n"
+        for line, want in (("", "sq-own"), ("skill: sq-other\n", "sq-other")):  # kept, then overridden
+            self.overlay(f"## replace SAFE-1 @{safe.hash}\n{line}why: w\nupstream: proposed\nBody.\n\n{add}")
+            eff = {e.id: e for e in sc.effective_rules(str(self.root), str(self.squad / sr.OVERLAY_FILE))[0]}
+            self.assertEqual((eff["SAFE-1"].skill, eff["SQ-1"].skill), (want, "sq-new"))
 
 
 class CliTest(unittest.TestCase):

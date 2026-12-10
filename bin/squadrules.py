@@ -60,7 +60,7 @@ WHEN_KEYS = {"design": ("yes", "no"), "architecture": ("yes", "no"), "qa": ("ful
 # A `when:` that uses a key of the team language holds at most one PRIMARY key; the rest are EXTRA (orthogonal).
 PRIMARY_KEYS = frozenset(DUTIES) | {"ba", "tech-lead", "qa-white"}
 EXTRA_KEYS = frozenset({"goal", "qa", "design", "architecture", "qa-black"})
-PLUGIN_ATTRS = ("roles", "aware", "when", "topic", "phase")
+PLUGIN_ATTRS = ("roles", "aware", "when", "topic", "phase", "skill")
 PHASES = ("merge", "close", "coach")
 OVERLAY_ATTRS = PLUGIN_ATTRS + ("why", "upstream")
 UPSTREAM = ("proposed", "local-only", "rejected")
@@ -73,13 +73,14 @@ _HEAD_TOMB = re.compile(rf"^## ({_ID}) \(removed in (\S+)\)\s*$")
 _HEAD_OP = re.compile(r"^## (replace|remove|add) (\S+)( @[0-9a-f]{8})?( .+)?$")
 _ATTR = re.compile(r"^([a-z][a-z_-]*):[ \t]*(.*)$")
 _TOPIC = re.compile(r"^[a-z][a-z0-9-]*$")
+_SKILL = re.compile(r"^sq-[a-z0-9]+(-[a-z0-9]+)*$")
 _CITE = re.compile(rf"\[({_ID})\]")
 
 
 class Rule:
-    def __init__(self, id, title, roles, aware, when, topic, body, file, line, attr_text, body_line=0, phase=""):
+    def __init__(self, id, title, roles, aware, when, topic, body, file, line, attr_text, body_line=0, phase="", skill=""):
         self.id, self.title, self.roles, self.aware, self.when, self.topic = id, title, roles, aware, when, topic
-        self.phase = phase
+        self.phase, self.skill = phase, skill
         self.body, self.file, self.line, self.attr_text, self.body_line = body, file, line, attr_text, body_line
 
     @property
@@ -324,10 +325,10 @@ def parse_rule_file(text, relpath, problems):
                 order.append(key)
                 vals[key] = value
         if order != [k for k in PLUGIN_ATTRS if k in seen]:
-            problems.append(f"{relpath}:{n}: attribute lines out of order (expected roles, aware, when, topic, phase)")
+            problems.append(f"{relpath}:{n}: attribute lines out of order (expected {', '.join(PLUGIN_ATTRS)})")
         rules.append(Rule(m.group(1), m.group(2).strip(), _roles(vals.get("roles", "")), _roles(vals.get("aware", "")),
                           vals.get("when", ""), vals.get("topic", ""), body, relpath, n,
-                          "\n".join(a[3] for a in attrs), body_line, vals.get("phase", "")))
+                          "\n".join(a[3] for a in attrs), body_line, vals.get("phase", ""), vals.get("skill", "")))
     return rules
 
 
@@ -428,7 +429,7 @@ def _check_roles(value, key, rel, n, out):
 
 
 def _check_attrs(vals, rel, n, out, need, rid=None):
-    """Shared checks of a rule or an overlay op: roles, aware, when, topic. vals: key -> raw string."""
+    """Shared checks of a rule or an overlay op: roles, aware, when, topic, phase, skill. vals: key -> raw string."""
     for key in need:
         if not vals.get(key, "").strip():
             out.append(f"{rel}:{n}: missing {key}:")
@@ -449,6 +450,8 @@ def _check_attrs(vals, rel, n, out, need, rid=None):
         out.append(f"{rel}:{n}: topic {vals['topic']!r} is not [a-z][a-z0-9-]*")
     if vals.get("phase") and vals["phase"] not in PHASES:
         out.append(f"{rel}:{n}: phase {vals['phase']!r} is not one of {', '.join(PHASES)}")
+    if "skill" in vals and not _SKILL.fullmatch(vals["skill"]):
+        out.append(f"{rel}:{n}: skill {vals['skill']!r} is not one sq-<name>")
 
 
 def _structure(rules, tombs, out, old_root=False):
@@ -470,6 +473,8 @@ def _structure(rules, tombs, out, old_root=False):
                                  ("when", "" if old_root else r.when), ("topic", r.topic), ("phase", r.phase)) if v}
         # an empty `roles:` line = on demand, attached to no role (ADR 0016); a missing line stays an error
         has_roles = any(a.startswith("roles:") for a in r.attr_text.split("\n"))
+        if any(a.startswith("skill:") for a in r.attr_text.split("\n")):
+            raw["skill"] = r.skill  # an empty `skill:` line is an error too
         _check_attrs(raw, r.file, r.line, out, ("topic",) if has_roles else ("roles", "topic"), r.id)
 
 
@@ -494,15 +499,20 @@ def _sentences(text, first_line):
     return found
 
 
-def _pointer_files(plugin_root):
-    for sub in ("agents", "skills", "bin"):
-        base = os.path.join(plugin_root, sub)
-        for dirpath, dirnames, filenames in os.walk(base):
+def _pointer_files(plugin_root, squad_dir=None):
+    """-> (path, name in messages) of every file whose [ID]s must resolve. A squad skill file is named `skills/...`."""
+    walks = [(plugin_root, sub) for sub in ("agents", "skills", "bin", "templates/squad/skills")]
+    if squad_dir:
+        walks.append((squad_dir, "skills"))
+    for root, sub in walks:
+        skill_set = root == squad_dir or sub == "templates/squad/skills"  # a delivered skill may be a symlink
+        for dirpath, dirnames, filenames in os.walk(os.path.join(root, sub), followlinks=skill_set):
             dirnames[:] = sorted(d for d in dirnames if d != "__pycache__")
             for f in sorted(filenames):
-                if f.endswith(".pyc") or (sub == "skills" and f == "changelog.md"):
+                if f.endswith(".pyc") or (root == plugin_root and sub == "skills" and f == "changelog.md"):
                     continue
-                yield os.path.join(dirpath, f)
+                path = os.path.join(dirpath, f)
+                yield path, os.path.relpath(path, root).replace(os.sep, "/")
 
 
 def lint(plugin_root, squad_dir=None, cards="warn"):
@@ -559,8 +569,7 @@ def lint(plugin_root, squad_dir=None, cards="warn"):
 
     # pointers
     sq_added = {o.id for o in ops if o.kind == "add"}
-    for path in _pointer_files(plugin_root):
-        rel = os.path.relpath(path, plugin_root).replace(os.sep, "/")
+    for path, rel in _pointer_files(plugin_root, squad_dir):
         try:
             with open(path, encoding="utf-8", errors="replace", newline="") as f:
                 lines = normalize(f.read()).split("\n")

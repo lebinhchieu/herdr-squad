@@ -1504,6 +1504,161 @@ class SpawnPinnedTest(_GateBase):
         self.assertEqual(self.scope_md.read_bytes(), before)
 
 
+class SpawnSkillsTest(_GateBase):
+    """skills-base 02: process skills reach the role through `--add-dir`. Composed squad pinned to a runtime that is
+    a copy of the plugin's templates plus one plugin skill, `sq-pin`."""
+
+    def setUp(self):
+        super().setUp()
+        version = self.version = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
+        self.rt = self.squad / "_runtime" / f"{version}-{'a' * 12}"
+        for d in (".claude-plugin", "templates"):
+            shutil.copytree(ROOT / d, self.rt / d)
+        (self.squad / "process.local.md").write_text("", encoding="utf-8")
+        self.set_scope(f"# Scope\n\ngoal:\ntouches:\nteam: none\nplugin: {version} {'a' * 40}\n")
+        self.pset = self.rt / "templates" / "squad" / "skills"
+        self.cfg = self.root / "cfg"
+        self.env["CLAUDE_CONFIG_DIR"] = str(self.cfg)
+        self.folder = self.scope / "roles" / "dev-1.skills"
+
+    def skill(self, folder, name, roles="dev"):
+        (folder / name).mkdir(parents=True, exist_ok=True)
+        (folder / name / "SKILL.md").write_text(
+            f"---\nname: {name}\ndescription: d\nsquad-roles: {roles}\n---\nfrom {folder}\n", encoding="utf-8")
+
+    def run_dev(self, *args, user_config=False):
+        env = dict(self.env, SQUAD_SPAWN_USER_CONFIG="1") if user_config else self.env
+        return winlaunch.run_script(SCRIPT, ["dev", "dev-1", "--scope", "sc1", *args], env=env,
+                                    text=True, encoding="utf-8", capture_output=True, timeout=30)
+
+    def delivered(self):
+        skills = self.folder / ".claude" / "skills"
+        return sorted(p.name for p in skills.iterdir()) if skills.exists() else []
+
+    def start_line(self):
+        return [l for l in self.log.read_text(encoding="utf-8").splitlines() if l.startswith("agent start")][-1]
+
+    def test_lean_folder_holds_the_delivered_set_and_the_lean_skills(self):  # AC1, AC5
+        self.skill(self.pset, "sq-pin")
+        self.skill(self.squad / "skills", "sq-add")
+        self.skill(self.squad / "skills", "sq-other", roles="manager")
+        self.skill(self.cfg / "skills", "playwright-cli")
+        r = self.run_dev()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.delivered(), ["playwright-cli", "sq-add", "sq-pin"])
+        self.assertIn(f"--add-dir {self.folder}", self.start_line())
+        self.skill(self.squad / "skills", "sq-add", roles="manager")
+        r = self.run_dev()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.delivered(), ["playwright-cli", "sq-pin"])
+
+    def test_user_config_gets_the_delivered_set_only_and_no_folder_when_it_is_empty(self):  # AC2, AC3
+        self.skill(self.squad / "skills", "sq-add")
+        self.skill(self.cfg / "skills", "playwright-cli")
+        r = self.run_dev(user_config=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.delivered(), ["sq-add"])
+        self.assertIn(f"--add-dir {self.folder}", self.start_line())
+        self.assertNotIn("--setting-sources", self.start_line())
+        self.skill(self.squad / "skills", "sq-add", roles="none")
+        r = self.run_dev(user_config=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("--add-dir", self.start_line())
+        self.assertFalse(self.folder.exists())
+
+    def test_a_pin_without_process_skills_delivers_nothing_and_warns_once(self):  # AC4
+        shutil.rmtree(self.pset)
+        self.skill(self.squad / "skills", "sq-add")
+        r = self.run_dev()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.delivered(), [])
+        self.assertEqual(r.stderr.count("predates process skills"), 1, r.stderr)
+
+    def test_each_name_clash_warns_once_and_the_spawn_goes_on(self):  # AC6
+        self.skill(self.pset, "sq-pin")
+        self.skill(self.cfg / "skills", "sq-pin")
+        self.skill(self.root / ".claude" / "skills", "sq-pin")
+        (self.squad / "settings").mkdir()
+        (self.squad / "settings" / "lean.json").write_text('{"skills": ["sq-pin"]}', encoding="utf-8")
+        project = f"also exists in {self.root / '.claude' / 'skills'};"
+        personal = f"also exists in {self.cfg / 'skills'};"
+        for user_config, lean, user in ((False, 1, 0), (True, 0, 1)):
+            with self.subTest(user_config=user_config):
+                r = self.run_dev(user_config=user_config)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual([r.stderr.count(w) for w in ("user skill 'sq-pin' skipped", project, personal)],
+                                 [lean, 1, user], r.stderr)
+                self.assertEqual((self.folder / ".claude" / "skills" / "sq-pin" / "SKILL.md")
+                                 .read_text(encoding="utf-8").splitlines()[-1], f"from {self.pset}")
+                self.assertFalse((self.folder / ".claude" / "skills" / "sq-pin" / "sq-pin").exists())
+                self.assertEqual(self.delivered(), ["sq-pin"])
+
+    def test_dry_run_lists_the_names_and_writes_nothing_before_the_runtime_exists(self):  # AC7
+        shutil.rmtree(self.rt)
+        self.skill(self.squad / "skills", "sq-add")
+        before = sorted(self.squad.rglob("*"))
+        r = self.run_dev("--dry-run")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("would deliver skills: sq-add\n", r.stdout)
+        self.assertNotIn("predates", r.stderr)
+        self.assertEqual(sorted(self.squad.rglob("*")), before)
+
+    def test_a_refused_spawn_leaves_a_live_agents_folder_alone(self):  # AC10
+        self.skill(self.pset, "sq-pin")
+        (self.folder / "kept").mkdir(parents=True)
+        self.env["LIVE"] = "dev-1"
+        r = self.run_dev()
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("already live", r.stderr)
+        self.assertEqual([p.name for p in self.folder.rglob("*")], ["kept"])
+
+    def test_a_refused_skill_exits_2_before_any_label_or_herdr_call(self):  # T1 (C1)
+        self.skill(self.squad / "skills", "sq-gone")
+        text = (self.squad / "skills" / "sq-gone" / "SKILL.md").read_text(encoding="utf-8")
+        (self.squad / "skills" / "sq-gone" / "SKILL.md").write_text(
+            text.replace("squad-roles", "squad-base: 00000000\nsquad-roles"), encoding="utf-8")
+        r = self.run_dev()
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertIn("sq-gone: orphan", r.stderr)
+        self.assertFalse(self.log.exists())
+        self.assertFalse((self.scope / "labels").exists())
+        self.assertFalse(self.folder.exists())
+
+    def stale_override(self):
+        """Plugin skill `sq-pin` plus a squad copy whose squad-base is not the plugin hash."""
+        self.skill(self.pset, "sq-pin")
+        self.skill(self.squad / "skills", "sq-pin")
+        md = self.squad / "skills" / "sq-pin" / "SKILL.md"
+        md.write_text(md.read_text(encoding="utf-8").replace("squad-roles", "squad-base: 00000000\nsquad-roles"),
+                      encoding="utf-8")
+        return md
+
+    def upgrade(self, *args):
+        return subprocess.run([sys.executable, str(ROOT / "bin" / "squad-process"), "upgrade", *args,
+                               "--squad-dir", str(self.squad), "--plugin-root", str(self.rt),
+                               "--old-root", str(self.rt), "--new-pin", f"{self.version} {'a' * 40}"],
+                              env=self.env, text=True, encoding="utf-8", capture_output=True, timeout=30)
+
+    def test_a_stale_override_refuses_the_spawn_and_upgrade_lists_it_then_keep_delivers_it(self):  # 06 AC1, AC3, AC4
+        md = self.stale_override()
+        r = self.run_dev()
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertIn("sq-pin: stale squad copy", r.stderr)
+        self.assertFalse(self.log.exists())
+        self.assertFalse((self.scope / "labels").exists())
+        self.assertFalse(self.folder.exists())
+        c = self.upgrade("--check")
+        self.assertIn("sq-pin", c.stdout + c.stderr)
+        self.assertIn("stale", c.stdout + c.stderr)
+        a = self.upgrade("--apply", "--resolve", "sq-pin=keep", "--yes")
+        self.assertEqual(a.returncode, 0, a.stdout + a.stderr)
+        r = self.run_dev()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.delivered(), ["sq-pin"])
+        self.assertEqual((self.folder / ".claude" / "skills" / "sq-pin" / "SKILL.md")
+                         .read_text(encoding="utf-8").splitlines()[-1], f"from {md.parent.parent}")
+
+
 @unittest.skipUnless(subprocess.run(["git", "cat-file", "-e", BASE_SHA], capture_output=True).returncode == 0,
                      "base sha 2949573 not in this repository")
 class PinnedBaseEngineTest(_GateBase):

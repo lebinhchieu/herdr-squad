@@ -2,6 +2,8 @@
 
 Status: accepted
 
+Amended by 0038 (process skills): a rule that passes the move test can move to a process skill, not only to a phase tool.
+
 ## Context
 The Manager's composed rules were 779 lines and 57 KB, and the Tech Lead's 533 lines, on one scope's team. Most of the Manager's lines are rules that matter only at a merge, a close or a retro, and a tool the Manager must run at that moment can print them.
 

@@ -173,6 +173,25 @@ class RespawnTest(unittest.TestCase):
         self.assertEqual(renames[1][2:], [renames[0][3], "dev-1"])
         self.assertNotIn("pane close", self.log.read_text(encoding="utf-8"))
 
+    def test_a_stale_skill_override_exits_2_and_the_live_agent_gets_its_name_back(self):  # skills-base 06 AC2
+        (self.squad / "process.local.md").write_text("", encoding="utf-8")  # composed, not legacy
+        version = json.loads((BIN.parent / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))["version"]
+        (self.squad / "scope.md").write_text(f"team: none\nplugin: {version} {'a' * 40}\n", encoding="utf-8")
+        plugin = self.squad / "_runtime" / f"{version}-{'a' * 12}"  # the pinned runtime: respawn hands off to it
+        for d in ("bin", "templates", ".claude-plugin"):
+            shutil.copytree(BIN.parent / d, plugin / d)
+        for folder, extra in ((plugin / "templates/squad/skills", ""), (self.squad / "skills", "squad-base: 00000000\n")):
+            (folder / "sq-pin").mkdir(parents=True)
+            (folder / "sq-pin" / "SKILL.md").write_text(
+                f"---\nname: sq-pin\ndescription: d\n{extra}squad-roles: dev\n---\nbody {folder}\n", encoding="utf-8")
+        r = self.respawn()
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("sq-pin: stale squad copy", r.stderr)
+        log = self.log.read_text(encoding="utf-8").splitlines()
+        renames = [l.split() for l in log if l.startswith("agent rename")]
+        self.assertEqual(renames[1][2:], [renames[0][3], "dev-1"])  # renamed away, then back
+        self.assertFalse(any(l.startswith(("agent start", "pane close")) for l in log), log)
+
     def test_warns_when_notes_are_over_100_lines(self):
         self.put_notes("dev-1", text="line\n" * 101)
         r = self.respawn()
