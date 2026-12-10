@@ -11,6 +11,9 @@ one; each overlay operation is then handled by the table in .scratch/composed-pr
   only targeting moved .. op re-hashed   body changed ............... flagged "stale": keep | take | file:<path>
   rule removed .......... flagged "removed": drop | retarget:<ID> | local
 
+Squad skill copies (skills contract section 9) go through the same flags: a stale, clash or orphan copy is flagged
+and takes `--resolve sq-<name>=<keep|take>`. `take` backs the copy up under squad-backups/ before removing it.
+
 Exit: 0 nothing to decide (or applied), 2 a refusal, 3 something needs a decision. Nothing is written unless
 every flagged item has a --resolve and --yes is given.
 """
@@ -28,11 +31,13 @@ import squadio  # noqa: E402
 import squadcompose as sc  # noqa: E402
 import squadrules as sr  # noqa: E402
 import squadruntime as rt  # noqa: E402
+import squadskills as sk  # noqa: E402
 
 DEFAULT_ROOT = sc.DEFAULT_ROOT
 _slurp = sr.read_text
 STALE_CHOICES = "keep | take | file:<path>"
 REMOVED_CHOICES = "drop | retarget:<ID> | local"
+SKILL_CHOICES = "keep | take"
 LOG_HEADER = ("# Process log\n\n**Every change to `process.md`, newest first.**\n\n"
               "| Date | Change | Why |\n|---|---|---|\n")
 
@@ -129,6 +134,7 @@ class Plan:
     def __init__(self):
         self.items, self.review, self.counts, self.old_known = [], [], {}, False
         self.old_when = []  # [(op, [(old condition, translation)])]
+        self.skills = []  # every squad skill copy, as squadskills.Skill
 
     @property
     def flagged(self):
@@ -137,6 +143,15 @@ class Plan:
     @property
     def unhandled(self):
         return [i for i in self.items if i.kind == "unhandled"]
+
+    @property
+    def flagged_skills(self):
+        return [s for s in self.skills if s.kind in sk.REFUSED and not s.error]
+
+    @property
+    def broken_skills(self):
+        """Refused copies that keep or take cannot be offered for: a file or the frontmatter cannot be read."""
+        return [s for s in self.skills if s.kind in sk.REFUSED and s.error]
 
 
 # ---- reading ---------------------------------------------------------------------------------------
@@ -285,6 +300,15 @@ def classify(old, new, tombs, ops):
     return plan
 
 
+def squad_skills(plugin_root, squad_dir):
+    """The squad's skill copies against the new plugin's skill set. A plugin without that folder predates process
+    skills: the seam ignores the squad folder then, and so does the upgrade."""
+    plugin = sk.plugin_dir(plugin_root)
+    if not os.path.isdir(plugin):
+        return []
+    return [s for s in sk.classify(plugin, sk.squad_dir_of(squad_dir)).values() if s.squad]
+
+
 # ---- output ----------------------------------------------------------------------------------------
 
 def _changelog_why(root, version):
@@ -320,6 +344,8 @@ def format_check(plan, old_pin, new_pin, why_of=None):
                  f"{len(plan.flagged)} need a decision")
     for i in plan.unhandled:
         lines.append(f"unhandled: {i.op.id}: {i.why}")
+    for s in plan.broken_skills:
+        lines.append(f"unhandled: skill {s.name}: {s.error}")
     if plan.flagged:
         lines.append("decide:")
     for i in plan.flagged:
@@ -334,6 +360,12 @@ def format_check(plan, old_pin, new_pin, why_of=None):
             lines.append(f"  {o.id} removed: the plugin removed the rule your `{o.kind}` was written for "
                          f"(replaced_by: {rb}; why: {i.tomb.why}){extra}")
             lines.append(f"    --resolve {o.id}=<{REMOVED_CHOICES}>")
+    if plan.skills:
+        n_flagged = len(plan.flagged_skills)
+        lines.append(f"Skills: {len(plan.skills)} squad copies: {n_flagged} need a decision")
+        for s in plan.flagged_skills:
+            lines.append(f"  {s.name} {_skill_state(s)}")
+            lines.append(f"    --resolve {s.name}=<{SKILL_CHOICES}>")
     if plan.old_when:
         lines.append("old `when:` language (the engine rejects it; edit these operations by hand, nothing was written):")
         for o, conds in plan.old_when:
@@ -344,9 +376,18 @@ def format_check(plan, old_pin, new_pin, why_of=None):
     if plan.review:
         lines.append("review (not blocking):")
         lines += [f"  {r}" for r in plan.review]
-    if not plan.flagged and not plan.old_when:
+    if not (plan.flagged or plan.old_when or plan.flagged_skills or plan.broken_skills):
         lines.append("nothing needs a decision.")
     return "\n".join(lines) + "\n"
+
+
+def _skill_state(s):
+    if s.kind == "stale":
+        return (f"stale: the plugin changed the skill your copy overrides (squad-base {s.base} -> {s.plugin_hash}); "
+                "keep: your copy, take: the plugin skill")
+    if s.kind == "clash":
+        return "clash: the plugin now has a skill of your copy's name; keep: your copy, take: the plugin skill"
+    return "orphan: the plugin no longer has the skill your copy overrides; keep: your copy as an add, take: remove it"
 
 
 # ---- resolving and rewriting -----------------------------------------------------------------------
@@ -354,6 +395,7 @@ def format_check(plan, old_pin, new_pin, why_of=None):
 def parse_resolves(args, plan):
     out = {}
     flagged = {i.op.id: i for i in plan.flagged}
+    flagged.update({s.name: s for s in plan.flagged_skills})
     for arg in args:
         rid, sep, choice = arg.partition("=")
         if not sep or not choice:
@@ -364,6 +406,11 @@ def parse_resolves(args, plan):
         if rid in out:
             raise UpgradeError(f"--resolve: {rid} given twice")
         item = flagged[rid]
+        if isinstance(item, sk.Skill):
+            if choice not in ("keep", "take"):
+                raise UpgradeError(f"--resolve {arg!r}: choose {SKILL_CHOICES}")
+            out[rid] = choice
+            continue
         ok = ("keep", "take") if item.kind == "stale" else ("drop", "local")
         if not (choice in ok or choice.startswith("file:") and item.kind == "stale"
                 or choice.startswith("retarget:") and item.kind == "removed"):
@@ -460,6 +507,38 @@ def rewrite(plan, resolves, new_rules, old_rules):
     return out, rows
 
 
+def _rebase(skill, base):
+    """-> (SKILL.md path, new text) with the frontmatter's `squad-base` set to `base`, or dropped when None.
+    Only the frontmatter changes; a BOM and CRLF line ends stay."""
+    path = os.path.realpath(os.path.join(skill.squad, "SKILL.md"))
+    with open(path, encoding="utf-8", newline="") as f:
+        lines = f.read().split("\n")
+    end = next(i for i, ln in enumerate(lines[1:], 1) if ln.rstrip() == "---")
+    head = [ln for ln in lines[1:end] if not ln.startswith("squad-base:")]
+    if base:
+        head.append(f"squad-base: {base}" + ("\r" if lines[0].endswith("\r") else ""))
+    return path, "\n".join([lines[0], *head, *lines[end:]])
+
+
+def rewrite_skills(plan, resolves):
+    """-> (SKILL.md writes [(path, text)], folders to remove [Skill], log rows). Writes nothing."""
+    writes, takes, rows = [], [], []
+    for s in plan.flagged_skills:
+        if resolves[s.name] == "take":
+            takes.append(s)
+            rows.append((f"skill {s.name}: {s.kind} squad copy backed up and removed", "the PO chose take"))
+            continue
+        try:
+            sk._checked(s)  # keeping a copy the seam would still refuse helps nobody
+        except ValueError as e:
+            raise UpgradeError(f"--resolve {s.name}=keep: bad frontmatter: {e}; fix SKILL.md first")
+        base = None if s.kind == "orphan" else s.plugin_hash
+        writes.append(_rebase(s, base))
+        done = f"squad-base = {base}" if base else "squad-base dropped (now a squad add)"
+        rows.append((f"skill {s.name}: {s.kind} squad copy kept, {done}", "the PO chose keep"))
+    return writes, takes, rows
+
+
 def emit_overlay(preamble, ops):
     blocks = []
     for o in ops:
@@ -480,16 +559,31 @@ def _check_result(new_root, ops):
         raise UpgradeError("the rewritten overlay does not lint:", *errs)
 
 
-def _backup(squad_dir, today):
+def _backup_path(squad_dir, what, ext=""):
+    """A free path `squad-backups/<squad>-<what>[-n]<ext>`, beside the squads folder."""
     sq = os.path.realpath(squad_dir)
     folder = os.path.join(os.path.dirname(os.path.dirname(sq)), "squad-backups")
     os.makedirs(folder, exist_ok=True)
-    base, n = os.path.join(folder, f"{os.path.basename(sq)}-process.local-{today}"), 1
-    path = base + ".md"
-    while os.path.exists(path):
+    base, n = os.path.join(folder, f"{os.path.basename(sq)}-{what}"), 1
+    path = base + ext
+    while os.path.lexists(path):
         n += 1
-        path = f"{base}-{n}.md"
+        path = f"{base}-{n}{ext}"
+    return path
+
+
+def _backup(squad_dir, today):
+    path = _backup_path(squad_dir, f"process.local-{today}", ".md")
     shutil.copy2(os.path.join(squad_dir, sr.OVERLAY_FILE), path)
+    return path
+
+
+def _backup_skill(squad_dir, skill, today):
+    path = _backup_path(squad_dir, f"skill-{skill.name}-{today}")
+    try:
+        shutil.copytree(skill.squad, path, ignore_dangling_symlinks=True)
+    except (OSError, shutil.Error) as e:
+        raise UpgradeError(f"{skill.name}: cannot back up the squad copy: {e}")
     return path
 
 
@@ -516,21 +610,22 @@ def prepare(a):
     old_rules = load_plugin(old_root, old=True)[0] if old_root else None
     pre, ops = read_overlay(squad_dir)
     plan = classify(old_rules, new_rules, tombs, ops)
+    plan.skills = squad_skills(a.plugin_root, squad_dir)
     return squad_dir, old_pin, new_pin, new_rules, old_rules, pre, ops, plan
 
 
 def cmd_check(a):
     _sd, old_pin, new_pin, _nr, _or, _pre, _ops, plan = prepare(a)
-    if plan.unhandled:
+    if plan.unhandled or plan.broken_skills:
         sys.stdout.write(format_check(plan, old_pin, new_pin))
         return 2
     sys.stdout.write(format_check(plan, old_pin, new_pin, _changelog_why(a.plugin_root, new_pin[0])))
-    return 3 if plan.flagged or plan.old_when else 0
+    return 3 if plan.flagged or plan.old_when or plan.flagged_skills else 0
 
 
 def cmd_apply(a):
     squad_dir, old_pin, new_pin, new_rules, old_rules, pre, ops, plan = prepare(a)
-    if plan.unhandled:
+    if plan.unhandled or plan.broken_skills:
         sys.stdout.write(format_check(plan, old_pin, new_pin))
         return 2
     if plan.old_when:
@@ -538,7 +633,7 @@ def cmd_apply(a):
         print(f"NOT APPLIED: {len(plan.old_when)} operation(s) use the old `when:` language; nothing was written.")
         return 3
     resolves = parse_resolves(a.resolve, plan)
-    missing = [i for i in plan.flagged if i.op.id not in resolves]
+    missing = [n for n in [i.op.id for i in plan.flagged] + [s.name for s in plan.flagged_skills] if n not in resolves]
     if missing:
         sys.stdout.write(format_check(plan, old_pin, new_pin, _changelog_why(a.plugin_root, new_pin[0])))
         print(f"NOT APPLIED: {len(missing)} flagged item(s) have no --resolve; nothing was written.")
@@ -546,7 +641,9 @@ def cmd_apply(a):
     new_ops, rows = rewrite(plan, resolves, new_rules, old_rules)
     _check_result(a.plugin_root, new_ops)
     text = emit_overlay(pre, new_ops)
-    if old_pin == new_pin and not rows:
+    writes, takes, skill_rows = rewrite_skills(plan, resolves)
+    overlay_moves = old_pin != new_pin or bool(rows)
+    if not overlay_moves and not skill_rows:
         print(f"already on plugin {' '.join(new_pin)}; nothing to do.")
         return 0
     if not a.yes:
@@ -555,13 +652,22 @@ def cmd_apply(a):
         print("NOT APPLIED (add --yes after the PO confirms).")
         return 3
     today = a.today or str(datetime.date.today())
-    backup = _backup(squad_dir, today)
-    _atomic_write(Path(squad_dir) / sr.OVERLAY_FILE, text)
-    rows = [(f"Upgraded plugin {' '.join(old_pin) if old_pin else '(no pin)'} -> {' '.join(new_pin)}; open "
-             "scopes and goals keep their own pin until squad-process homes moves them", "squad-process upgrade --apply")] + rows
-    table = _write_log(squad_dir, rows, today)
+    backups = [_backup_skill(squad_dir, s, today) for s in takes]  # every backup before the first change
+    if overlay_moves:
+        backups.insert(0, _backup(squad_dir, today))
+    for path, new_text in writes:
+        _atomic_write(Path(path), new_text)
+    for s in takes:
+        os.unlink(s.squad) if os.path.islink(s.squad) else shutil.rmtree(s.squad)
+    if overlay_moves:
+        _atomic_write(Path(squad_dir) / sr.OVERLAY_FILE, text)
+        rows = [(f"Upgraded plugin {' '.join(old_pin) if old_pin else '(no pin)'} -> {' '.join(new_pin)}; open "
+                 "scopes and goals keep their own pin until squad-process homes moves them",
+                 "squad-process upgrade --apply")] + rows
+    table = _write_log(squad_dir, rows + skill_rows, today)
     _atomic_write(Path(squad_dir) / "plugin.pin", f"{new_pin[0]} {new_pin[1]}\n")  # last: a crash re-runs safely
-    print(f"backup: {backup}")
+    for backup in backups:
+        print(f"backup: {backup}")
     print("log rows:\n" + "\n".join(table))
     print(f"applied: overlay {len(new_ops)} operations; plugin.pin = {new_pin[0]} {new_pin[1]}")
     return 0
@@ -583,7 +689,31 @@ def cmd_upstream(a):
                 print(f"{k}: {o.attrs[k]}")
         if o.body:
             print("\n```\n" + o.body + "\n```")
+    _print_proposed_skills(a.squad_dir)
     return 0
+
+
+def _print_proposed_skills(squad_dir):
+    """Squad skill copies marked `squad-upstream: proposed`, with why and body; nothing when there is none."""
+    folder, chosen = sk.squad_dir_of(squad_dir), []
+    for name in sk.skill_names(folder):
+        path = os.path.join(folder, name)
+        try:
+            meta = sk.frontmatter(path)
+        except ValueError as e:
+            print(f"skipped skill {name}: {e}", file=sys.stderr)
+            continue
+        if meta.get("squad-upstream") == "proposed":
+            chosen.append((name, path, meta))
+    if chosen:
+        print(f"\nupstream: {len(chosen)} proposed skill(s)")
+    for name, path, meta in chosen:
+        print(f"\n### skill {name}\nWhy: {meta.get('squad-why', '')}\nFolder: {path}")
+        for k in ("description", "squad-roles", "squad-when", "squad-base"):
+            if k in meta:
+                print(f"{k}: {meta[k]}")
+        body = _slurp(os.path.join(path, "SKILL.md")).split("\n---", 1)[1].partition("\n")[2].strip("\n")
+        print("\n````\n" + body + "\n````")
 
 
 def main(argv=None):

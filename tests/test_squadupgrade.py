@@ -14,6 +14,7 @@ sys.path.insert(0, str(BIN))
 import squadhomes as homes_mod  # noqa: E402
 import squadrules as sr  # noqa: E402
 import squadruntime as rt  # noqa: E402
+import squadskills as sk  # noqa: E402
 import squadupgrade as su  # noqa: E402
 
 CASES = json.loads((FIX / "cases.json").read_text())
@@ -447,7 +448,122 @@ class WriteGuards(Base):
         self.assertIn("nothing to do", r.stdout)
 
 
+def skill_md(folder, name, *extra):
+    d = folder / name
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "SKILL.md").write_text("\n".join(["---", f"name: {name}", "description: d", "squad-roles: all", *extra,
+                                           "---", f"body of {name}", ""]), encoding="utf-8")
+    return d
+
+
+class Skills(Base):
+    """Squad skill copies (skills contract section 9) on top of the add-free fixture: no rule decision."""
+
+    SQUAD = ("squad-why: w", "squad-upstream: local-only")
+
+    def setUp(self):
+        super().setUp()
+        self.new = Path(self._tmp.name) / "new"
+        shutil.copytree(FIX / "add-free" / "new", self.new)
+        self.plugin = self.new / "templates" / "squad" / "skills"
+        self.plugin.mkdir(parents=True)
+
+    def make(self):
+        """sq-stale, sq-clash and sq-orphan, plus a current override and an add."""
+        sq = self.squad("add-free")
+        mine = sq / "skills"
+        for name in ("sq-stale", "sq-clash", "sq-fine"):
+            skill_md(self.plugin, name)
+        skill_md(mine, "sq-stale", "squad-base: 00000000", *self.SQUAD)
+        skill_md(mine, "sq-clash", *self.SQUAD)
+        skill_md(mine, "sq-orphan", "squad-base: 00000000", *self.SQUAD)
+        skill_md(mine, "sq-fine", f"squad-base: {sk.skill_hash(self.plugin / 'sq-fine')}", *self.SQUAD)
+        skill_md(mine, "sq-add", *self.SQUAD)
+        return sq
+
+    def go(self, mode, sq, *extra):
+        return run("upgrade", mode, "--squad-dir", str(sq), "--plugin-root", str(self.new),
+                   "--old-root", str(FIX / "add-free" / "old"), "--new-pin", NEW_PIN, "--today", "2026-10-22", *extra)
+
+    def tree(self, sq):
+        top = sq.parent.parent
+        return {p.relative_to(top).as_posix(): p.read_bytes() for p in top.rglob("*") if p.is_file()}
+
+    def choose(self, choice):
+        return [a for n in ("sq-stale", "sq-clash", "sq-orphan") for a in ("--resolve", f"{n}={choice}")]
+
+    def test_check_lists_flagged_copies_and_a_clean_folder_adds_no_decision(self):  # AC1
+        sq = self.make()
+        r = self.go("--check", sq)
+        self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+        for name, kind in (("sq-stale", "stale"), ("sq-clash", "clash"), ("sq-orphan", "orphan")):
+            self.assertIn(f"  {name} {kind}:", r.stdout)
+            self.assertIn(f"--resolve {name}=<keep | take>", r.stdout)
+        self.assertNotIn("--resolve sq-fine", r.stdout)
+        self.assertNotIn("--resolve sq-add", r.stdout)
+        for name in ("sq-stale", "sq-clash", "sq-orphan"):
+            shutil.rmtree(sq / "skills" / name)
+        r = self.go("--check", sq)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("nothing needs a decision.", r.stdout)
+
+    def test_apply_with_a_missing_choice_or_without_yes_writes_nothing(self):  # AC2
+        sq = self.make()
+        before = self.tree(sq)
+        for extra in (["--yes"], ["--yes", *self.choose("take")[:4]], self.choose("take"),
+                      ["--yes", *self.choose("file:x")]):
+            r = self.go("--apply", sq, *extra)
+            self.assertIn(r.returncode, (2, 3), r.stdout + r.stderr)
+            self.assertEqual(self.tree(sq), before, extra)
+
+    def test_keep_and_take_give_a_set_the_seam_accepts(self):  # AC3
+        for choice in ("keep", "take"):
+            sq = self.make()
+            r = self.go("--apply", sq, "--yes", *self.choose(choice))
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            got = {s.name: s for s, _meta in sk.effective_set(str(self.plugin), str(sq / "skills"))}
+            kinds = {n: got[n].kind for n in got}
+            log = (sq / "process-log.md").read_text(encoding="utf-8")
+            for name in ("sq-stale", "sq-clash", "sq-orphan"):
+                self.assertIn(f"skill {name}:", log)
+            saved = sq.parent.parent / "squad-backups"
+            if choice == "keep":
+                self.assertEqual(kinds, {"sq-stale": "override", "sq-clash": "override", "sq-fine": "override",
+                                         "sq-orphan": "add", "sq-add": "add"})
+                self.assertEqual(list(saved.glob("x-skill-*")), [])
+            else:
+                self.assertEqual(kinds, {"sq-stale": "plugin", "sq-clash": "plugin", "sq-fine": "override",
+                                         "sq-add": "add"})
+                for name in ("sq-stale", "sq-clash", "sq-orphan"):
+                    self.assertIn(f"body of {name}",
+                                  (saved / f"x-skill-{name}-2026-10-22" / "SKILL.md").read_text(encoding="utf-8"))
+
+    def test_a_skill_row_is_applied_when_the_pin_does_not_move(self):  # AC4
+        sq = self.make()
+        (sq / "plugin.pin").write_text(NEW_PIN + "\n", encoding="utf-8")
+        overlay = (sq / "process.local.md").read_bytes()
+        md = sq / "skills" / "sq-clash" / "SKILL.md"
+        md.write_bytes(md.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+        old = md.read_bytes()
+        r = self.go("--apply", sq, "--yes", *self.choose("keep"))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        base = sk.skill_hash(self.plugin / "sq-clash")
+        end = b"\r\n---\r\n"
+        self.assertEqual(md.read_bytes(), old.replace(end, f"\r\nsquad-base: {base}".encode() + end))
+        self.assertEqual((sq / "process.local.md").read_bytes(), overlay)
+        self.assertNotIn("Upgraded plugin", (sq / "process-log.md").read_text(encoding="utf-8"))
+        self.assertIn("nothing to do", self.go("--apply", sq, "--yes").stdout)
+
+
 class Upstream(Base):
+    def test_lists_a_proposed_skill_copy_with_why_and_body(self):  # ticket skills-base 07 AC5
+        sq = self.squad("add-free")
+        skill_md(sq / "skills", "sq-mine", "squad-why: slow hand-ins", "squad-upstream: proposed")
+        skill_md(sq / "skills", "sq-local", "squad-why: w", "squad-upstream: local-only")
+        out = run("upstream", "--squad-dir", str(sq)).stdout
+        self.assertIn("1 proposed skill(s)\n\n### skill sq-mine\nWhy: slow hand-ins\n", out)
+        self.assertIn("````\nbody of sq-mine\n````", out)
+        self.assertNotIn("sq-local", out)
     def test_lists_proposed_with_why_and_body(self):
         sq = self.squad("adopted")
         r = run("upstream", "--squad-dir", str(sq))
