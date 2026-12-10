@@ -544,7 +544,7 @@ class SpawnComposedTest(Base):
         self.assertIn("--plugin-dir", start)  # lean start: the running plugin by flag; still no pinned runtime or PATH
         self.assertNotIn("PATH=", self.calls("tab create")[0])
         self.assertEqual(self.calls("agent prompt")[0], "agent prompt t-dev-sc1 Read process.md then go. "
-                         f"Your process rules are attached to this session ({Path(rules).as_posix()}); read no other process file.")
+                         f"Your process rules are attached to this session ({Path(rules).as_posix()}); read no other rule file. Read the data files (scope, goal, plan, tickets, base failures, changelog) your rules or task name.")
         self.assertFalse((self.squad / "_runtime").exists())
 
     def test_no_marker_files_at_all_is_not_a_squad(self):

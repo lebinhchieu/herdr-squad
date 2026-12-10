@@ -1226,7 +1226,7 @@ class SpawnLegacyPromptTest(unittest.TestCase):
         return r, (self.calls("agent prompt") or [""])[0]
 
     def attached(self, name):  # the legacy "rules are attached" sentence (ticket 24)
-        return f"Your process rules are attached to this session ({self.squad}/scopes/sc1/roles/{name}.rules.md); read no other process file."
+        return f"Your process rules are attached to this session ({self.squad}/scopes/sc1/roles/{name}.rules.md); read no other rule file. Read the data files (scope, goal, plan, tickets, base failures, changelog) your rules or task name."
 
 
 class _GateBase(unittest.TestCase):
