@@ -173,7 +173,7 @@ def _check_targeting(meta):
         raise ValueError("no squad-roles")
     roles = meta["squad-roles"]
     if roles not in ("all", "none"):
-        unknown = [r for r in (p.strip() for p in roles.split(",")) if r not in sr.ROLES]
+        unknown = [r for r in (p.strip() for p in roles.split(",")) if sr.canon(r) not in sr.ROLES]
         if unknown:
             raise ValueError(f"unknown role {unknown[0]!r} in squad-roles")
     try:
@@ -318,6 +318,21 @@ def _narrower(skill_when, rule_when):
     return any(not rule.get(key, set(sr.WHEN_KEYS[key])) <= values for key, values in _allowed(skill_when).items())
 
 
+def alias_warnings(squad_dir):
+    """Squad skills whose `squad-roles` names `process-coach`: older pins refuse every spawn on it (ADR 0039)."""
+    folder = squad_dir_of(squad_dir) if squad_dir else None
+    out = []
+    for name in skill_names(folder) if folder and os.path.isdir(folder) else []:
+        try:
+            roles = frontmatter(os.path.join(folder, name)).get("squad-roles", "")
+        except (OSError, ValueError):
+            continue
+        if "process-coach" in [r.strip() for r in roles.split(",")]:
+            out.append(f"{SQUAD_SKILLS}/{name}: squad-roles names process-coach; write token-coach through 0.12.x "
+                       f"(older pins refuse every spawn on it)")
+    return out
+
+
 def lint_pointers(plugin_root, squad_dir=None):
     """-> (errors, warnings) of the `skill:` lines of the effective rules (contract section 8, L9). A broken skill or
     overlay has its error from lint already and is not reported again."""
@@ -350,7 +365,7 @@ def lint_pointers(plugin_root, squad_dir=None):
             continue
         meta = metas[name]
         reach = meta["squad-roles"]
-        reached = sr.ROLES if reach == "all" else [r.strip() for r in reach.split(",")]
+        reached = sr.ROLES if reach == "all" else sr._roles(reach)
         wanted = rule.roles + rule.aware
         missed = [r for r in (sr.ROLES if "all" in wanted else dict.fromkeys(wanted)) if r not in reached]
         if missed:
@@ -367,7 +382,7 @@ def lint_pointers(plugin_root, squad_dir=None):
 
 def targets(meta, role, facts):
     roles = meta["squad-roles"]
-    if roles != "all" and role not in [r.strip() for r in roles.split(",")]:  # `none` is not a role name
+    if roles != "all" and sr.canon(role) not in sr._roles(roles):  # `none` is not a role name
         return False
     return sr.matches(meta.get("squad-when"), facts)
 

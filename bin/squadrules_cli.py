@@ -37,6 +37,7 @@ def cmd_lint(a):
         pointer_errors, pointer_warnings = sk.lint_pointers(root, a.squad_dir)
         errors += pointer_errors
         warnings += pointer_warnings
+    warnings += sk.alias_warnings(a.squad_dir)
     if not has_rules and not errors:
         print("no rule files")
         return 0
@@ -62,6 +63,7 @@ def _fail(e):
 
 
 def cmd_compose(a):
+    a.role = sr.canon(a.role)  # `token-coach` is the old name of `process-coach` (ADR 0039)
     try:
         if a.role not in sr.ROLES:
             raise sc.ComposeError(f"compose: unknown role {a.role!r} (one of {', '.join(sr.ROLES)})")
@@ -104,6 +106,7 @@ def _runtime_root(a, info):
 def cmd_skills(a):
     """Copy the role's process skills into --out and print `<name>\t<plugin|squad>\t<listing bytes>` and a total.
     Exit 2 on a refusal, before anything is written."""
+    a.role = sr.canon(a.role)
     try:
         if a.role not in sr.ROLES:
             raise sc.ComposeError(f"skills: unknown role {a.role!r} (one of {', '.join(sr.ROLES)})")
@@ -140,6 +143,7 @@ def cmd_skills(a):
 
 def cmd_phase(a):
     """Print the rules of one phase (merge, close, coach) for a role (default manager) and the home's facts."""
+    a.role = sr.canon(a.role)
     try:
         if a.phase not in sr.PHASES:
             raise sc.ComposeError(f"phase: unknown phase {a.phase!r} (one of {', '.join(sr.PHASES)})")
@@ -166,9 +170,10 @@ def cmd_rule(a):
 
 def cmd_team(a):
     """Print the home's team as a comma list of TEAM_KEYS tokens, `none` or `undecided`; with --has ROLE print nothing
-    and exit 0 when the role is on the team (manager, dev, token-coach always are; an undecided team has only the
+    and exit 0 when the role is on the team (manager, dev, process-coach always are; an undecided team has only the
     Manager), 1 when not, 2 on an unknown role or an unreadable home. An old-format
     home exits 2 with the converter pointer."""
+    a.has = sr.canon(a.has) if a.has is not None else None
     try:
         if a.has is not None and a.has not in sr.ROLES:
             raise sc.ComposeError(f"team: unknown role {a.has!r} (one of {', '.join(sr.ROLES)})")

@@ -9,7 +9,7 @@ The human who makes the requests, confirms each scope's team, and alone decides 
 _Avoid_: user, owner, client
 
 **Manager**:
-The role that runs one scope (a lone task) or one goal (several scopes): proposes the team, owns the plan (which tasks, their order, the iteration goal) and settles disputes. The Manager spawns the Team Lead and, at the close, the Token Coach; the Team Lead spawns, respawns and retires the rest of the pod and keeps it unblocked (ADR 0032). It starts fresh for each request and never does another role's work. The one running a goal is the **goal Manager**.
+The role that runs one scope (a lone task) or one goal (several scopes): proposes the team, owns the plan (which tasks, their order, the iteration goal) and settles disputes. The Manager spawns the Team Lead and, at the close, the Process Coach; the Team Lead spawns, respawns and retires the rest of the pod and keeps it unblocked (ADR 0032). It starts fresh for each request and never does another role's work. The one running a goal is the **goal Manager**.
 _Avoid_: orchestrator, lead
 
 **BA**:
@@ -17,7 +17,7 @@ The role that owns the business need and the business AC of one scope. Optional:
 _Avoid_: analyst, product owner
 
 **Team Lead**:
-The **Coordinator** of the pod, always on the team: spawns, respawns and retires every pod role on `team:` and the Developers (never the Manager, the Token Coach or another Team Lead, ADR 0032), assigns tasks per the Manager's plan, tracks STATUS messages and the ledger, checks on the pod, routes its questions, and is the pod's **single point of contact**. Never reorders the plan (ADR 0030).
+The **Coordinator** of the pod, always on the team: spawns, respawns and retires every pod role on `team:` and the Developers (never the Manager, the Process Coach or another Team Lead, ADR 0032), assigns tasks per the Manager's plan, tracks STATUS messages and the ledger, checks on the pod, routes its questions, and is the pod's **single point of contact**. Never reorders the plan (ADR 0030).
 _Avoid_: project manager, scrum master
 
 **Coordinator**:
@@ -58,7 +58,7 @@ _Avoid_: system designer, tech lead (the Tech Lead owns per-task design, quality
 The role that builds one task in its own worktree until the checkers pass it.
 _Avoid_: engineer, coder
 
-**Token Coach**:
+**Process Coach**:
 The role started when a scope with a QA, or a goal, closes, that finds wasted tokens and proposes changes to the process rules. It never changes anything itself.
 _Avoid_: cost bot, optimizer
 
@@ -218,7 +218,7 @@ The end of an iteration, where the Manager shows the PO what is done, open escal
 _Avoid_: demo, review
 
 **Retro**:
-The step after build and verify where the Manager collects friction. The Token Coach proposes savings when an M or L scope or a goal closes.
+The step after build and verify where the Manager collects friction. The Process Coach proposes savings when an M or L scope or a goal closes.
 _Avoid_: retrospective meeting
 
 **Task**:
@@ -282,7 +282,7 @@ A gate the Manager passes without asking Chieu: closing a passed scope with no o
 _Avoid_: auto-approve
 
 **Phase rule**:
-A Manager-only rule tagged `phase: merge|close|coach`. It is not attached to the Manager: the tool that starts the phase prints it (`squad-merge-check`, `squad-close`, `squad-spawn token-coach`), and `squad-process phase <name> --home D` prints it by hand. The rule index lists only its ID.
+A Manager-only rule tagged `phase: merge|close|coach`. It is not attached to the Manager: the tool that starts the phase prints it (`squad-merge-check`, `squad-close`, `squad-spawn process-coach`), and `squad-process phase <name> --home D` prints it by hand. The rule index lists only its ID.
 
 **Review pack**:
 `squad-review-pack NN` writes `evidence/<NN>/pack.md` (full) and `pack-blackbox.md` (business AC only) for one `HANDIN`.

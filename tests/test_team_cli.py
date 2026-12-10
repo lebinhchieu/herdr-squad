@@ -50,7 +50,7 @@ class TeamCliTest(Base):
     def test_has_exit_codes_use_role_names(self):
         h = self.home(["team: qa-white, designer"])
         for role, code in (("qa-whitebox", 0), ("qa-blackbox", 1), ("designer", 0), ("architect", 1), ("ba", 1),
-                           ("manager", 0), ("dev", 0), ("token-coach", 0)):
+                           ("manager", 0), ("dev", 0), ("process-coach", 0)):
             r = self.team(h, "--has", role)
             self.assertEqual((role, r.returncode, r.stdout), (role, code, ""), r.stderr)
 

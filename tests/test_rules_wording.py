@@ -73,7 +73,7 @@ class ManagerWordingTest(unittest.TestCase):
             self.assertEqual(set(re.findall(r"(?m)^## (LC-7[a-z]?) ", text)), {"LC-7b"}, size)
 
     def test_retained_duties(self):
-        for token in ("Adding a role", "Merge only on the PO's request", "squad-inbox add", "Token Coach", "squad-close <squad> --scope"):
+        for token in ("Adding a role", "Merge only on the PO's request", "squad-inbox add", "Process Coach", "squad-close <squad> --scope"):
             self.assertIn(token, composed("manager", "L", goal="yes"))
 
 
@@ -94,7 +94,7 @@ class DesignerAndTaskIdWordingTest(unittest.TestCase):
 class CardRoutesTest(unittest.TestCase):
     COMMON = ["started by the squad Manager", "the Manager's briefing", "message from the Manager"]
     ALLOW = {  # a card line that says "Manager" must carry one of these
-        "team-lead.md": COMMON + ["the Manager hears from you only"], "token-coach.md": COMMON + ["the Manager decides"],
+        "team-lead.md": COMMON + ["the Manager hears from you only"], "process-coach.md": COMMON + ["the Manager decides"],
         "tech-lead.md": COMMON + ["go to the Manager"], "manager.md": [""],  # the Manager's own card
     }
 

@@ -6,7 +6,8 @@ usage() {
   cat <<'EOF'
 Usage: squad-spawn <role> <agent-name> [options]
 
-Roles: manager ba team-lead tech-lead qa-whitebox qa-blackbox dev token-coach designer architect
+Roles: manager ba team-lead tech-lead qa-whitebox qa-blackbox dev process-coach designer architect
+       (token-coach: the old name of process-coach, kept through 0.12.x)
 Name:  lowercase, [a-z][a-z0-9_-]{0,31}, e.g. ba-settings, dev-settings-1
 
 Options:
@@ -90,14 +91,18 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-case $role in manager|ba|team-lead|tech-lead|qa-whitebox|qa-blackbox|dev|token-coach|designer|architect) ;;
+case $role in manager|ba|team-lead|tech-lead|qa-whitebox|qa-blackbox|dev|process-coach|token-coach|designer|architect) ;;
   *) echo "unknown role: $role" >&2; exit 2 ;; esac
-# A Team Lead spawns every pod role except manager, token-coach and another team-lead (its own name is the self-respawn).
+# token-coach is the old name of process-coach (ADR 0039): both work through 0.12.x. The role is process-coach from here on;
+# once the runtime is known it becomes the name that runtime's agents/ folder has (older pins: token-coach).
+typed_role=$role
+[[ $role != token-coach ]] || role=process-coach
+# A Team Lead spawns every pod role except manager, the Coach and another team-lead (its own name is the self-respawn).
 # The team: gate below still refuses a role not on the team. The name-vs-row check (D2) follows once the scope folder is known.
 # The guard keys on SQUAD_ROLE only (it reads no respawn flag).
 if [[ ${SQUAD_ROLE:-} == team-lead ]]; then
   case $role in
-    manager|token-coach) echo "a Team Lead may not spawn $role" >&2; exit 2 ;;
+    manager|process-coach|token-coach) echo "a Team Lead may not spawn $typed_role" >&2; exit 2 ;;
     team-lead) [[ $name == "${SQUAD_NAME:-}" ]] || { echo "a Team Lead may not spawn another team-lead ($name)" >&2; exit 2; } ;;
   esac
 fi
@@ -231,10 +236,11 @@ scope_model="" scope_effort="" scope_seen=" "
 if [[ -n $scope_dir && -f $scope_dir/scope.md ]]; then
   while IFS= read -r line || [[ -n $line ]]; do
     line=${line%$'\r'}
-    [[ $line =~ ^model[[:space:]]*: || $line =~ ^model[[:space:]]+[a-z][a-z-]*[[:space:]]*: || $line =~ ^model[[:space:]]+(manager|ba|team-lead|tech-lead|qa-whitebox|qa-blackbox|dev|token-coach|designer|architect)([[:space:]]|$) ]] || continue
+    [[ $line =~ ^model[[:space:]]*: || $line =~ ^model[[:space:]]+[a-z][a-z-]*[[:space:]]*: || $line =~ ^model[[:space:]]+(manager|ba|team-lead|tech-lead|qa-whitebox|qa-blackbox|dev|process-coach|token-coach|designer|architect)([[:space:]]|$) ]] || continue
     if [[ $line =~ ^model[[:space:]]+([a-z][a-z-]*):[[:space:]]+([A-Za-z0-9][][A-Za-z0-9._-]*)[[:space:]]+(low|medium|high|xhigh|max)[[:space:]]*$ ]]; then
       r=${BASH_REMATCH[1]}
-      case $r in manager|ba|team-lead|tech-lead|qa-whitebox|qa-blackbox|dev|token-coach|designer|architect) ;;
+      [[ $r != token-coach ]] || r=process-coach  # both names set the Coach's model
+      case $r in manager|ba|team-lead|tech-lead|qa-whitebox|qa-blackbox|dev|process-coach|designer|architect) ;;
         *) echo "warning: $scope_dir/scope.md: unknown role '$r' in: $line (ignored)" >&2; continue ;; esac
       [[ $scope_seen != *" $r "* ]] || { echo "malformed line in $scope_dir/scope.md: role $r given twice: $line" >&2; exit 2; }
       scope_seen+="$r "
@@ -281,6 +287,11 @@ if [[ $smode == composed ]]; then
   rt_args=(--squad-dir "$squad_dir" --home "$home" --plugin-root "$plugin_root")
   [[ $dry != 1 ]] || rt_args+=(--dry-run)
   [[ -n ${runtime:-} ]] || runtime=$("$plugin_root/bin/squad-process" runtime "${rt_args[@]}") || exit $?
+  # The Coach is named as the pinned runtime knows it: the file agents/process-coach.md there decides, not a version.
+  role_root=$runtime
+  [[ $dry != 1 || -d $runtime/templates ]] || role_root=$plugin_root  # a dry run does not materialise the pin
+  if [[ $role == process-coach && ! -f $role_root/agents/process-coach.md ]]; then role=token-coach; fi
+  [[ $typed_role != token-coach || $role != process-coach ]] || echo "notice: use process-coach; token-coach is removed no earlier than 0.13.0" >&2
   rules=$home/roles/$name.rules.md
   if [[ $dry != 1 ]]; then
     mkdir -p "$home/roles"
@@ -329,10 +340,18 @@ tpl_root=$plugin_root
 [[ $dry != 1 || -d $tpl_root/templates ]] || tpl_root=$plugin_root
 eff_json="" settings_mode=template
 settings=$tpl_root/templates/squad/settings/$role.json
-if [[ -f $squad_dir/settings/$role.local.json ]]; then
+# The Coach's overlay may sit under either name (ADR 0039): its own name wins, else the other one's.
+lrole=$role
+if [[ ! -f $squad_dir/settings/$role.local.json ]]; then
+  case $role in
+    process-coach) [[ ! -f $squad_dir/settings/token-coach.local.json ]] || lrole=token-coach ;;
+    token-coach) [[ ! -f $squad_dir/settings/process-coach.local.json ]] || lrole=process-coach ;;
+  esac
+fi
+if [[ -f $squad_dir/settings/$lrole.local.json ]]; then
   eff_json=$(python3 "$plugin_root/bin/squadsettings.py" effective --role "$role" --squad-dir "$squad_dir" --template-root "$tpl_root" --project-dir "$project_dir") || exit $?
   settings_mode=overlay settings=$home/roles/$name.settings.json
-  [[ ! -f $squad_dir/settings/$role.json ]] || echo "warning: $squad_dir/settings/$role.json is ignored: $role.local.json wins" >&2
+  [[ ! -f $squad_dir/settings/$role.json ]] || echo "warning: $squad_dir/settings/$role.json is ignored: $lrole.local.json wins" >&2
 elif [[ -f $squad_dir/settings/$role.json ]]; then
   settings_mode=legacy settings=$squad_dir/settings/$role.json
   echo "warning: $settings is a full settings file, not an overlay; rename it to an overlay, $role.local.json" >&2
@@ -374,7 +393,7 @@ key_of() { # key -> value from the effective settings (overlay) or the squad fil
   if [[ $settings_mode == overlay ]]; then
     v=$(jq -r --arg k "$k" '.[$k] // empty | if type=="string" then . else error("not a string") end' <<<"$eff_json") || { echo "cannot read $k from the effective settings of $role (needs jq, valid JSON, a string value)" >&2; exit 2; }
     if [[ -n $v ]]; then
-      [[ $v =~ ^[A-Za-z0-9][][A-Za-z0-9._-]*$ ]] || { echo "bad $k value in $squad_dir/settings/$role.local.json: $v (allowed: A-Za-z0-9._[]-)" >&2; exit 2; }
+      [[ $v =~ ^[A-Za-z0-9][][A-Za-z0-9._-]*$ ]] || { echo "bad $k value in $squad_dir/settings/$lrole.local.json: $v (allowed: A-Za-z0-9._[]-)" >&2; exit 2; }
       printf '%s' "$v"; return
     fi
   else
@@ -717,7 +736,7 @@ fi
 jq -n --arg name "$name" --arg role "$role" --arg scope "$scope" --arg tab "$tab" --arg pane "$pane" --arg cwd "$cwd" --arg session "$session" --argjson started "$started" \
   '{name:$name, role:$role, scope:$scope, tab:$tab, pane:$pane, cwd:$cwd, session:$session, status:"ready", started:$started}'
 
-# After a Token Coach spawn: print the coach-phase rules (ITER-6c) on stderr; stdout stays the one JSON line.
-if [[ $role == token-coach ]]; then
+# After a Coach spawn: print the coach-phase rules (ITER-6c) on stderr; stdout stays the one JSON line.
+if [[ $role == process-coach || $role == token-coach ]]; then
   python3 "$plugin_root/bin/squad-process" phase coach --home "$home" >&2 || true
 fi

@@ -45,41 +45,41 @@ topic: iterations
 - The inbox carries only `read` and `answer` items. Never offer a merge, push or deploy as an item (the check-in item may name the passed sha with the words "to merge, ask in chat"; it names a missing full-suite answer, [ITER-19]).
 - Never treat an inbox answer as a request to merge, push or deploy: that stays the PO's explicit request in this chat. Never put a permission approval for another agent in the inbox.
 
-## ITER-6 Token Coach spawn
+## ITER-6 Coach spawn
 roles: manager
 topic: iterations
 
-Spawn the Token Coach with `squad-spawn token-coach <squad>-coach-<scope> --scope <scope> --prompt "<text>"` (`--goal <goal>` at goal close; run it at every goal close). Without `--prompt` it starts idle. The prompt names the scope and folder, the team, the exact output file (`iterations/<n>.coach.md`, or `coach/<goal>.coach.md`), "read `squad-usage`, `usage-events.jsonl`, earlier backlogs", and "message the Manager with the file and the proposal count".
+Spawn the Coach with `squad-spawn process-coach <squad>-coach-<scope> --scope <scope> --prompt "<text>"` (`--goal <goal>` at goal close; run it at every goal close). Without `--prompt` it starts idle. The prompt names the scope and folder, the team, the exact output file (`iterations/<n>.coach.md`, or `coach/<goal>.coach.md`), "read `squad-usage`, `usage-events.jsonl`, earlier backlogs", and "message the Manager with the file and the proposal count".
 
-## ITER-6c Wait for the Token Coach
+## ITER-6c Wait for the Coach
 roles: manager
 topic: iterations
 phase: coach
 
 After the spawn, do other work or end the turn and wait for the Coach's message; never loop, sleep or poll for the file. Run `herdr agent list` on its pane only when no message came after the 10-minute health-check idle window ([MSG-8b]).
 
-## ITER-6b Token Coach, with checkers
+## ITER-6b Coach, with checkers
 roles: manager
 when: handin-target in qas, team-lead
 topic: iterations
 
-At the close of every scope with a QA or a Team Lead, spawn the Token Coach.
+At the close of every scope with a QA or a Team Lead, spawn the Coach.
 
-## ITER-7 Token Coach reads and writes
-roles: token-coach
+## ITER-7 Coach reads and writes
+roles: process-coach
 topic: iterations
 
 Read `squad-usage`, `usage-events.jsonl` of the folder the Manager names, and earlier backlogs ([ITER-13]). Write `iterations/<n>.coach.md` (scope; n = last iteration) or `coach/<goal>.coach.md` in the goal folder: proposals ranked by saving, then an empty `## Backlog` heading. Tell the Manager in one short message: the file and the proposal count.
 
-## ITER-8 Token Coach proposals
-roles: token-coach
+## ITER-8 Coach proposals
+roles: process-coach
 topic: iterations
 
 - Find waste in the table: cache expiries, peak context over the respawn line, compactions, a role on a bigger model or effort than its default, many turns for little output.
 - Each proposal has a title, the evidence (the table row by agent name, or the `usage-events.jsonl` line by `ts`), the exact rule change (rule ID and new wording), and the expected saving (tokens or percent, with how you got it). Tune the rule values (the 600k respawn line, 1h) if the evidence says they are wrong.
 
-## ITER-9 Token Coach limits
-roles: token-coach
+## ITER-9 Coach limits
+roles: process-coach
 topic: iterations
 
 - Propose changes to the rules as overlay operations ([ITER-14]); a finding about a tool or a role card goes under `## Plugin proposals`, never as a rule change. Never edit any file except your proposals file.
@@ -107,13 +107,13 @@ topic: iterations
 Reset after each check-in when the scope goes on. Once the PO's decisions are in the iteration file, update your notes and run `squad-respawn $SQUAD_NAME`. The new session opens in a new tab; tell the PO to continue there.
 
 ## ITER-13 Coach reads earlier backlogs
-roles: token-coach
+roles: process-coach
 topic: iterations
 
 Read every `## Backlog` in the squad's earlier `*.coach.md` (`scopes/_done/**`, `goals/_done/**`). An item that appears in 2 or more scopes becomes a proposal of its own; cite both coach files.
 
 ## ITER-14 Coach proposal form
-roles: token-coach
+roles: process-coach
 topic: iterations
 
 - Write each process proposal as an overlay operation in `process.local.md` syntax with `upstream: proposed`, so the Manager can paste it.
@@ -143,7 +143,7 @@ The PO is away while the file `<home>/away` exists (home = your `$SCOPE_DIR`, el
 - When `away` is deleted, write ONE `squad-inbox add --kind read` item: decisions made, parked questions, key decisions waiting.
 
 ## ITER-18 Rule experiment
-roles: manager, token-coach
+roles: manager, process-coach
 topic: iterations
 
 Each rule added to a squad overlay names its metric and baseline (a `squad-usage` or `squad-report` number). The Coach reads the metric at scope close. No change after 2 scopes: remove the rule; the PO may keep one on purpose.

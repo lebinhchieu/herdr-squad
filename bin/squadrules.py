@@ -21,11 +21,14 @@ PREFIX_OF = {stem: prefix for prefix, stem in FILE_ORDER}
 PREFIXES = {prefix for prefix, _ in FILE_ORDER}
 REMOVED_FILE = "_removed.md"
 OVERLAY_FILE = "process.local.md"
-ROLES = ("manager", "ba", "team-lead", "tech-lead", "qa-whitebox", "qa-blackbox", "designer", "architect", "dev", "token-coach")
+ROLES = ("manager", "ba", "team-lead", "tech-lead", "qa-whitebox", "qa-blackbox", "designer", "architect", "dev", "process-coach")
+# An old role name still read through 0.12.x (ADR 0039): older pins and the squad's overlay and skills say `token-coach`.
+# Raw attribute lines, and so rule and skill hashes, are never rewritten; every reader canonicalises with canon().
+ROLE_ALIASES = {"token-coach": "process-coach"}
 # Team model (drop-scope-size, architecture.md sections 2 and 3). `team:` tokens in scope.md; the `when:` presence
 # key of a token is PRESENCE_KEY (designer -> design, architect -> architecture, the rest the same string).
 TEAM_KEYS = ("ba", "tech-lead", "qa-white", "qa-black", "designer", "architect")
-IMPLICIT_ROLES = ("manager", "dev", "token-coach", "team-lead")  # team-lead: always on the team
+IMPLICIT_ROLES = ("manager", "dev", "process-coach", "team-lead")  # team-lead: always on the team
 ROLE_KEY = {"qa-whitebox": "qa-white", "qa-blackbox": "qa-black"}  # role name -> team token; other roles map to themselves
 PRESENCE_KEY = {"ba": "ba", "tech-lead": "tech-lead", "qa-white": "qa-white",
                 "qa-black": "qa-black", "designer": "design", "architect": "architecture"}
@@ -297,8 +300,22 @@ def _body(rest):
     return "\n".join(r[1].rstrip(" \t") for r in rest), first
 
 
+def canon(role):
+    """The current name of a role: `token-coach` reads as `process-coach`, every other name as itself."""
+    return ROLE_ALIASES.get(role, role)
+
+
 def _roles(value):
-    return [r.strip() for r in value.split(",") if r.strip()]
+    """Role names of a `roles:`, `aware:` or `squad-roles` value, canonical and without repeats, in order."""
+    return list(dict.fromkeys(canon(r.strip()) for r in value.split(",") if r.strip()))
+
+
+def _alias_warnings(ops):
+    """Overlay ops whose `roles:` or `aware:` name `process-coach`: older pins ignore it (ADR 0039)."""
+    return [f"{OVERLAY_FILE}:{o.line}: {o.id} names process-coach in {k}:; write token-coach through 0.12.x "
+            f"(older pins ignore or refuse process-coach)"
+            for o in ops for k in ("roles", "aware")
+            if "process-coach" in [r.strip() for r in o.attrs.get(k, "").split(",")]]
 
 
 def parse_rule_file(text, relpath, problems):
@@ -566,6 +583,7 @@ def lint(plugin_root, squad_dir=None, cards="warn"):
         except (OSError, UnicodeDecodeError) as e:
             errs.append(f"{OVERLAY_FILE}:1: cannot read: {e}")
     errs.extend(_lint_ops(ops, first))
+    warns.extend(_alias_warnings(ops))
 
     # pointers
     sq_added = {o.id for o in ops if o.kind == "add"}

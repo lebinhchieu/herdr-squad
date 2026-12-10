@@ -7,7 +7,7 @@ from rulesview import ROOT, acts, composed
 
 NEW_RULES = ("SIZE-3a", "SIZE-9a", "SIZE-22a", "SIZE-23c", "SIZE-23d", "REV-22a", "WHO-2e", "SPAWN-4a", "START-4a",
              "START-5a", "START-20", "LC-11d", "LC-19c", "MSG-20", "MSG-20a", "MSG-20b")
-ALL_ROLES = ("manager", "ba", "team-lead", "tech-lead", "qa-whitebox", "qa-blackbox", "designer", "dev", "token-coach")
+ALL_ROLES = ("manager", "ba", "team-lead", "tech-lead", "qa-whitebox", "qa-blackbox", "designer", "dev", "process-coach")
 
 
 def ids(role, size, **kw):

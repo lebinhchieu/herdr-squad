@@ -66,6 +66,12 @@ def read_file(path):
     return d
 
 
+def _role_name(role):
+    """One role for the Coach across the rename (ADR 0039): `token-coach` and `Token Coach` group as `process-coach`."""
+    s = str(role)
+    return "process-coach" if s.strip().lower().replace(" ", "-") in ("token-coach", "process-coach") else s
+
+
 def row_from(d):
     """The rollup row of a valid scope data.json. Raises Bad(schema_mismatch) when a needed field is missing."""
     try:
@@ -79,7 +85,8 @@ def row_from(d):
         shown = [r for r in reasons if r]
         roles = {}
         for r in d.get("roles") or []:
-            g = roles.setdefault(str(r.get("role")), {"role": str(r.get("role")), "agent_s": 0, "cost_usd": 0.0, "tokens": 0})
+            rn = _role_name(r.get("role"))
+            g = roles.setdefault(rn, {"role": rn, "agent_s": 0, "cost_usd": 0.0, "tokens": 0})
             g["agent_s"] += int(sum(_num(v) for v in (r.get("buckets_s") or {}).values()))
             g["cost_usd"] = round(g["cost_usd"] + _num(r.get("cost_usd")), 4)
             g["tokens"] += int(sum(_num(v) for v in (r.get("tokens") or {}).values()))

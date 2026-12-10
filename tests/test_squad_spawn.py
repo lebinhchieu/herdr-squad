@@ -45,7 +45,7 @@ class SpawnDryRunTest(unittest.TestCase):
                 self.assertRegex(self.spawn(role), rf"--model {model} --effort {effort}\b")
 
     def test_warns_once_on_stderr_when_a_non_manager_role_has_no_prompt(self):
-        for role in ("dev", "token-coach", "qa-whitebox"):
+        for role in ("dev", "process-coach", "qa-whitebox"):
             with self.subTest(role=role):
                 r = winlaunch.run_script(SCRIPT, [role, "x", "--dry-run"], env=self.env, text=True, capture_output=True, timeout=10)
                 self.assertEqual(r.returncode, 0, r.stderr)
@@ -53,7 +53,7 @@ class SpawnDryRunTest(unittest.TestCase):
                 self.assertNotIn("without --prompt", r.stdout)
 
     def test_no_warning_for_a_manager_or_when_prompt_is_given(self):
-        for role, args in (("manager", []), ("dev", ["--prompt", "go"]), ("token-coach", ["--prompt", "go"])):
+        for role, args in (("manager", []), ("dev", ["--prompt", "go"]), ("process-coach", ["--prompt", "go"])):
             with self.subTest(role=role, args=args):
                 r = winlaunch.run_script(SCRIPT, [role, "x", "--dry-run", *args], env=self.env, text=True, capture_output=True, timeout=10)
                 self.assertEqual(r.returncode, 0, r.stderr)
@@ -1098,8 +1098,8 @@ class SpawnTaskClaimTest(unittest.TestCase):
         self.assertIn("--task ignored", r.stderr)
         self.assertNotIn("squad-task claim", r.stdout)
 
-    def test_a_token_coach_spawn_prints_the_coach_rules_and_other_roles_do_not(self):  # 10 T5
-        r = self.spawn("--prompt", "go", role="token-coach", name="t-coach-sc1")
+    def test_a_process_coach_spawn_prints_the_coach_rules_and_other_roles_do_not(self):  # 10 T5
+        r = self.spawn("--prompt", "go", role="process-coach", name="t-coach-sc1")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(json.loads(r.stdout)["status"], "ready")  # stdout stays the one JSON line
         self.assertIn("## ITER-6c", r.stderr)
@@ -1291,16 +1291,16 @@ class SpawnTeamGateTest(_GateBase):
                 r = self.spawn(role, "gate-1", "--dry-run")
                 self.assertEqual(r.returncode, 0 if ok else 1, r.stderr)
 
-    def test_dev_token_coach_and_manager_need_no_team_entry_when_the_team_is_none(self):
+    def test_dev_process_coach_and_manager_need_no_team_entry_when_the_team_is_none(self):
         self.set_scope("# Scope\n\nteam: none\n")
-        for role in ("dev", "token-coach", "manager"):
+        for role in ("dev", "process-coach", "manager"):
             with self.subTest(role=role):
                 self.assertEqual(self.spawn(role, "gate-1", "--dry-run").returncode, 0)
         self.assertEqual(self.spawn("ba", "gate-1", "--dry-run").returncode, 1)
 
     def test_an_undecided_team_refuses_every_role_but_the_manager(self):
         for text in ("# Scope\n\nteam:\n", "# Scope\n\ntouches:\n"):
-            for role in ("ba", "team-lead", "tech-lead", "qa-whitebox", "qa-blackbox", "dev", "token-coach", "designer", "architect"):
+            for role in ("ba", "team-lead", "tech-lead", "qa-whitebox", "qa-blackbox", "dev", "process-coach", "designer", "architect"):
                 with self.subTest(text=text, role=role):
                     self.set_scope(text)
                     r = self.spawn(role, "gate-1")
@@ -1681,6 +1681,92 @@ class PinnedBaseEngineTest(_GateBase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual((self.scope / "roles" / "gate-1.rules.md").read_text(encoding="utf-8"), golden.stdout)
         self.assertEqual(self.scope_md.read_bytes(), before)
+
+
+OLD_PIN_SHA = "c8ea7a816fd6521ec9896f3ce10102f4d6021f7a"  # 0.11.8: knows only token-coach
+
+
+class SpawnCoachNameTest(_GateBase):
+    """ADR 0039: a spawn names the Coach as its plugin root knows it; both typed names work through 0.12.x."""
+
+    def pin(self, old):
+        """Composed squad pinned to a runtime: an archive of 0.11.8 (old) or a copy of this plugin."""
+        (self.squad / "process.local.md").write_text("", encoding="utf-8")
+        if old:
+            version, sha = "0.11.8", OLD_PIN_SHA
+            rt = self.squad / "_runtime" / f"{version}-{sha[:12]}"
+            rt.mkdir(parents=True)
+            tar = subprocess.run(["git", "archive", "--format=tar", sha], cwd=ROOT, capture_output=True, check=True)
+            subprocess.run(["tar", "-x", "-C", str(rt)], input=tar.stdout, check=True)
+        else:
+            version, sha = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"], "a" * 40
+            rt = self.squad / "_runtime" / f"{version}-{sha[:12]}"
+            for d in (".claude-plugin", "templates", "agents"):
+                shutil.copytree(ROOT / d, rt / d)
+        self.set_scope(f"# Scope\n\ngoal:\ntouches:\nteam: none\nplugin: {version} {sha}\n")
+        return rt
+
+    def coach(self, typed, *args, name="coach-1"):
+        return winlaunch.run_script(SCRIPT, [typed, name, "--scope", "sc1", "--prompt", "go", *args], env=self.env,
+                                    text=True, encoding="utf-8", capture_output=True, timeout=60)
+
+    def start_line(self):
+        return [l for l in self.log.read_text(encoding="utf-8").splitlines() if l.startswith("agent start")][-1]
+
+    def test_a_new_pin_starts_process_coach_under_both_names_and_only_the_old_one_prints_the_notice(self):  # AC2
+        self.pin(old=False)
+        for typed in ("process-coach", "token-coach"):
+            with self.subTest(typed=typed):
+                r = self.coach(typed, "--dry-run")
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertIn("--agent squad:process-coach", r.stdout)
+                self.assertEqual("token-coach is removed no earlier than 0.13.0" in r.stderr, typed == "token-coach")
+
+    def test_an_old_pin_gets_its_own_token_coach_card_rules_and_settings_under_both_names(self):  # AC3, R7 older pin
+        rt = self.pin(old=True)
+        (self.squad / "settings").mkdir()
+        (self.squad / "settings" / "token-coach.local.json").write_text(
+            json.dumps({"permissions": {"allow": ["Bash(marker-old-coach:*)"]}}), encoding="utf-8")
+        for typed in ("process-coach", "token-coach"):
+            with self.subTest(typed=typed):
+                r = self.coach(typed, name=f"coach-{typed[:3]}")
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(json.loads(r.stdout)["role"], "token-coach")
+                self.assertNotIn("removed no earlier", r.stderr)
+                start = self.start_line()
+                self.assertIn("--agent squad:token-coach", start)
+                self.assertIn(f"--plugin-dir {rt}", start)
+                home = self.scope / "roles"
+                self.assertIn("ITER-7", (home / f"coach-{typed[:3]}.rules.md").read_text(encoding="utf-8"))
+                self.assertIn("marker-old-coach", (home / f"coach-{typed[:3]}.settings.json").read_text(encoding="utf-8"))
+                self.assertIn(f"coach-{typed[:3]}", (self.scope / "roster.md").read_text(encoding="utf-8"))
+        self.assertNotIn("process-coach", (self.scope / "roster.md").read_text(encoding="utf-8"))
+
+    def test_either_settings_file_gives_the_coach_its_allow_entries_and_its_own_name_wins(self):  # AC7
+        self.pin(old=False)
+        sd = self.squad / "settings"
+        sd.mkdir()
+        (sd / "token-coach.local.json").write_text(json.dumps({"permissions": {"allow": ["Bash(from-old:*)"]}}), encoding="utf-8")
+        r = self.coach("process-coach")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        eff = (self.scope / "roles" / "coach-1.settings.json").read_text(encoding="utf-8")
+        self.assertIn("from-old", eff)
+        (sd / "process-coach.local.json").write_text(json.dumps({"permissions": {"allow": ["Bash(from-new:*)"]}}), encoding="utf-8")
+        r = self.coach("token-coach", name="coach-2")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        eff = (self.scope / "roles" / "coach-2.settings.json").read_text(encoding="utf-8")
+        self.assertIn("from-new", eff)
+        self.assertNotIn("from-old", eff)
+
+    def test_scope_md_model_line_sets_the_coach_model_under_either_name(self):  # AC8
+        self.pin(old=False)
+        for typed in ("token-coach", "process-coach"):
+            with self.subTest(typed=typed):
+                text = self.scope_md.read_text(encoding="utf-8")
+                self.set_scope(re.sub(r"(?m)^model .*\n", "", text) + f"model {typed}: sonnet low\n")
+                r = self.coach("process-coach", "--dry-run")
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertIn("--model sonnet --effort low", r.stdout)
 
 
 PATH_HERDR = r"""#!/usr/bin/env bash

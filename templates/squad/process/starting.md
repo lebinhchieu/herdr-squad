@@ -72,9 +72,9 @@ topic: lifetimes
 | Team Lead, Tech Lead, QA whitebox, QA blackbox | One session per scope | Same |
 | BA, Designer | One session per scope; retired once its spec and AC, or designs, are final; respawned for a question on them | Same |
 | Developer | One session per task, or per queued run of tasks in one area ([COST-6b], [LC-6]) | Same |
-| Token Coach | At the close ([ITER-6]) | Same |
+| Process Coach | At the close ([ITER-6]) | Same |
 
-The Manager spawns the Team Lead and the Token Coach; the Team Lead spawns, respawns and retires every other row.
+The Manager spawns the Team Lead and the Coach; the Team Lead spawns, respawns and retires every other row.
 
 A lone scope sees nothing of other scopes; a scope in a goal also reads `goal.md` and all of `shared/` at start.
 
@@ -156,8 +156,8 @@ topic: start
 
 Read the existing design decisions (ADRs, decisions file, conventions) that `project.md` lists. You start fresh in every scope; these files are your memory.
 
-## START-17 Token Coach start
-roles: token-coach
+## START-17 Coach start
+roles: process-coach
 topic: start
 
 1. `echo $SQUAD_DIR $SCOPE_DIR $GOAL_DIR $SQUAD_NAME`. Your folder is `$SCOPE_DIR`, or `$GOAL_DIR` when the Manager asked you to review a goal. Read your folder's `roster.md` and the latest `iterations/<n>.md` (scope) or `goal.md` (goal).
