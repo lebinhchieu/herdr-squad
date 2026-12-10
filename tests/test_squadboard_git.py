@@ -103,6 +103,16 @@ class GitHelpers(unittest.TestCase):
         self.assertEqual(sorted(many[head]), ["a.md", "b c.md"])   # a sub directory is no blob
         self.assertEqual((many[old], many["0" * 40], many["main"]), ({}, None, None))
         self.assertEqual(calls, [["cat-file", "--batch"], ["cat-file", "--batch-check"]])
+        # a folder name with a space: the "missing" line of the other sha must not break the batch
+        os.makedirs(os.path.join(self.repo, "my d"))
+        with open(os.path.join(self.repo, "my d", "q.md"), "w", encoding="utf-8") as f:
+            f.write("q")
+        run(self.repo, "add", "-A")
+        run(self.repo, "commit", "-m", "spaced")
+        head2 = g.heads(self.repo, "", "main")[0]["sha"]
+        got = g.ls_tree_blobs_many(self.repo, [old, head2], "my d/")
+        self.assertEqual(got, {s: g.ls_tree_blobs(self.repo, s, "my d/") for s in (old, head2)})
+        self.assertEqual(list(got[head2]), ["q.md"])
 
     def test_not_a_repo_is_unknown(self):
         self.assertIsNone(g.worktrees(self.td.name))

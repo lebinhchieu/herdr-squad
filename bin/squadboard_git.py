@@ -5,6 +5,7 @@ not a repository. None means unknown; an empty list means "git answered: nothing
 """
 import re
 import subprocess
+import time
 
 TIMEOUT_S = 10
 HEX40 = re.compile(r"^[0-9a-f]{40}$")
@@ -113,6 +114,9 @@ def ls_tree_blobs_many(repo, shas, path, timeout=None):
     if not good:
         return out
     rel = path.rstrip("/")
+    if "\n" in rel:
+        return out
+    end_at = time.monotonic() + (timeout or TIMEOUT_S)   # one budget for both calls
     try:
         r = subprocess.run(["git", "cat-file", "--batch"], cwd=str(repo), capture_output=True, timeout=timeout or TIMEOUT_S,
                            input="".join("%s:%s\n" % (s, rel) for s in good).encode("utf-8", "replace"))
@@ -127,7 +131,7 @@ def ls_tree_blobs_many(repo, shas, path, timeout=None):
             break
         head = data[pos:end].split(b" ")
         pos = end + 1
-        if len(head) == 2 and head[1] == b"missing":
+        if len(head) >= 2 and head[-1] == b"missing":   # the echoed name may hold spaces: read from the right
             gone.append(sha)   # no such path: ls-tree says "nothing" ({}) for a known commit and fails for an unknown one
             continue
         if len(head) != 3 or not head[2].isdigit():
@@ -138,17 +142,20 @@ def ls_tree_blobs_many(repo, shas, path, timeout=None):
             out[sha] = {}
             continue
         rows, i = {}, 0
-        while i < len(body):
-            sp, nul = body.index(b" ", i), body.index(b"\0", i)
-            mode, name, blob = body[i:sp], body[sp + 1:nul], body[nul + 1:nul + 21]
-            i = nul + 21
-            if mode not in (b"40000", b"160000"):
-                rows[name.decode("utf-8", "replace")] = blob.hex()
+        try:
+            while i < len(body):
+                sp, nul = body.index(b" ", i), body.index(b"\0", i)
+                mode, name, blob = body[i:sp], body[sp + 1:nul], body[nul + 1:nul + 21]
+                i = nul + 21
+                if mode not in (b"40000", b"160000"):
+                    rows[name.decode("utf-8", "replace")] = blob.hex()
+        except ValueError:
+            continue   # a damaged tree: unknown, the caller asks ls-tree
         out[sha] = rows
     if gone:
         try:
             r = subprocess.run(["git", "cat-file", "--batch-check"], cwd=str(repo), capture_output=True, text=True, encoding="utf-8", errors="replace",
-                               timeout=timeout or TIMEOUT_S, input="".join(s + "\n" for s in gone))
+                               timeout=max(end_at - time.monotonic(), 0.1), input="".join(s + "\n" for s in gone))
         except (OSError, ValueError, subprocess.SubprocessError):
             return out
         lines = r.stdout.split("\n") if r.returncode == 0 else []
