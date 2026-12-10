@@ -49,7 +49,7 @@ topic: iterations
 roles: manager
 topic: iterations
 
-Spawn the Coach with `squad-spawn process-coach <squad>-coach-<scope> --scope <scope> --prompt "<text>"` (`--goal <goal>` at goal close; run it at every goal close). Without `--prompt` it starts idle. The prompt names the scope and folder, the team, the exact output file (`iterations/<n>.coach.md`, or `coach/<goal>.coach.md`), "read `squad-usage`, `usage-events.jsonl`, earlier backlogs", and "message the Manager with the file and the proposal count".
+Spawn the Coach with `squad-spawn process-coach <squad>-coach-<scope> --scope <scope> --prompt "<text>"` (`--goal <goal>` at every goal close; without `--prompt` it starts idle). The prompt names the scope, folder, team and output file (`iterations/<n>.coach.md`, `coach/<goal>.coach.md`).
 
 ## ITER-6c Wait for the Coach
 roles: manager
@@ -69,27 +69,30 @@ At the close of every scope with a QA or a Team Lead, spawn the Coach.
 roles: process-coach
 topic: iterations
 
-Read `squad-usage`, `usage-events.jsonl` of the folder the Manager names, and earlier backlogs ([ITER-13]). Write `iterations/<n>.coach.md` (scope; n = last iteration) or `coach/<goal>.coach.md` in the goal folder: proposals ranked by saving, then an empty `## Backlog` heading. Tell the Manager in one short message: the file and the proposal count.
+Sources, no transcripts: `squad-usage`; in the folder the Manager names `usage-events.jsonl`, `messages.jsonl`, iteration and summary files, `roster.md`, `process.local.md`, `report/data.json` (cost in $ per role; an open scope: `squad-report <scope> --no-html --quiet`); `$SQUAD_DIR/process-log.md`; earlier `*.coach.md` ([ITER-13]); plugin release notes; `squad-process rule|skills`.
+
+Write `iterations/<n>.coach.md` (n = last iteration) or `coach/<goal>.coach.md`: a rule-reading table first (per overlay rule: ID, metric, baseline, reading, in force here yes/no, verdict keep/remove/unproven), then proposals, removes, merges and shrinks before adds, then an empty `## Backlog`.
+
+Savings in $. Under $10.00 or 1 ticket: table, at most 1 proposal, plugin items; say so on top. Message the Manager: file, proposal count.
 
 ## ITER-8 Coach proposals
 roles: process-coach
 topic: iterations
 
-- Find waste in the table: cache expiries, peak context over the respawn line, compactions, a role on a bigger model or effort than its default, many turns for little output.
-- Each proposal has a title, the evidence (the table row by agent name, or the `usage-events.jsonl` line by `ts`), the exact rule change (rule ID and new wording), and the expected saving (tokens or percent, with how you got it). Tune the rule values (the 600k respawn line, 1h) if the evidence says they are wrong.
+Each proposal has a title, the evidence (agent row, or `usage-events.jsonl` line by `ts`), the exact change (rule ID, new wording) and the saving in $ with how you got it. Tune rule values (600k respawn line, 1h) if the evidence says so.
 
 ## ITER-9 Coach limits
 roles: process-coach
 topic: iterations
 
-- Propose changes to the rules as overlay operations ([ITER-14]); a finding about a tool or a role card goes under `## Plugin proposals`, never as a rule change. Never edit any file except your proposals file.
-- Never read raw transcripts: the table, the events and earlier backlogs are your only evidence. Never propose without an evidence row.
+- Propose to create, edit or remove rules and skills as overlay operations ([ITER-14]); a tool or role-card finding goes under `## Plugin proposals`. Edit no file but your proposals file.
+- Never read raw transcripts or propose without an evidence row. Before an add read the `process-log.md` removals and refusals and the release notes: a refused or removed idea returns only with new evidence, cited.
 
 ## ITER-10 Accepting proposals
 roles: manager
 topic: iterations
 
-The Manager accepts at most the top 3 proposals into the squad's rules, logs each in `process-log.md`, moves the rest under the proposals file's `## Backlog`, and retires the Coach.
+The Manager accepts at most 3 net proposals (adds minus removes; an edit counts 0, removals are free) growing `process.local.md` by at most 1,000 B, logs each in `process-log.md` with bytes before and after, moves the rest under `## Backlog`, retires the Coach.
 
 ## ITER-11 Check-in item
 roles: manager
@@ -110,20 +113,21 @@ Reset after each check-in when the scope goes on. Once the PO's decisions are in
 roles: process-coach
 topic: iterations
 
-Read every `## Backlog` in the squad's earlier `*.coach.md` (`scopes/_done/**`, `goals/_done/**`). An item that appears in 2 or more scopes becomes a proposal of its own; cite both coach files.
+Read every `## Backlog` in earlier `*.coach.md` (`scopes/_done/**`, `goals/_done/**`). An item in 2 or more scopes becomes a proposal; cite both files. A plugin item seen again (an earlier `*.coach.md` or `process-log.md` line) cites both.
 
 ## ITER-14 Coach proposal form
 roles: process-coach
 topic: iterations
 
-- Write each process proposal as an overlay operation in `process.local.md` syntax with `upstream: proposed`, so the Manager can paste it.
-- List tool and role-card findings (a bug in a `bin/` tool, a wrong role card) under `## Plugin proposals`, one item each with its evidence.
+- Write each process proposal as an overlay operation in `process.local.md` syntax with `upstream: proposed`. A stopgap for a plugin gap ends with the attribute line `until: <ticket>`, after `upstream:`; once the release notes show the ticket landed, propose its removal.
+- Skill proposals go under `## Skill proposals`, as in your card; a new skill only if it clears the E6 checks.
+- Tool and role-card findings go under `## Plugin proposals`, one item each with its evidence.
 
 ## ITER-15 Plugin proposals leave the retro
 roles: manager
 topic: iterations
 
-At the check-in, each Coach `## Plugin proposals` item and each retro "Plugin follow-ups" item becomes one draft in `$SCOPE_DIR/tasks/` ([FILE-11], never the project root). Where `project.md` names the plugin's tracker, file it there instead. List the draft paths (or tracker links) in the check-in item; with neither, the list itself is the item.
+At the check-in, each Coach `## Plugin proposals` item and each retro "Plugin follow-ups" item becomes one draft in `$SCOPE_DIR/tasks/` ([FILE-11]); one seen twice is a ticket and its stopgap carries `until: <ticket>`. Where `project.md` names a plugin tracker, file it there. List them in the check-in item.
 
 ## ITER-16 Blank retro
 roles: manager
@@ -146,7 +150,7 @@ The PO is away while the file `<home>/away` exists (home = your `$SCOPE_DIR`, el
 roles: manager, process-coach
 topic: iterations
 
-Each rule added to a squad overlay names its metric and baseline (a `squad-usage` or `squad-report` number). The Coach reads the metric at scope close. No change after 2 scopes: remove the rule; the PO may keep one on purpose.
+An overlay rule names its metric and baseline (a `squad-usage` or `squad-report` number). The Coach reads the metric at scope close, noting if the rule was in force here and any plugin change meanwhile. No change after 2 scopes: remove the rule (the PO may keep one). A metric met while the plugin changed reads "unproven" and never counts.
 
 ## ITER-19 Routine gates
 roles: manager

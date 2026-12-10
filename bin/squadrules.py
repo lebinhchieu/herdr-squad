@@ -65,7 +65,7 @@ PRIMARY_KEYS = frozenset(DUTIES) | {"ba", "tech-lead", "qa-white"}
 EXTRA_KEYS = frozenset({"goal", "qa", "design", "architecture", "qa-black"})
 PLUGIN_ATTRS = ("roles", "aware", "when", "topic", "phase", "skill")
 PHASES = ("merge", "close", "coach")
-OVERLAY_ATTRS = PLUGIN_ATTRS + ("why", "upstream")
+OVERLAY_ATTRS = PLUGIN_ATTRS + ("why", "upstream", "until")
 UPSTREAM = ("proposed", "local-only", "rejected")
 CORE_MAX_LINES = 40
 MIN_DUP_WORDS = 12
@@ -635,6 +635,11 @@ def _lint_ops(ops, rules_by_id):
                     errs.append(f"{rel}:{o.line}: remove takes only why: and upstream:, got {', '.join(extra)}")
             else:
                 _check_attrs(o.attrs, rel, o.line, errs, (), o.id)
+        if "until" in o.attrs:
+            if list(o.attrs)[-1] != "until":
+                errs.append(f"{rel}:{o.line}: until: must be the last attribute line of {o.id}")
+            if not o.attrs["until"].strip():
+                errs.append(f"{rel}:{o.line}: {o.id} has an empty until:")
         if not (o.why or "").strip():
             errs.append(f"{rel}:{o.line}: {o.kind} {o.id} has no why:")
         if not (o.upstream or "").strip():
