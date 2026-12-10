@@ -110,9 +110,9 @@ def squad_rows(squads):
 
 def age(touched, now=None):
     secs = max(0, (time.time() if now is None else now) - touched)
-    for unit, size in (("d", 86400), ("h", 3600), ("m", 60)):
-        if secs >= size:
-            return f"{int(secs // size)}{unit} ago"
+    for unit, step in (("d", 86400), ("h", 3600), ("m", 60)):
+        if secs >= step:
+            return f"{int(secs // step)}{unit} ago"
     return "just now"
 
 

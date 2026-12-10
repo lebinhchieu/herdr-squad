@@ -20,15 +20,16 @@ Text-only ticket; checks are the ACs run on sha 016507f (code sha 57c3720, then 
 |---|---|
 | test_instructions, test_templates, test_windows_safe, test_utf8_helpers | OK |
 | `grep -rl 'starting.md\|squad-start' tests/` hits: test_squadtree, test_squadcommands, test_rules_wording, test_squad_watchdog, test_squadruntime, test_team_models, test_squadboard_server, test_squad_respawn, test_squad_start | OK (test_squadcommands after the one-line fix) |
-| test_old_language_inventory (also a hit) | FAILED, not from this diff: `bin/squadpick.py` (ticket 03) has 1 hit of the pattern (`size:` at line 114) that the allow-list lacks. Known failing on base: tests/test_old_language_inventory.py::OldLanguageInventory::test_hits_are_allow_listed. Not in this ticket's Files; sent to the Team Lead |
+| test_old_language_inventory (also a hit) | FAILED on base (ticket 03's `bin/squadpick.py:114`, `size:` not in the allow-list); fixed by the Team Lead's DECISION 04, see below: now OK |
 
+- Outside Files, by the Team Lead's DECISION 04: `bin/squadpick.py` lines 113-115, loop variable `size` renamed `step` (no behaviour change; ticket 03's regression of `test_old_language_inventory`, which matches `size:`). Re-run: test_old_language_inventory OK, test_squadpick OK, test_squad_start OK.
 - One line beyond `Files:` (reviewer finding): `docs/adr/0039-manual-resume-starts-watchdog.md:11` wrote the prefix with `&& `; now `; `, so it agrees with ADR 0026, the code and the fixtures. Text only; revert if the Manager rules it out.
 
 ## Review
 
 Own read of the diff plus a fresh sonnet reviewer (read-only; ran `bash -n bin/squad-spawn` and `ast.parse` of `bin/squad-watchdog`, both OK).
 
-Findings: (1) the resume text is valid bash, the `RT=$(...) &&` chain after the `;` is unchanged; (2) `bin/squad-spawn` and `bin/squad-watchdog` differ in comment/docstring lines only, and the wording matches ADR 0039 and `squad-start --help`; (3) README, starting.md and ADR 0026 agree with `squad-start --help`; (4) fixtures: 4 text lines each, `&& ` to `; ` only. One defect: ADR 0039 line 11 still said `&& ` (not in Files) - fixed, see Behaviour. Own note: `tests/test_old_language_inventory.py` fails on base (ticket 03's `bin/squadpick.py:114`), left for the Team Lead.
+Findings: (1) the resume text is valid bash, the `RT=$(...) &&` chain after the `;` is unchanged; (2) `bin/squad-spawn` and `bin/squad-watchdog` differ in comment/docstring lines only, and the wording matches ADR 0039 and `squad-start --help`; (3) README, starting.md and ADR 0026 agree with `squad-start --help`; (4) fixtures: 4 text lines each, `&& ` to `; ` only. One defect: ADR 0039 line 11 still said `&& ` (not in Files) - fixed, see Behaviour. Outside Files: `bin/squadpick.py` 113-115 `size` -> `step` (3 lines, same loop, DECISION 04) so the old-language inventory passes; no allow-list entry.
 
 ## Checks
 
@@ -37,5 +38,5 @@ Findings: (1) the resume text is valid bash, the `RT=$(...) &&` chain after the 
 | AC1 | `test_squadcommands` OK (asserts `;`); `test_squadtree` OK; `git diff --stat f438db2 -- hooks` = 2 files, 8+/8- | - | - |
 | AC2 | `grep -n 0039 bin/squad-watchdog bin/squad-spawn` hits both; `git diff -U0` comment lines only | - | - |
 | AC3 | ADR 0026 line 24 names ensure and 0039; README (2) and starting.md (1) hit `--list`/`--lazy` | - | - |
-| AC4 | the files above OK; test_old_language_inventory fails on base (squadpick.py, ticket 03) | - | - |
+| AC4 | the files above OK; test_old_language_inventory OK after the `step` rename in squadpick.py | - | - |
 | AC5 | `squad-evidence check` exit 0 (see HANDIN) | - | - |
