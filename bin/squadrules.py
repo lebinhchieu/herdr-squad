@@ -499,15 +499,20 @@ def _sentences(text, first_line):
     return found
 
 
-def _pointer_files(plugin_root):
-    for sub in ("agents", "skills", "bin"):
-        base = os.path.join(plugin_root, sub)
-        for dirpath, dirnames, filenames in os.walk(base):
+def _pointer_files(plugin_root, squad_dir=None):
+    """-> (path, name in messages) of every file whose [ID]s must resolve. A squad skill file is named `skills/...`."""
+    walks = [(plugin_root, sub) for sub in ("agents", "skills", "bin", "templates/squad/skills")]
+    if squad_dir:
+        walks.append((squad_dir, "skills"))
+    for root, sub in walks:
+        skill_set = root == squad_dir or sub == "templates/squad/skills"  # a delivered skill may be a symlink
+        for dirpath, dirnames, filenames in os.walk(os.path.join(root, sub), followlinks=skill_set):
             dirnames[:] = sorted(d for d in dirnames if d != "__pycache__")
             for f in sorted(filenames):
-                if f.endswith(".pyc") or (sub == "skills" and f == "changelog.md"):
+                if f.endswith(".pyc") or (root == plugin_root and sub == "skills" and f == "changelog.md"):
                     continue
-                yield os.path.join(dirpath, f)
+                path = os.path.join(dirpath, f)
+                yield path, os.path.relpath(path, root).replace(os.sep, "/")
 
 
 def lint(plugin_root, squad_dir=None, cards="warn"):
@@ -564,8 +569,7 @@ def lint(plugin_root, squad_dir=None, cards="warn"):
 
     # pointers
     sq_added = {o.id for o in ops if o.kind == "add"}
-    for path in _pointer_files(plugin_root):
-        rel = os.path.relpath(path, plugin_root).replace(os.sep, "/")
+    for path, rel in _pointer_files(plugin_root, squad_dir):
         try:
             with open(path, encoding="utf-8", errors="replace", newline="") as f:
                 lines = normalize(f.read()).split("\n")

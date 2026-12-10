@@ -235,6 +235,56 @@ class SkillsTest(unittest.TestCase):
             self.assertIn(f"skills/{entry}: not a skill folder", got.stdout)
         self.refused("sq-x", "not a skill folder")
 
+    def rule(self, skill, roles="dev", body=None, rid="REV-1", extra=""):
+        body = f"At the review, invoke skill `{skill}`." if body is None else body
+        write(self.root / "templates" / "squad" / "process" / "review.md",
+              f"## {rid} Review\nroles: {roles}\n{extra}topic: review\nskill: {skill}\n\n{body}\n")
+
+    def test_lint_unknown_pointer_in_a_skill_file(self):  # 05 AC1
+        self.rule("sq-one")
+        self.skill(self.pset, "sq-one")
+        write(self.pset / "sq-one" / "more.md", "ok [REV-1]\nbad [REV-98]\n")
+        self.skill(self.squad / "skills", "sq-add", extra="squad-why: w\nsquad-upstream: proposed\n")
+        write(self.squad / "skills" / "sq-add" / "more.md", "bad [SQ-99]\n")
+        got = self.run_lint()
+        self.assertEqual(got.returncode, 1, got.stderr)
+        self.assertIn("templates/squad/skills/sq-one/more.md:2: [REV-98]", got.stdout)
+        self.assertIn("skills/sq-add/more.md:1: [SQ-99]", got.stdout)
+        self.assertNotIn("[REV-1]", got.stdout)
+
+    def test_lint_skill_line_of_a_rule(self):  # 05 AC2
+        def errors():
+            return sk.lint_pointers(str(self.root), str(self.squad))[0]
+
+        self.skill(self.pset, "sq-one", roles="dev")
+        self.rule("sq-one")
+        self.assertEqual(errors(), [])
+        self.rule("sq-gone")
+        self.assertEqual(errors(), ["REV-1: skill: sq-gone: no such skill"])
+        for roles, extra, missed in (("dev, manager", "", "manager"), ("dev", "aware: qa-whitebox\n", "qa-whitebox")):
+            self.rule("sq-one", roles=roles, extra=extra)
+            self.assertEqual(errors(), [f"REV-1: skill: sq-one: the skill does not reach {missed} (squad-roles: dev)"])
+        self.rule("sq-one", body="Invoke the skill sq-one.")
+        self.assertEqual(errors(), ["REV-1: skill: sq-one: the body does not name `sq-one`"])
+        self.rule("sq-one")
+        write(self.squad / "process.local.md",
+              "## add SQ-1 Probe\nroles: dev\ntopic: review\nskill: sq-none\nwhy: w\nupstream: proposed\n"
+              "Invoke skill `sq-none`.\n")
+        got = self.run_lint()
+        self.assertEqual(got.returncode, 1, got.stderr)
+        self.assertIn("SQ-1: skill: sq-none: no such skill", got.stdout)
+
+    def test_lint_warnings_print_and_exit_zero(self):  # 05 AC3
+        self.rule("sq-one")
+        self.skill(self.pset, "sq-one", extra="squad-when: design = yes\n")
+        self.skill(self.pset, "sq-lone")
+        self.skill(self.pset, "sq-dropped", roles="none")  # no warning: nothing could point at it
+        got = self.run_lint()
+        self.assertEqual(got.returncode, 0, got.stdout + got.stderr)
+        self.assertIn("warning: REV-1: skill: sq-one: squad-when `design = yes` is narrower", got.stdout)
+        self.assertIn("warning: sq-lone: no rule points at this skill", got.stdout)
+        self.assertEqual(got.stdout.count("warning:"), 2, got.stdout)
+
     def test_skill_hash(self):  # AC9
         one = self.skill(self.pset, "sq-one")
         write(one / "a" / "b.md", "b\n")

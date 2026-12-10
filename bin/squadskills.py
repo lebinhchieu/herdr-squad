@@ -24,7 +24,6 @@ SQUAD_COPY_KEYS = ("squad-base", "squad-why", "squad-upstream")
 SQUAD_KEYS = ("squad-roles", "squad-when") + SQUAD_COPY_KEYS
 FIX = "run `squad-process upgrade --check`"
 REFUSED = ("stale", "clash", "orphan")
-_NAME = re.compile(r"^sq-[a-z0-9]+(-[a-z0-9]+)*$")
 _KEY = re.compile(r"^([A-Za-z][A-Za-z0-9_-]*):[ \t]*(.*)$")
 
 
@@ -41,7 +40,7 @@ def skill_names(folder):
     dangling link) is kept, so that it is refused and not skipped."""
     if not os.path.isdir(folder):
         return []
-    return sorted(n for n in os.listdir(folder) if _NAME.match(n))
+    return sorted(n for n in os.listdir(folder) if sr._SKILL.fullmatch(n))
 
 
 def _split(skill_dir):
@@ -277,9 +276,9 @@ def lint(plugin_root, squad_dir=None):
                 continue
             path, where = os.path.join(folder, name), f"{label}/{name}"
             if not os.path.isdir(path):
-                if folder == squad or _NAME.match(name):
+                if folder == squad or sr._SKILL.fullmatch(name):
                     out.append(f"{where}: not a skill folder (a file or a dangling link)")
-            elif not _NAME.match(name):
+            elif not sr._SKILL.fullmatch(name):
                 out.append(f"{where}: folder name does not match sq-<name> (lower case, digits, single dashes)")
             else:
                 out += _lint_skill(path, name, where, folder == squad)
@@ -303,6 +302,67 @@ def lint(plugin_root, squad_dir=None):
         elif s.kind in REFUSED:
             out.append(_refusal(s))
     return out
+
+
+def _allowed(when):
+    """-> {key: the values a valid `when:` allows}; a repeated key is intersected."""
+    out = {}
+    for key, values in sr._conditions(when) if when and when.strip() else ():
+        out[key] = out.get(key, set(values)) & set(values)
+    return out
+
+
+def _narrower(skill_when, rule_when):
+    """True when some facts attach the rule but do not deliver the skill, judged key by key."""
+    rule = _allowed(rule_when)
+    return any(not rule.get(key, set(sr.WHEN_KEYS[key])) <= values for key, values in _allowed(skill_when).items())
+
+
+def lint_pointers(plugin_root, squad_dir=None):
+    """-> (errors, warnings) of the `skill:` lines of the effective rules (contract section 8, L9). A broken skill or
+    overlay has its error from lint already and is not reported again."""
+    overlay = os.path.join(squad_dir, sr.OVERLAY_FILE) if squad_dir else None
+    try:
+        rules, _ops = sc.effective_rules(plugin_root, overlay)
+    except sc.ComposeError as e:
+        return [], [f"rule skill: lines not checked: {line}" for line in e.lines]
+    legacy = not (overlay and os.path.isfile(overlay))  # a legacy squad gets the plugin set only
+    skills = classify(plugin_dir(plugin_root), None if legacy else squad_dir_of(squad_dir))
+    metas = {}
+    for name, s in skills.items():
+        if not s.error and s.kind not in REFUSED:
+            try:
+                metas[name] = _checked(s)
+            except ValueError:
+                pass
+    errors, warnings, pointed = [], [], set()
+    for rule in rules:
+        name = rule.skill
+        if not name:
+            continue
+        pointed.add(name)
+        where = f"{rule.id}: skill: {name}"
+        if f"`{name}`" not in rule.body:
+            errors.append(f"{where}: the body does not name `{name}`")
+        if name not in skills:
+            errors.append(f"{where}: no such skill")
+        if name not in metas:
+            continue
+        meta = metas[name]
+        reach = meta["squad-roles"]
+        reached = sr.ROLES if reach == "all" else [r.strip() for r in reach.split(",")]
+        wanted = rule.roles + rule.aware
+        missed = [r for r in (sr.ROLES if "all" in wanted else dict.fromkeys(wanted)) if r not in reached]
+        if missed:
+            errors.append(f"{where}: the skill does not reach {', '.join(missed)} (squad-roles: {reach})")
+        try:
+            if _narrower(meta.get("squad-when"), rule.when):
+                warnings.append(f"{where}: squad-when `{meta['squad-when']}` is narrower than the rule's "
+                                f"when: `{rule.when or 'always'}`")
+        except ValueError:
+            pass  # a bad `when:` on the rule has its error from lint already
+    warnings += [f"{name}: no rule points at this skill" for name in metas if name not in pointed and metas[name]["squad-roles"] != "none"]
+    return errors, warnings
 
 
 def targets(meta, role, facts):

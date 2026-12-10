@@ -27,7 +27,7 @@ body names `sq-x`
 - `bin/squadrules.py`: the pointer walk (`_pointer_files`) covers `templates/squad/skills/` and, with `--squad-dir`, `<squad>/skills/`.
 - `bin/squadrules_cli.py` / `bin/squadskills.py`: L9 over the effective rules (plugin plus overlay).
 - The `sq-` name pattern lives in one constant: `squadrules._SKILL` (03) and the folder-name check of 04 share it.
-- Warnings, not errors: a skill whose `squad-when` is narrower than the pointing rule's `when:`; a skill no rule points at.
+- Warnings, not errors: a skill whose `squad-when` is narrower than the pointing rule's `when:` (it has a key the rule leaves open, or the rule allows a value of that key the skill does not); a skill no rule points at, except one with `squad-roles: none`.
 
 Touched: `bin/squadrules.py`, `bin/squadrules_cli.py`, `bin/squadskills.py`, `tests/test_squadskills.py`.
 

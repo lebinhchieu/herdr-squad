@@ -33,6 +33,10 @@ def cmd_lint(a):
             return 1
     errors, warnings, has_rules = sr.lint(root, a.squad_dir, a.cards)
     errors += sk.lint(root, a.squad_dir)  # here and not in sr.lint: squadskills imports squadrules
+    if has_rules:
+        pointer_errors, pointer_warnings = sk.lint_pointers(root, a.squad_dir)
+        errors += pointer_errors
+        warnings += pointer_warnings
     if not has_rules and not errors:
         print("no rule files")
         return 0
