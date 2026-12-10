@@ -228,13 +228,33 @@ class SpawnDryRunTest(unittest.TestCase):
         before = lines[:next(i for i, l in enumerate(lines) if l.startswith("agent prompt dev-1 go"))]
         self.assertGreaterEqual(before.count("agent get dev-1"), 3, lines)
 
-    def test_a_blocked_agent_gets_no_enter(self):
+    def test_a_blocked_agent_gets_nothing_typed_and_a_marker(self):  # AC3
+        self.env["SQUAD_NAME"] = "tl-1"
         r = self._spawn_with_status("blocked", "")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertNotIn("send-keys", self.log.read_text(encoding="utf-8"))
-        self.assertNotIn("did not start", r.stderr)
-        self.assertIsNone(json.loads(r.stdout)["started"])
-        self.assertFalse((self.squad / "roles" / "dev-1.unsent").exists())
+        log = self.log.read_text(encoding="utf-8")
+        self.assertNotIn("send-keys", log)
+        self.assertNotIn("agent prompt", log)
+        self.assertIn("first prompt was not typed", r.stderr)
+        self.assertIs(json.loads(r.stdout)["started"], False)
+        lines = (self.squad / "roles" / "dev-1.unsent").read_text(encoding="utf-8").splitlines()
+        self.assertEqual((lines[0], lines[-1], len(lines)), ("tl-1", "notyped", 3))
+
+    def test_a_failed_start_with_the_agent_found_still_sends_the_prompt_once(self):  # AC2
+        self.env["START_FAIL"] = "agent_not_ready"
+        r = self._spawn_with_status("working", "")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.log.read_text(encoding="utf-8").count("agent prompt dev-1 go"), 1)
+        self.assertTrue(json.loads(r.stdout)["session"])
+
+    def test_a_failed_start_with_no_agent_exits_1_and_says_no_prompt_was_sent(self):  # AC4
+        self._fake_herdr(live="")
+        self.env.update(START_FAIL="agent_not_ready")
+        r = winlaunch.run_script(SCRIPT, ["dev", "dev-1", "--scope", "s", "--prompt", "go"], env=self.env,
+                                 text=True, encoding="utf-8", capture_output=True, timeout=20)
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn("first prompt was not sent", r.stderr)
+        self.assertNotIn("agent prompt", self.log.read_text(encoding="utf-8"))
 
     def test_no_prompt_means_no_status_wait(self):
         self._fake_herdr(live="")

@@ -1258,7 +1258,7 @@ class UnsentMarkerTest(unittest.TestCase):
                       send=lambda m, text: (self.sent.append((m, text)) or (True, "")))
 
     def unsent(self):
-        return [(m, t) for m, t in self.sent if "did not start" in t]
+        return [(m, t) for m, t in self.sent if "did not start" in t or "never got its first prompt" in t]
 
     def test_ac1_idle_agent_after_2_minutes_tells_the_spawner_once_and_never_sends_enter(self):  # AC1
         self.mark()
@@ -1290,6 +1290,17 @@ class UnsentMarkerTest(unittest.TestCase):
         self.tick(12)
         self.assertFalse(self.marker.exists())
         self.assertEqual(self.unsent(), [])
+
+    def test_a_notyped_marker_names_read_and_prompt_never_send_keys(self):  # AC3
+        self.marker.write_text("t-tl-s1\nTicket 03 of scope s1: build it\nnotyped\n", encoding="utf-8")
+        os.utime(self.marker, (T0, T0))
+        self.agents(t_mgr_s1="working", t_tl_s1="working", t_dev_s1="idle")
+        self.tick(5)
+        [(to, text)] = self.unsent()
+        self.assertEqual(to, "t-tl-s1")
+        self.assertNotIn("send-keys", text)
+        self.assertIn("herdr agent read t-dev-s1", text)
+        self.assertIn("herdr agent prompt t-dev-s1", text)
 
     def test_working_from_another_message_keeps_the_marker_until_the_prompt_is_in_the_transcript(self):
         """The gap of 0.11.3: a cross-session message makes the agent `working` while its first prompt is still typed."""

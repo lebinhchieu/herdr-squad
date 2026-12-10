@@ -639,9 +639,14 @@ start_err=$(herdr agent start "$name" --kind claude --pane "$pane" --timeout 120
       exit 1
     fi
   fi
-  if [[ -n $start_err ]]; then
+  if [[ -n $start_err ]] && herdr agent get "$name" >/dev/null 2>&1; then
+    # The start reported a failure (agent_not_ready, a timeout) but herdr has the agent: keep the normal path (roster row,
+    # ready wait, prompt, marker) so the first prompt is not lost.
+    echo "warning: herdr agent start said: $start_err; the agent exists, going on" >&2
+  elif [[ -n $start_err ]]; then
     echo "$start_err" >&2
     echo "agent did not become ready; inspect with: herdr agent read $name --lines 40" >&2
+    [[ -z $prompt ]] || echo "the first prompt was not sent" >&2
     jq -n --arg name "$name" --arg tab "$tab" --arg pane "$pane" --arg cwd "$cwd"       '{name:$name, tab:$tab, pane:$pane, cwd:$cwd, status:"not_ready"}'
     exit 1
   fi
@@ -688,6 +693,17 @@ if [[ -n $prompt ]]; then
     [[ $(agent_field '.result.agent | if has("interactive_ready") and .agent_status != "blocked" then (.interactive_ready == true) else true end') == false ]] || break
     sleep "$step"
   done
+  # Blocked on a dialog (folder trust, a permission): typed text would land in it. Type nothing, press nothing: started false,
+  # a warning and a marker whose third line says nothing was typed (the watchdog then never suggests Enter).
+  if [[ $(agent_field '.result.agent.agent_status // empty') == blocked ]]; then
+    started=false
+    echo "warning: $name is blocked on a dialog; the first prompt was not typed. Read it: herdr agent read $name --lines 40; then send it: herdr agent prompt $name \"<text>\"" >&2
+    mkdir -p "$home/roles"
+    printf '%s\n%s\n%s\n' "${SQUAD_NAME:-}" "${prompt%%$'\n'*}" notyped > "$unsent_file"
+    prompt=""
+  fi
+fi
+if [[ -n $prompt ]]; then
   herdr agent prompt "$name" "$prompt" >/dev/null
   # The typed prompt can sit unsent in the input box. Started means the prompt reached the session's transcript
   # (squadtranscript.py prompt-seen), not `working`: a cross-session message or a notification makes the agent `working`

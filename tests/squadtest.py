@@ -100,7 +100,8 @@ case "$1 $2" in
     ir=true
     [[ -n ${READY_AFTER_GETS:-} && -n ${HERDR_LOG:-} ]] && (( $(grep -c "^agent get $3\$" "$HERDR_LOG") <= READY_AFTER_GETS )) && ir=null
     echo "{\"result\":{\"agent\":{\"name\":\"$3\",\"interactive_ready\":$ir,\"pane_id\":\"p-$3\",\"tab_id\":\"tab-$3\",\"agent_status\":\"$ast\"}}}" ;;
-  "agent start") [[ -n ${BUSY_START:-} ]] && { echo '{"error":{"code":"agent_pane_busy"}}'; exit 1; } ;;
+  "agent start") [[ -n ${START_FAIL:-} ]] && { echo "{\"error\":{\"code\":\"$START_FAIL\"}}"; exit 1; }
+    [[ -n ${BUSY_START:-} ]] && { echo '{"error":{"code":"agent_pane_busy"}}'; exit 1; } ;;
   "pane get") echo "{\"result\":{\"pane\":{\"agent\":\"claude\",\"terminal_title\":\"${PANE_TITLE:-}\"}}}" ;;
   "agent prompt") [[ " ${FAIL_PROMPT:-} " == *" $3 "* ]] && { echo timeout >&2; exit 1; } ;;
   "tab create") echo '{"result":{"root_pane":{"pane_id":"p-new"},"tab":{"tab_id":"t-new"}}}' ;;
