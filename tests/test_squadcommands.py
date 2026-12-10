@@ -76,6 +76,20 @@ class CommandTests(unittest.TestCase):
         self.assertEqual((g["close-goal"]["state"], g["close-goal"]["reason"]), ("wait", "scope a is open"))
         self.assertEqual(g["close-goal"]["text"], "squad-close plugin --goal g1 --dry-run")
 
+    def test_resume_lazy_follows_resume_for_every_open_goal_and_scope_and_waits_while_agents_work(self):
+        for kind in ("goal", "scope"):
+            ids = [c["id"] for c in C.commands_for(info(kind, facts=facts()))]
+            self.assertEqual(ids[ids.index("resume") + 1], "resume-lazy")
+            c = by_id(C.commands_for(info(kind, facts=facts())))["resume-lazy"]
+            self.assertEqual(c["text"], "squad-start --resume api --squad plugin --lazy")
+            self.assertEqual((c["state"], c["when"]), ("ready", "Start the Manager with no prompt; it reads its notes on your first message."))
+            self.assertEqual(c["changes"], "starts")
+            w = by_id(C.commands_for(info(kind, facts=facts(agents_working=1))))["resume-lazy"]
+            self.assertEqual((w["state"], w["reason"]), ("wait", "agents are working"))
+            self.assertNotIn("resume-lazy", by_id(C.commands_for(info(kind, status="done"))))
+        g = by_id(C.commands_for(info(goal="g1")))["resume-lazy"]
+        self.assertEqual(g["text"], "squad-start --resume g1 --squad plugin --lazy")  # a scope in a goal: the goal's name
+
     def test_T1_9g_retire_only_on_done_lone_scope_and_done_goal(self):
         has = lambda i: "retire" in by_id(C.commands_for(i))  # noqa: E731
         self.assertTrue(has(info(status="done")))

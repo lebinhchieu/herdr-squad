@@ -111,7 +111,7 @@ class TreeTests(unittest.TestCase):
         before, git_before = snapshot(sc.repo), subprocess.run(["git", "status", "--porcelain"], cwd=str(sc.repo), capture_output=True, text=True).stdout
         data = sc.run("--repo", str(sc.repo), "--json").stdout
         r = subprocess.run([sys.executable, str(ROOT / "hooks" / "squads" / "pane-text"), "-", "40", "100", "--press",
-                            "plugin/goal:g1,c2:board:head,back,plugin/scope:fix,back", "--filter", "api"],
+                            "plugin/goal:g1,c3:board:head,back,plugin/scope:fix,back", "--filter", "api"],
                            input=data, capture_output=True, text=True, encoding="utf-8", cwd=str(sc.repo), timeout=300)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("api", r.stdout)

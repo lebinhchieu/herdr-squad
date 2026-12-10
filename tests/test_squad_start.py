@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import signal
 import tempfile
 import time
@@ -270,6 +271,38 @@ class StartTest(unittest.TestCase):
         r = self.start("--resume", "g1")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn(f"GOAL_DIR={(self.squad / 'goals' / 'g1').as_posix()}", self.herdr())
+
+    def test_resume_lazy_sends_no_prompt_marks_the_manager_lazy_and_the_hook_briefs_it(self):  # AC1, AC5
+        for text, base, name, var in (("Task one", "scopes", "one", "SCOPE_DIR"), ("goal: Big", "goals", "big", "GOAL_DIR")):
+            self.start(text, "--name", name)
+            home = self.squad / base / name
+            self.log.unlink()
+            r = self.start("--resume", name, "--lazy")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(json.loads(r.stdout)["manager"], f"t-mgr-{name}")
+            self.assertFalse([l for l in self.herdr().splitlines() if l.startswith("agent prompt")], self.herdr())
+            marker = home / "roles" / f"t-mgr-{name}.lazy"
+            sid = marker.read_text(encoding="utf-8").strip()
+            self.assertTrue(sid)
+            env = {**self.env, "SQUAD_NAME": f"t-mgr-{name}", var: str(home)}
+            hook = subprocess.run([sys.executable, str(BIN / "squad-lazy-hook")], input=json.dumps({"session_id": sid}),
+                                  capture_output=True, text=True, env=env)
+            ctx = json.loads(hook.stdout)["hookSpecificOutput"]["additionalContext"]
+            self.assertIn(f"read your notes {home / 'roles' / f't-mgr-{name}.notes.md'}", ctx)
+            self.assertFalse(marker.exists())
+
+    def test_lazy_only_goes_with_resume_and_a_lazy_dry_run_shows_no_prompt(self):  # AC2, AC3
+        (self.squad / "scopes" / "one").mkdir()
+        for args in (("text", "--lazy"), ("text", "--in-goal", "g1", "--name", "x", "--lazy"), ("--lazy",)):
+            r = self.start(*args)
+            self.assertEqual(r.returncode, 2, args)
+            self.assertIn("--lazy only goes with --resume", r.stderr)
+        r = self.start("--resume", "one", "--lazy", "--dry-run")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        line = next(l for l in r.stdout.splitlines() if l.startswith("would run: "))
+        self.assertTrue(line.endswith("--scope one --lazy"), line)
+        self.assertNotIn("--prompt", line)
+        self.assertEqual(self.herdr(), "")
 
     def test_resume_refuses_a_scope_that_belongs_to_a_goal_unknown_names_and_extra_text(self):
         self.start("goal: Rebuild", "--name", "g1")

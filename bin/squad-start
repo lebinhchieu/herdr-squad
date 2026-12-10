@@ -6,9 +6,11 @@
       Text starting with "goal:" is a goal: goals/<name>/ and a goal Manager.
   squad-start "<text>" --in-goal G --name N
       A scope inside goal G: scopes/N/ with `goal: G`. No Manager; the goal Manager runs it. Its watchdog wakes the scope's Team Lead.
-  squad-start --resume NAME [--model M] [--effort E]
+  squad-start --resume NAME [--model M] [--effort E] [--lazy]
       A new Manager for an existing scope or goal whose Manager is gone. Its files are not touched. A manual resume also starts the
       home's watchdog unless one has a fresh heartbeat (ADR 0039).
+      --lazy (only with --resume): start the Manager and send it no prompt (squad-spawn --lazy), so it costs no tokens until your
+      first message; squad-lazy-hook then tells it to read its notes. Anywhere else --lazy exits 2.
 
 The name is the first ticket id in the text (SEC-04 -> sec04), else a short slug; --name overrides it.
 scope.md lines `model <role>: <model> <effort>` set a role's model for every spawn in that scope (flags and a recorded override win; settings and template lose).
@@ -269,14 +271,15 @@ def resume(squad, a):
     read = "" if squadruntime.mode(str(squad)) == "composed" else "Read $SQUAD_DIR/process.md, then your"
     prompt = (f"RESPAWN: you are {manager}, restarted for {kind} {a.resume}. {read or 'Read your'} notes "
               f"${home_var}/roles/{manager}.notes.md if it exists, then the brief and the roster, and continue where the files say.")
-    spawn = [(PLUGIN / "bin" / "squad-spawn").as_posix(), "manager", manager, "--goal" if kind == "goal" else "--scope", a.resume, "--prompt", prompt]
+    spawn = [(PLUGIN / "bin" / "squad-spawn").as_posix(), "manager", manager, "--goal" if kind == "goal" else "--scope", a.resume]
+    spawn += ["--lazy"] if a.lazy else ["--prompt", prompt]  # squad-spawn refuses --lazy with --prompt
     rec = recorded_overrides(target, manager)  # a plain resume keeps the recorded choice (squad-spawn would drop the file)
     for key in ("model", "effort"):
         v = getattr(a, key) or rec.get(key)
         if v:
             spawn += [f"--{key}", v]
     if a.dry_run:
-        print("would run: " + " ".join(spawn[:6]) + " --prompt ...")
+        print("would run: " + " ".join(spawn[:5]) + (" --lazy" if a.lazy else " --prompt ..."))
         print("would start the watchdog unless one is alive")
         print_manager_defaults(squad, a, rec, resume_pin(squad, target), scope_md_models(target) if kind == "scope" else None)
         return
@@ -337,9 +340,13 @@ def main():
     p.add_argument("--model")
     p.add_argument("--effort")
     p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--lazy", action="store_true", help="with --resume: start the Manager and send no prompt")
     # Only matters on POSIX under a non-UTF-8 locale (Windows decodes argv correctly): argv arrives as surrogate
     # escapes, which cannot be written to scope.md; re-decode the original bytes. Identity on UTF-8.
     a = p.parse_args([os.fsencode(x).decode("utf-8", "replace") for x in sys.argv[1:]])
+
+    if a.lazy and not a.resume:
+        die("--lazy only goes with --resume NAME", 2)
 
     squad = squad_dir(a.squad)
     if squadruntime.mode(str(squad)) == "none":
