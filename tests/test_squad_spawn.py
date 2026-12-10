@@ -1504,8 +1504,6 @@ class SpawnPinnedTest(_GateBase):
         self.assertEqual(self.scope_md.read_bytes(), before)
 
 
-@unittest.skipUnless(subprocess.run(["git", "cat-file", "-e", BASE_SHA], capture_output=True).returncode == 0,
-                     "base sha 2949573 not in this repository")
 class SpawnSkillsTest(_GateBase):
     """skills-base 02: process skills reach the role through `--add-dir`. Composed squad pinned to a runtime that is
     a copy of the plugin's templates plus one plugin skill, `sq-pin`."""
@@ -1627,6 +1625,8 @@ class SpawnSkillsTest(_GateBase):
         self.assertFalse(self.folder.exists())
 
 
+@unittest.skipUnless(subprocess.run(["git", "cat-file", "-e", BASE_SHA], capture_output=True).returncode == 0,
+                     "base sha 2949573 not in this repository")
 class PinnedBaseEngineTest(_GateBase):
     """AC 20 end to end: the pin is the real 0.5.2 engine (git archive of the base sha); the spawn runs it, and
     the composed rules equal what that engine composes on its own (a golden made from the base sha, not by hand)."""
