@@ -126,13 +126,15 @@ class ScopeTasksRule(unittest.TestCase):
     def test_T28_TA5_status_word(self):
         for text, want in (("Status: done (x; y)", "done"), ("Status: Done", "done"), ("Status: handed in e8a, x", "handed in"),
                            ("Status: in progress", "in progress"), ("Status: ready-for-agent", "ready-for-agent"),
-                           ("# t", ""), ("\n" * 12 + "Status: done", "")):
+                           ("# t", ""), ("\n" * 30 + "Status: done", ""),
+                           ("**Status:** ready", "ready"), ("**Status**: in progress", "in progress"), ("- Status: `handed in` x", "handed in"),
+                           ("# t\n" + "context\n" * 19 + "**Status:** ready", "ready")):
             self.assertEqual(sti.status_of(text), want, text)
 
     def test_watchdog_blind_state_line_is_read_when_no_status(self):
         for text, want in (("State: ready (no Developer yet)", "ready"), ("State: handed in (5bc3126); QA next", "handed in"),
                            ("State: ready\nStatus: done", "done"), ("Status: done\nState: ready", "done"),
-                           ("\n" * 12 + "State: ready", "")):
+                           ("\n" * 30 + "State: ready", "")):
             self.assertEqual(sti.status_of(text), want, text)
 
     def test_T28_AC13_TA1_I_coach_and_summary_files_are_not_tasks(self):
