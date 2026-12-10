@@ -316,7 +316,7 @@ skills_args=(skills "$role" --home "$home" --agent "$name" --squad-dir "$squad_d
              --out "$skills_dir/.claude/skills")
 skills_out=$("$plugin_root/bin/squad-process" "${skills_args[@]}" --dry-run) || exit $?
 delivered=()
-while IFS=$'\t' read -r sk_name sk_rest; do
+while IFS=$'\t' read -r sk_name _; do
   sk_name=${sk_name%$'\r'}
   [[ -z $sk_name || $sk_name == total ]] || delivered+=("$sk_name")
 done <<<"$skills_out"

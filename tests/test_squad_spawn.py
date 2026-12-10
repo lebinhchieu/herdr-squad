@@ -1526,7 +1526,7 @@ class SpawnSkillsTest(_GateBase):
     def skill(self, folder, name, roles="dev"):
         (folder / name).mkdir(parents=True, exist_ok=True)
         (folder / name / "SKILL.md").write_text(
-            f"---\nname: {name}\ndescription: d\nsquad-roles: {roles}\n---\n{folder.name}\n", encoding="utf-8")
+            f"---\nname: {name}\ndescription: d\nsquad-roles: {roles}\n---\nfrom {folder}\n", encoding="utf-8")
 
     def run_dev(self, *args, user_config=False):
         env = dict(self.env, SQUAD_SPAWN_USER_CONFIG="1") if user_config else self.env
@@ -1591,7 +1591,8 @@ class SpawnSkillsTest(_GateBase):
                 self.assertEqual([r.stderr.count(w) for w in ("user skill 'sq-pin' skipped", project, personal)],
                                  [lean, 1, user], r.stderr)
                 self.assertEqual((self.folder / ".claude" / "skills" / "sq-pin" / "SKILL.md")
-                                 .read_text(encoding="utf-8").splitlines()[-1], "skills")
+                                 .read_text(encoding="utf-8").splitlines()[-1], f"from {self.pset}")
+                self.assertFalse((self.folder / ".claude" / "skills" / "sq-pin" / "sq-pin").exists())
                 self.assertEqual(self.delivered(), ["sq-pin"])
 
     def test_dry_run_lists_the_names_and_writes_nothing_before_the_runtime_exists(self):  # AC7
