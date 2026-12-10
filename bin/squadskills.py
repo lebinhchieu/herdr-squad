@@ -61,18 +61,29 @@ def frontmatter(skill_dir):
     return out
 
 
+def _raise(error):
+    raise error
+
+
+def _files(skill_dir):
+    """-> [(relative POSIX path, bytes)] of the files a copy takes, sorted. ValueError names one it cannot read."""
+    out = []
+    try:
+        for dirpath, dirnames, filenames in os.walk(skill_dir, onerror=_raise, followlinks=True):
+            dirnames[:] = [d for d in dirnames if d != "__pycache__"]
+            for name in filenames:
+                path = os.path.join(dirpath, name)
+                with open(path, "rb") as f:
+                    out.append((os.path.relpath(path, skill_dir).replace(os.sep, "/"), f.read()))
+    except OSError as e:
+        raise ValueError(f"cannot read {e.filename}: {e.strerror}")
+    return sorted(out)
+
+
 def skill_hash(skill_dir):
     """First 8 hex digits of the sha256 over the folder: per file, sorted by POSIX path, `path\\n content \\n`."""
-    files = []
-    for dirpath, dirnames, filenames in os.walk(skill_dir, followlinks=True):
-        dirnames[:] = [d for d in dirnames if d != "__pycache__"]
-        for name in filenames:
-            path = os.path.join(dirpath, name)
-            files.append((os.path.relpath(path, skill_dir).replace(os.sep, "/"), path))
     h = hashlib.sha256()
-    for rel, path in sorted(files):
-        with open(path, "rb") as f:
-            data = f.read()
+    for rel, data in _files(skill_dir):
         try:
             data = sr.normalize(data.decode("utf-8")).encode("utf-8")
         except UnicodeDecodeError:
@@ -86,13 +97,19 @@ class Skill:
 
     def __init__(self, name, plugin, squad):
         self.name, self.plugin, self.squad = name, plugin, squad  # folders, None when that side lacks the name
-        self.plugin_hash = skill_hash(plugin) if plugin and squad else None
-        self.base, self.error = None, None  # the squad copy's `squad-base`; why its frontmatter cannot be read
+        self.plugin_hash, self.base = None, None  # the squad copy's `squad-base`
+        self.error = None  # why a file or the squad copy's frontmatter cannot be read
         if squad:
             try:
                 self.base = frontmatter(squad).get("squad-base")
             except ValueError as e:
-                self.error = str(e)
+                self.error = f"bad frontmatter: {e}"
+        try:
+            _files(self.dir)
+            if plugin and squad:
+                self.plugin_hash = skill_hash(plugin)
+        except ValueError as e:
+            self.error = str(e)
         if not squad:
             self.kind = "plugin"
         elif not plugin:
@@ -146,11 +163,11 @@ def _checked(s):
 
 
 def effective_set(plugin_skills, squad_skills=None):
-    """-> [(Skill, frontmatter)] by name. ComposeError on a stale, clash, orphan or bad frontmatter skill."""
+    """-> [(Skill, frontmatter)] by name. ComposeError on a stale, clash, orphan, bad frontmatter or unreadable skill."""
     out, problems = [], []
     for s in classify(plugin_skills, squad_skills).values():
-        if s.error:  # an unreadable squad copy is bad frontmatter, whatever the plugin has
-            problems.append(f"{s.name}: bad frontmatter: {s.error}")
+        if s.error:  # unreadable, whatever the plugin has
+            problems.append(f"{s.name}: {s.error}")
         elif s.kind in REFUSED:
             problems.append(_refusal(s))
         else:

@@ -113,6 +113,16 @@ class SkillsTest(unittest.TestCase):
         self.skill(self.pset, "sq-one", roles="dev, devel")
         self.refused("sq-one", "bad frontmatter", "unknown role 'devel'")
 
+    def test_an_unreadable_file_refuses_before_anything_is_written(self):  # AC1
+        self.skill(self.pset, "sq-fine")
+        link = self.skill(self.squad / "skills", "sq-x") / "gone.md"
+        try:
+            os.symlink(self.tmp / "nowhere", link)
+        except OSError:
+            self.skipTest("no symlink privilege")
+        self.refused("sq-x", "gone.md", args=("--dry-run",))
+        self.refused("sq-x", "gone.md")
+
     def test_a_plugin_root_without_the_skills_folder_delivers_nothing(self):  # AC5
         self.skill(self.squad / "skills", "sq-add")
         self.root = self.tmp / "old-plugin"

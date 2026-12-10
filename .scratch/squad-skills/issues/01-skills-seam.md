@@ -48,6 +48,7 @@ Touched: `bin/squadskills.py` (new), `bin/squadrules_cli.py`, `bin/squad-process
 - AC8: `python3 tests/test_windows_safe.py` passes (it fails on base c8ea7a8) and `python3 -m unittest discover -s tests -p test_squad_watchdog.py` still passes (121 on base; the file has no `main`, so running it directly runs nothing).
 - AC9: the skill hash (§3) equals the recipe computed in the test; a CRLF copy and an added `__pycache__` file do not change it; editing the `squad-roles` line does.
 - AC10: `docs/adr/0038-squad-process-skills.md` matches the scope draft, ADR 0016 and 0023 carry "Amended by 0038", and the 8 tickets are in `.scratch/squad-skills/issues/`.
+- AC11: a skill folder of the effective set holding an entry that cannot be read (a dangling symlink) exits 2 and writes nothing, with and without `--dry-run`, naming the skill and the file. One test.
 
 Technical:
 - T1: conforms to `architecture.md`; C2 (symlinks resolved, Windows paths), C3 (no new dependency).
