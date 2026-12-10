@@ -8,7 +8,7 @@ Status: accepted (Chieu, 2026-12-10). Amends 0022 (the watchdog runs in its own 
 ## Decision
 - **A manual resume starts the watchdog of its home unless one has a fresh heartbeat.** Two routes:
   - `squad-start --resume NAME` (plain or lazy) calls `start_watchdog` after the Manager spawn succeeded. It reuses the helper (heartbeat check, `SQUAD_WATCHDOG=off`, herdr tab, detached fallback). A goal home gets no Team Lead argument. A failure only warns; the JSON line is unchanged. `--dry-run` prints `would start the watchdog unless one is alive` and starts nothing.
-  - The copied `Resume session` text (`claude --resume ...` of the Manager's own session) begins with `squad-watchdog ensure --home <home> && `. `ensure` is a no-op while the heartbeat is fresh.
+  - The copied `Resume session` text (`claude --resume ...` of the Manager's own session) begins with `squad-watchdog ensure --home <home>; `. `ensure` is a no-op while the heartbeat is fresh. The `;` (ticket 04) lets the resume go on when `ensure` fails.
 - **An automatic respawn never starts a watchdog.** `squad-respawn` and `squad-watchdog` are unchanged.
 - A new scope or goal still starts none at `squad-start`; the first non-Manager `squad-spawn` (`ensure`) does, as 0037 says.
 
