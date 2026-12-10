@@ -36,7 +36,7 @@ PLUGIN_ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 
 
 def _resume_text(i):
-    """`claude --resume` of the Manager's roster session, with the env and flags squad-spawn gave it.
+    """`claude --resume` of the Manager's roster session, with the env and flags squad-spawn gave it, after `squad-watchdog ensure`.
     i["manager"]: {name, session, home, kind (scope|goal), cwd, composed, settings, lean, rules} (squadtree.manager_of)."""
     m = i.get("manager") or {}
     session = m.get("session") or "<session>"
@@ -58,7 +58,8 @@ def _resume_text(i):
     if m.get("rules"):
         flags += ["--append-system-prompt-file", q(m["rules"])]
     cd = "cd %s && " % q(m["cwd"]) if m.get("cwd") else ""
-    return "%s%s%s claude %s" % (pre, cd, " ".join(env), " ".join(flags))
+    ensure = "squad-watchdog ensure --home %s; " % q(m.get("home") or i["home"])  # a manual resume gets a watchdog (ADR 0039); `;` so a missing or failing watchdog never stops the resume
+    return "%s%s%s%s claude %s" % (ensure, pre, cd, " ".join(env), " ".join(flags))
 
 
 def _board_text(i):
@@ -121,6 +122,9 @@ COMMANDS = [
          "starts", "Start new work.", _new_work_ready, True),
     _rec("resume", "Resume", lambda i: "squad-start --resume %s --squad %s" % (q(_resume_name(i)), q(i["squad"])),
          ("goal", "scope"), "open", "starts", "Start the Manager again.", _resume_ready),
+    _rec("resume-lazy", "Resume lazy", lambda i: "squad-start --resume %s --squad %s --lazy" % (q(_resume_name(i)), q(i["squad"])),
+         ("goal", "scope"), "open", "starts", "Start the Manager with no prompt; it reads its notes on your first message.",
+         _resume_ready),
     _rec("resume-session", "Resume session", _resume_text, ("goal", "scope"), "open", "starts",
          "Resume the Manager's own session (claude --resume).", _resume_session_ready),
     _rec("board", "Board", _board_text, ("squad", "goal", "scope"), "any", "read", _board_when),
