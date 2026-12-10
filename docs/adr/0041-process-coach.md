@@ -11,6 +11,8 @@ Status: accepted (goal process-skills, 2026-12-10)
 - `squad-process upgrade --apply` copies the old settings file to the new name and keeps the old one: old engines read only it. It rewrites no overlay or skill line.
 - Every Team Lead guard refuses both names.
 - An overlay stopgap's `until: <ticket>` line is the last attribute line. An older engine prints it as body text; anywhere earlier its lint fails.
+- Rules ITER-6 to ITER-10 are the Coach's rules; moving rules into skills (0038) does not move them.
+- The goal ships as one plugin release, 0.12.0, in one changelog block (v43; v42 went to 0.11.10). Its scopes bumped no version; its last plugin ticket set version and date.
 
 **Why:** squads and open scopes keep their own pin, but share one overlay and one skills folder.
 

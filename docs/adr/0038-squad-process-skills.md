@@ -30,7 +30,7 @@ Target path: `docs/adr/0038-squad-process-skills.md`, committed by the scope's f
 
 ## Consequences
 - A skill name is never reused or renamed in place. A removed plugin skill is listed in the process changelog. A squad override of a removed skill is listed by `squad-process upgrade --check`.
-- A stale override (the plugin skill changed under it) refuses spawn and respawn (exit 2), as a stale overlay operation does. `squad-process upgrade --check` lists it, and `--apply` rewrites `squad-base:` only after Chieu's yes.
+- A stale, clash or orphan squad skill, or one with bad frontmatter or unreadable files, refuses spawn and respawn (exit 2) before any worktree, label or herdr call, as a stale overlay operation does; respawn refuses after `herdr agent get` and renames the live agent back. The way out is `squad-process upgrade --check`, then `--apply --resolve sq-<name>=<keep|take>`, written only after Chieu's yes.
 - A scope pinned to a plugin older than this ADR gets no process skills, its squad folder included: the pinned runtime has no `templates/squad/skills/`, so the seam delivers nothing and warns when `<squad>/skills/` has skills.
 - The rules-to-skills metric counts both sides, per role: composed rule bytes saved minus skill listing bytes added. The Developer cap (0025) still counts rule bytes only.
 - The skill listing has a budget. Over budget, Claude Code drops the descriptions of the least-used skills but keeps every name. A new skill is least-used, so the attached trigger line must name the skill.
