@@ -27,14 +27,3 @@ Code sha 03517ab. Branch of ticket 07's tip 144e053, then `--no-ff` merges of 03
 - ACF: not run by the Developer. The Tech Lead runs `--tz` once on the final sha and adds the receipt here.
 - Also done: ticket 05's evidence now holds both QA reviews and its AC3 line quotes their live probes.
 
-## Checks
-| AC | Dev: test or capture | QA whitebox: check | QA blackbox: check |
-|---|---|---|---|
-| AC1 | `git merge-base --is-ancestor`: 8 shas exit 0 | | |
-| AC2 | v43 block read against each `## Changelog lines` | | |
-| AC3 | `squad-process lint` 0; `upgrade --check` on 3 squads, 0 need a decision | | |
-| AC4 | compose: 48,486 / 55,921 / 4,894 | | |
-| AC5 | 47 files, 1119 tests OK, none skipped | | |
-| P2 | `plugin.json` 0.12.0; heading `## v43 — 2026-12-11` | | |
-| M13 | same compose run as AC4 | | |
-| ACF | - (Tech Lead's run) | | |
