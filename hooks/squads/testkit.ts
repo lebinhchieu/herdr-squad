@@ -10,15 +10,15 @@ export const pane = (surface: string, cols = 100, bodyRows = 20) =>
     props: { title: 'Squads', isFocused: true, bodyColumns: cols, placement: 'inline', scroll: { bodyRows }, view: {} },
   }) as any
 
-export type World = { runs: string[][]; copies: any[]; opened: any[]; fsCalls: number; reply: { exitCode: number; stdout: string; stderr: string }; copied: boolean; clock: any; gate: Promise<void> | null }
+export type World = { runs: string[][]; copies: any[]; opened: any[]; toasts: any[]; fsCalls: number; reply: { exitCode: number; stdout: string; stderr: string }; copied: boolean; clock: any; gate: Promise<void> | null }
 
 // `stdout` is what bin/squad-tree prints; `reply` may be changed between presses.
-export async function boot($: any, on: any, stdout: string): Promise<World> {
+export async function boot($: any, on: any, stdout: string, env: Record<string, string> = {}): Promise<World> {
   const w: World = {
-    runs: [], copies: [], opened: [], fsCalls: 0, copied: true, clock: undefined as any, gate: null,
+    runs: [], copies: [], opened: [], toasts: [], fsCalls: 0, copied: true, clock: undefined as any, gate: null,
     reply: { exitCode: 0, stdout, stderr: '' },
   }
-  mock.env(on, {})
+  mock.env(on, env)
   w.clock = mock.clock(on)
   on('session.start', (_$: any, e: any) => ({ cwd: e.cwd }))
   on('process.run', async (_$: any, e: any) => {
@@ -32,7 +32,7 @@ export async function boot($: any, on: any, stdout: string): Promise<World> {
   on('ui.open', (_$: any, e: any) => (w.opened.push(e), { value: { isPlaced: true } }))
   on('ui.close', () => ({ value: undefined }))
   on('ui.copy', (_$: any, e: any) => (w.copies.push(e), { value: { isCopied: w.copied } }))
-  on('ui.toast', () => ({ value: undefined }))
+  on('ui.toast', (_$: any, e: any) => (w.toasts.push(e), { value: undefined }))
   on('ui.render', () => ({ type: 'Text', props: {}, children: ['ENGINE'] }) as any)
   await $.session.start(START)
   return w

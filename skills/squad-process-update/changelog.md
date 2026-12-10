@@ -1,3 +1,19 @@
+## v42 — unreleased
+
+Plugin 0.11.10. Goal squads-ux: resume is easier to start, `/squads` opens faster and `/squad` lists the session's own squad. No rule changes.
+
+added:
+- `squad-start --resume --lazy` and a `Resume lazy` command in the `/squads` pane: the same resume, but the Manager starts with no prompt and costs no tokens until a message arrives. why: a resume always sent the RESPAWN prompt.
+- Pick lists: `squad-start` with `--squad` missing, or `--resume` without a name, prints a numbered list (squad first, then goal or lone scope) and `--list` prints it and stops. The read is light: names, kind, last touched, open or done. why: a wrong or missing name used to end in an error text.
+- `/squad` (`hooks/squads`): the `/squads` pane for the session's own squad (`SQUAD_DIR`'s last part, `squad-tree --json --squad <name>`, title `Squad: <name>`). A plain session gets one line (`/squad works in a squad session. /squads lists every squad.`) and no pane. `/squads` shows every squad again. why: a squad session needs its own board, not the whole repo.
+
+changed:
+- Manual resume starts the watchdog (`squad-start --resume`, plain or lazy, and the copied `Resume session` text), only when no watchdog of that home has a fresh heartbeat. An automatic respawn never starts one. why: a resumed home had no watchdog until the next spawn.
+- `/squads` speed: one `squad-tree` run at session start (the first pane finds a tree), one `git ls-tree` batch for the ticket reads, a cell-width fast path for ASCII; `squad-tree --json` output is unchanged. why: the first open took over half a second on a large repo. No cache file is written (ADR 0026).
+- `ui` state of the pane: new `squad` field, `shape` key `squads-ui-2` (an older stored state is declined).
+
+Deploy (Chieu): merge; `claude plugin update` to 0.11.10; reload the plugin so `/squad` registers. No `/squad:squad-process-update` run is needed and no re-pin. Rollback: revert the merge.
+
 ## v41 — unreleased
 
 Process skills: process text can reach a role as a Claude Code skill. The plugin ships the mechanism and no process skill yet.

@@ -168,6 +168,8 @@ export type SquadsUi = {
   isFiltering: boolean;
   /** Footer line, e.g. `copied: <command>`. */
   notice: string | null;
+  /** `/squad`: the one squad listed (the last part of SQUAD_DIR); null = `/squads`, every squad. */
+  squad: string | null;
 };
 
 declare module 'claude-code' {
