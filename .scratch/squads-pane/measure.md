@@ -30,7 +30,7 @@ Repos: `squad` is the main checkout `/home/chieule/workspace/squad` (3 squads, 1
 
 JSON bytes: 188 254 (`squad`), 420 237 (`wpw`). The `squad` numbers drift between batches because its tree changes while agents work.
 
-Subprocess calls (in-process build, `count` mode), warm:
+Subprocess calls (in-process build, `count` mode), warm; 3 runs for `wpw` (git 0.216, 0.231, 0.255 s; build 0.39, 0.43, 0.43 s; 120 calls each), 2 for `squad` (git 0.054, 0.058 s; 27 calls):
 
 | Repo | git calls | git time s | herdr calls | herdr time s | build s |
 |---|---|---|---|---|---|
@@ -39,12 +39,12 @@ Subprocess calls (in-process build, `count` mode), warm:
 
 Fixed cost of every run, whatever the repo: bare `python3` 10 ms; `import squadio, squadtree` adds about 90 ms, because `squad-tree` sets `sys.dont_write_bytecode` and `bin/__pycache__` does not exist, so every run compiles every module (with a warm pyc cache the same import takes 65 ms instead of 120 ms: about 55 ms per run). `squad` with no work to do (this worktree, no squads): 0.091 s.
 
-## 2 Python phases of `squadtree.build` (cProfile, top 10 by cumulative, `wpw`, 0.60 s under the profiler)
+## 2 Python phases of `squadtree.build` (cProfile, `wpw`, 0.60 s under the profiler; the top 10 by cumulative time, with the generic `lstat` and `poll` lines left out, leave these 8)
 
 | calls | cumulative s | function |
 |---|---|---|
 | 1 | 0.603 | `squadtree.build` |
-| 3 | 0.602 | `squadtree._squad` (guardian alone: 0.18 s of the 0.20 s measured per squad) |
+| 3 | 0.602 | `squadtree._squad` (in-process, per squad: guardian about 0.43 s of work, ecapture 0.05 s, mcid 0.02 s, first build; 0.18 s once memoised) |
 | 72 | 0.550 | `squadboard_list.scope_row` |
 | 72 | 0.406 | `squadboard_list._tickets` / `squadtickets.scope_tasks` / `_scope_tasks` |
 | 121 | 0.234 | `subprocess.run` (120 git + 1 herdr) |
@@ -72,7 +72,7 @@ Each cell: median of the run's repeats; min and median across 3 runs of the kit 
 | Redraw after a press (detail then back) | 54.4, 62.7, 58.7 | 54.4 | 58.7 | 166.3, 197.0, 242.2 | 166.3 | 197.0 |
 | Redraw after a refresh (new tree in the atom) | 52.9, 60.5, 57.0 | 52.9 | 57.0 | 126.2, 206.6, 161.5 | 126.2 | 161.5 |
 
-`parseTree` and `listRows` are free (under 1 ms for 420 KB). The cost is in drawing a row: `rowSegs` takes 2 to 3 ms a row and `fitCells` about 1.6 ms a call. Cause: `cellWidth` in `hooks/po-inbox/core.ts` calls `inRanges` for every character, and `inRanges` is `ranges.some(([a, b]) => ...)` over about 40 ranges (destructuring a pair per range per character). A 60-character string costs 0.6 ms; a row calls it several times (`fitCells`, `clipSegs`, `padSeg`, `widths`). Every render (open, press, scroll, tick with new data) pays it for the visible window.
+`parseTree` and `listRows` are free (under 1 ms for 420 KB). The cost is in drawing a row: `rowSegs` takes 2 to 3 ms a row and `fitCells` about 1.6 ms a call. Cause: `cellWidth` in `hooks/po-inbox/core.ts` calls `inRanges` for every character, and `inRanges` is `ranges.some(([a, b]) => ...)` over 53 ranges (6 zero-width, 47 wide) (destructuring a pair per range per character). A 60-character string costs 0.6 ms; a row calls it several times (`fitCells`, `clipSegs`, `padSeg`, `widths`). Every render (open, press, scroll, tick with new data) pays it for the visible window.
 
 Probe, in the scratch copy only (not in the repo): `if (c < 0x300) { w += 1; continue }` as the first line in the loop of `cellWidth` (a character below U+0300 is neither zero-width nor wide). Same bench, 3 runs, median ms:
 
@@ -102,27 +102,8 @@ Section 1 has it: `wpw` 1.5 / 1.9 / 2.4 s (min 1.54, median 1.94) against 0.50 /
 ## Slowest stage, and what Chieu feels first
 
 - **Slowest stage: the `squad-tree` process in a big repo.** `wpw`: 0.50 to 0.55 s warm, 0.95 to 1.11 s cold, 1.5 to 2.4 s busy. Inside it: about 0.22 to 0.25 s git (120 calls, 45 percent of the warm wall), about 0.15 s reading and building rows, about 0.1 s interpreter and compile. Parse (0.5 ms) and the JSON size (420 KB) are not a cost. Chieu's own `squad` repo: 0.18 to 0.26 s warm, 0.36 s cold, not visible by itself.
-- **Felt first: the empty `Reading .claude/squads …` on the first `/squads` of a session**, for the 0.5 to 1.0 s of that run (up to 2.4 s busy), then a 130 ms freeze for the first draw in `wpw`. After that every second open is instant (the atom holds the tree).
+- **Felt first: the empty `Reading .claude/squads …` on the first `/squads` of a session**, for the 0.5 to 1.0 s of that run (up to 2.4 s busy), then a 130 ms freeze for the first draw in `wpw`. After that every later open in the same session is instant (the atom holds the tree). Not tested: whether an atom survives a new session (the source says it outlives a mod reload); if it does, the first open of a later session shows an old tree at once and (b) matters only for the first ever.
 - **Felt on every later action: the host draw.** In `wpw` each press, back, scroll or 10 s refresh redraws in 130 to 240 ms (`cellWidth`); in `squad` 50 to 60 ms. That is the "slow to show" part: it repeats on every interaction, while the run happens once.
-
-## Fix plan for 02
-
-Target of 02 AC1: first draw has data in under 300 ms warm, or the slowest stage drops by 40 percent in `wpw`. Candidates, with cost and gain in ms (`wpw`, warm unless said):
-
-| Fix | Gain | Cost / risk | Verdict |
-|---|---|---|---|
-| (b) one background `squad-tree` at `session.start` | First open: 500 ms warm, 1000 ms cold, up to 2400 ms busy of `Reading …` gone, if the run ended before `/squads` (it starts at session start; a user types `/squads` seconds later at least). Data is old by the age of the session; the 10 s refresh replaces it | One run per session: 90 ms in a repo with no squads, 0.5 s CPU in `wpw`, off the user's path. No write. The mod cannot test `.claude/squads` first: a test forbids `$.fs` in `hooks/squads`; the run itself returns an empty tree | **Chosen** |
-| Host `cellWidth` fast path for characters below U+0300 (not on the list (a) to (e); found here) | First draw 130 to 15 ms (-115), each press 197 to 17 ms (-180), each refresh redraw 162 to 26 ms (-136); `squad` 53 to 14 ms | One line in `hooks/po-inbox/core.ts`, shared with the inbox, so its tests run too (`hooks/po-inbox/*.test.ts`, `tests/test_po_inbox_mod.py`). Same results for every character | **Chosen**, Team Lead to confirm it is in scope (it is outside the (a) to (e) list) |
-| (d) batch the git calls | `ls-tree` 60 calls 107 ms to about 1 call `git cat-file --batch` about 10 ms: -95 ms; `merge-base` 51 calls 106 ms: -100 ms only if batched too (no single git command; needs `rev-list` per branch against main, to check). Total -95 to -200 ms of 500 (19 to 40 percent) warm; more cold | Changes `squadtickets._branch_copies` and `squadboard_git`, which the board uses too: same numbers must come out (`tests/test_squadboard_git.py`, `tests/test_squadtree.py`, scratch squad diff of `squad-tree --json`). Largest code change | **Chosen second**, `ls-tree` part first; do the `merge-base` part only if it keeps the output equal |
-| (a) draw the last tree at once and refresh behind it | None new: already so for every open after the first (section 4). The only addition would be the "refreshing, N min old" marker (0 ms) | Text change in the pane, `tests/test_instructions.py` | Not chosen (exists); with (b) the first open is covered too |
-| (c) active squad first | `wpw`: 0 ms where it matters: `guardian` is 0.53 s of the 0.5 s run (`--squad ecapture` 0.15 s, `mcid` 0.12 s). Helps a small active squad only | Two runs per refresh, plus the active squad is unknown in a plain session (`/squads` is for the plain session); more total CPU | Not chosen |
-| (e) smaller or lazier JSON | Under 1 ms: parse is 0.5 ms for 420 KB; the pipe is not measurable | Additive-only rule makes it hard to shrink | Not chosen |
-
-Expected result of the chosen set, `wpw` warm: first draw already has data when `/squads` is typed (a pending run costs nothing to the user), the draw itself 130 to 15 ms, every press and refresh redraw 160 to 240 to 17 to 26 ms; the 10 s refresh still takes 0.5 s in the background, less by 95 to 200 ms with (d). That meets AC1 of 02 by the second alternative (data in the first draw, under 300 ms warm) without (d).
-
-Asks Chieu (not chosen, not in the plan):
-- Let `squad-tree` write `.pyc` files (drop `sys.dont_write_bytecode`, or set `PYTHONPYCACHEPREFIX` to a temp folder): -55 ms on every run (120 to 65 ms for the imports). It is a write by the tool, though not by the pane. ADR 0026 says the pane writes nothing; the tool writing `__pycache__` in the plugin folder is a different question.
-- A tree cache file: not needed by this plan (the atom holds the tree in memory; (b) fills it).
 
 ## Appendix: host bench recipe (scratch, not committed)
 
@@ -137,3 +118,22 @@ python3 bin/squad-tree --json --repo /home/chieule/workspace/wpw   # -> hooks/sq
 #   w.gate = new Promise(...)  // hold process.run to see the pending screens of section 4
 cd $M && claude plugin test .        # timing with performance.now(), 3 runs
 ```
+
+## Fix plan for 02
+
+Target of 02 AC1: first draw has data in under 300 ms warm, or the slowest stage drops by 40 percent in `wpw`. Candidates, with cost and gain in ms (`wpw`, warm unless said):
+
+| Fix | Gain | Cost / risk | Verdict |
+|---|---|---|---|
+| (b) one background `squad-tree` at `session.start` | First open: 500 ms warm, 1000 ms cold, up to 2400 ms busy of `Reading …` gone, if the run ended before `/squads` (it starts at session start; a user types `/squads` seconds later at least). Data is old by the age of the session; the 10 s refresh replaces it | One run per session: 90 ms in a repo with no squads, 0.5 s CPU in `wpw`, off the user's path. No write. The mod cannot test `.claude/squads` first: a test forbids `$.fs` in `hooks/squads`; the run itself returns an empty tree | **Chosen** |
+| Host `cellWidth` fast path for characters below U+0300 (not on the list (a) to (e); found here) | First draw 130 to 15 ms (-115), each press 197 to 17 ms (-180), each refresh redraw 162 to 26 ms (-136); `squad` 53 to 14 ms | One line in `hooks/po-inbox/core.ts`, shared with the inbox, so its tests run too (`hooks/po-inbox/*.test.ts`, `tests/test_po_inbox_mod.py`). Same results for every character | **Chosen**, Team Lead to confirm it is in scope (it is outside the (a) to (e) list) |
+| (d) batch the git calls | `ls-tree` 60 calls 107 ms to about 1 call `git cat-file --batch` about 10 ms: -95 ms; `merge-base` 51 calls 106 ms: -100 ms only if batched too (no single git command; needs `rev-list` per branch against main, to check). Total -95 to -200 ms of 500 (19 to 40 percent) warm; more cold | Changes `squadtickets._branch_copies` and `squadboard_git`, which the board uses too: same numbers must come out (`tests/test_squadboard_git.py`, `tests/test_squadtree.py`, scratch squad diff of `squad-tree --json`). Largest code change | **Chosen second**, `ls-tree` part first; do the `merge-base` part only if it keeps the output equal |
+| (a) draw the last tree at once and refresh behind it | None new: already so for every open after the first (section 4). The only addition would be the "refreshing, N min old" marker (0 ms) | Text change in the pane, `tests/test_instructions.py` | Not chosen (exists); with (b) the first open is covered too |
+| (c) active squad first | `wpw`: 0 ms where it matters: `guardian` is about 0.43 s of the 0.5 s run (`--squad guardian` 0.53 s with the 0.1 s start, `ecapture` 0.15 s, `mcid` 0.12 s). Helps a small active squad only | Two runs per refresh, plus the active squad is unknown in a plain session (`/squads` is for the plain session); more total CPU | Not chosen |
+| (e) smaller or lazier JSON | Under 1 ms: parse is 0.5 ms for 420 KB; the pipe is not measurable | Additive-only rule makes it hard to shrink | Not chosen |
+
+Expected result of the chosen set, `wpw` warm: first draw already has data when `/squads` is typed (a pending run costs nothing to the user), the draw itself 130 to 15 ms, every press and refresh redraw 160 to 240 to 17 to 26 ms; the 10 s refresh still takes 0.5 s in the background, less by 95 to 200 ms with (d). That meets AC1 of 02 by the second alternative (data in the first draw, under 300 ms warm) without (d).
+
+Asks Chieu (not chosen, not in the plan):
+- Let `squad-tree` write `.pyc` files (drop `sys.dont_write_bytecode`, or set `PYTHONPYCACHEPREFIX` to a temp folder): -55 ms on every run (120 to 65 ms for the imports). It is a write by the tool, though not by the pane. ADR 0026 says the pane writes nothing; the tool writing `__pycache__` in the plugin folder is a different question.
+- A tree cache file: not needed by this plan (the atom holds the tree in memory; (b) fills it).
