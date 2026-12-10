@@ -6,16 +6,25 @@
       Text starting with "goal:" is a goal: goals/<name>/ and a goal Manager.
   squad-start "<text>" --in-goal G --name N
       A scope inside goal G: scopes/N/ with `goal: G`. No Manager; the goal Manager runs it. Its watchdog wakes the scope's Team Lead.
-  squad-start --resume NAME [--model M] [--effort E]
-      A new Manager for an existing scope or goal whose Manager is gone. Its files are not touched.
+  squad-start --resume [NAME] [--model M] [--effort E] [--lazy]
+      No NAME: pick the squad (when several), then the goal or lone scope, from a numbered list on stderr (bin/squadpick.py).
+      A new Manager for an existing scope or goal whose Manager is gone. Its files are not touched. A manual resume also starts the
+      home's watchdog unless one has a fresh heartbeat (ADR 0039).
+      --lazy (only with --resume): start the Manager and send it no prompt (squad-spawn --lazy), so it costs no tokens until your
+      first message; squad-lazy-hook then tells it to read its notes. Anywhere else --lazy exits 2.
 
 The name is the first ticket id in the text (SEC-04 -> sec04), else a short slug; --name overrides it.
 scope.md lines `model <role>: <model> <effort>` set a role's model for every spawn in that scope (flags and a recorded override win; settings and template lose).
 --model and --effort set the Manager's model and effort (default: the model and effort in settings/manager.json); it does not change the roles the Manager spawns.
 --dry-run prints the Manager's model and effort and where each came from (flag, recorded override on --resume, scope.md `model manager:` on --resume, squad settings, template).
-No watchdog starts here: a home's watchdog (bin/squad-watchdog) starts at the first non-Manager `squad-spawn` into it, or at
-`squad-watchdog sleep on` (see squad-spawn and the watchdog docstring). SQUAD_WATCHDOG=off starts none.
-Env: SQUAD_DIR (else the only squad in <git root>/.claude/squads, or --squad).
+A new scope or goal starts no watchdog here: a home's watchdog (bin/squad-watchdog) starts at the first non-Manager `squad-spawn` into it,
+or at `squad-watchdog sleep on` (see squad-spawn and the watchdog docstring). `--resume` is the exception: a manual resume starts the
+home's watchdog unless one is alive (ADR 0039); an automatic respawn (`squad-respawn`) never does. SQUAD_WATCHDOG=off starts none.
+  squad-start --list [--squad S]
+      Print the numbered squads (with --squad: its open goals and lone scopes) on stdout and exit 0, for scripts and the skill.
+Several squads and no --squad: a numbered pick on stderr (stdout stays the JSON line). stdin not a terminal: the list, then exit 2
+`give a name (see the list above)`; `q` or an empty answer exits 1, three bad answers exit 2. The list reads names and mtimes only.
+Env: SQUAD_DIR (else --squad, else the squads of the nearest .claude/squads above the current dir, else the git root's).
 """
 import argparse
 import json
@@ -31,6 +40,7 @@ from pathlib import Path
 PLUGIN = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PLUGIN / "bin"))
 import squadio  # noqa: E402
+import squadpick  # noqa: E402
 from squadio import need_bash, pick_bash  # noqa: E402,F401  (pick_bash: the tests call it on this module)
 import squadruntime  # noqa: E402
 STOP = {"the", "a", "an", "of", "to", "for", "and", "in", "on", "with", "from"}
@@ -43,17 +53,54 @@ def die(msg, code=1):
     sys.exit(code)
 
 
+def squads_root():
+    """The `.claude/squads` folder to use: the nearest one above the current dir that holds a squad, else the git root's."""
+    root = squadpick.squads_root(os.getcwd())
+    if root:
+        return root
+    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, encoding="utf-8", errors="replace").stdout.strip() or os.getcwd()
+    return Path(top) / ".claude" / "squads"
+
+
+def pick_or_die(rows, label):
+    try:
+        return squadpick.choose(rows, sys.stdin, sys.stderr, label)
+    except squadpick.PickError as e:
+        die(e.msg, e.code)
+
+
 def squad_dir(name):
+    """The squad: $SQUAD_DIR, else --squad, else the only squad, else (several) a numbered pick on stderr. Stdout is untouched."""
     if os.environ.get("SQUAD_DIR"):
         return Path(os.environ["SQUAD_DIR"]).resolve()
-    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, encoding="utf-8", errors="replace").stdout.strip() or os.getcwd()
-    root = Path(top) / ".claude" / "squads"
+    root = squads_root()
     if name:
         return (root / name).resolve()
-    found = sorted({p.parent for n in ("process.md", "process.local.md") for p in root.glob(f"*/{n}")})
-    if len(found) != 1:
-        die(f"pick a squad with --squad (found: {' '.join(p.name for p in found)})", 2)
-    return found[0].resolve()
+    found = squadpick.squads_in(root)
+    if not found:
+        die(f"no squad found from {os.getcwd()} (run /squad:squad-init)")
+    if len(found) == 1:
+        return found[0].resolve()
+    return Path(pick_or_die(squadpick.squad_rows(found), "squad")["path"]).resolve()
+
+
+def list_command(a):
+    """squad-start --list [--squad S]: the numbered squads, or with a squad (--squad or SQUAD_DIR) its open goals and lone scopes, on stdout."""
+    if a.text or a.resume is not None or a.name or a.in_goal or a.lazy:
+        die("--list takes only --squad", 2)
+    if a.squad or os.environ.get("SQUAD_DIR"):
+        squad = squad_dir(a.squad)
+        if not squadpick.is_squad(squad):
+            die(f"no squad at {squad}")
+        rows = squadpick.homes(squad)
+        empty = f"nothing open in {squad.name}"
+    else:
+        rows = squadpick.squad_rows(squadpick.squads_in(squads_root()))
+        empty = f"no squad found from {os.getcwd()} (run /squad:squad-init)"
+    if rows:
+        print("\n".join(squadpick.render(rows)))
+    else:
+        print(empty, file=sys.stderr)
 
 
 def print_board_command(squad, kind, name):
@@ -267,14 +314,16 @@ def resume(squad, a):
     read = "" if squadruntime.mode(str(squad)) == "composed" else "Read $SQUAD_DIR/process.md, then your"
     prompt = (f"RESPAWN: you are {manager}, restarted for {kind} {a.resume}. {read or 'Read your'} notes "
               f"${home_var}/roles/{manager}.notes.md if it exists, then the brief and the roster, and continue where the files say.")
-    spawn = [(PLUGIN / "bin" / "squad-spawn").as_posix(), "manager", manager, "--goal" if kind == "goal" else "--scope", a.resume, "--prompt", prompt]
+    spawn = [(PLUGIN / "bin" / "squad-spawn").as_posix(), "manager", manager, "--goal" if kind == "goal" else "--scope", a.resume]
+    spawn += ["--lazy"] if a.lazy else ["--prompt", prompt]  # squad-spawn refuses --lazy with --prompt
     rec = recorded_overrides(target, manager)  # a plain resume keeps the recorded choice (squad-spawn would drop the file)
     for key in ("model", "effort"):
         v = getattr(a, key) or rec.get(key)
         if v:
             spawn += [f"--{key}", v]
     if a.dry_run:
-        print("would run: " + " ".join(spawn[:6]) + " --prompt ...")
+        print("would run: " + " ".join(spawn[:5]) + (" --lazy" if a.lazy else " --prompt ..."))
+        print("would start the watchdog unless one is alive")
         print_manager_defaults(squad, a, rec, resume_pin(squad, target), scope_md_models(target) if kind == "scope" else None)
         return
     r = subprocess.run([need_bash(), *spawn], env={**os.environ, "SQUAD_DIR": squad.as_posix()}, capture_output=True,
@@ -286,6 +335,8 @@ def resume(squad, a):
     except ValueError:
         tab = None
     name_workspace(a.resume)
+    if not watchdog_alive(target):  # a manual resume starts it; squad-respawn never does (ADR 0039). A goal home has no Team Lead.
+        start_watchdog(target, manager)  # checks SQUAD_WATCHDOG=off; a failure only warns
     print(json.dumps({"kind": kind, "name": a.resume, "dir": str(target), "manager": manager, "tab": tab}))
     print_board_command(squad, kind, a.resume)
 
@@ -325,16 +376,25 @@ def main():
     squadio.utf8_stdio()
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("text", nargs="?")
-    p.add_argument("--resume", metavar="NAME")
+    p.add_argument("--resume", metavar="NAME", nargs="?", const="", help="with no NAME: pick one from a numbered list")
+    p.add_argument("--list", action="store_true", help="print the numbered squads (with --squad: its open goals and lone scopes) and exit")
     p.add_argument("--name")
     p.add_argument("--in-goal")
     p.add_argument("--squad")
     p.add_argument("--model")
     p.add_argument("--effort")
     p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--lazy", action="store_true", help="with --resume: start the Manager and send no prompt")
     # Only matters on POSIX under a non-UTF-8 locale (Windows decodes argv correctly): argv arrives as surrogate
     # escapes, which cannot be written to scope.md; re-decode the original bytes. Identity on UTF-8.
     a = p.parse_args([os.fsencode(x).decode("utf-8", "replace") for x in sys.argv[1:]])
+
+    if a.list:
+        return list_command(a)
+    if a.lazy and a.resume is None:
+        die("--lazy only goes with --resume NAME", 2)
+    if a.resume is not None and (a.text or a.in_goal or a.name):  # before any pick
+        die("--resume takes only the name of an existing scope or goal", 2)
 
     squad = squad_dir(a.squad)
     if squadruntime.mode(str(squad)) == "none":
@@ -344,7 +404,12 @@ def main():
             "Set up a new squad with /squad:squad-init" if (squad / "roster.md").exists()
             else f"{squad} has no scopes/ folder; run /squad:squad-init")
 
-    if a.resume:
+    if a.resume is not None:
+        if not a.resume:  # --resume with no name: pick the goal or lone scope
+            rows = squadpick.homes(squad)
+            if not rows:
+                die(f"nothing open to resume in {squad.name}")
+            a.resume = pick_or_die(rows, "resume")["name"]
         return resume(squad, a)
     if not a.text:
         die("give the task as text, or --resume NAME", 2)

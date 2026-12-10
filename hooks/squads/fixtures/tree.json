@@ -104,9 +104,21 @@
                   "when": "Start the Manager again."
                 },
                 {
+                  "id": "resume-lazy",
+                  "label": "Resume lazy",
+                  "text": "squad-start --resume g1 --squad plugin --lazy",
+                  "changes": "starts",
+                  "runs_by": "chieu",
+                  "group": "yours",
+                  "state": "wait",
+                  "reason": "agents are working",
+                  "placeholder": false,
+                  "when": "Start the Manager with no prompt; it reads its notes on your first message."
+                },
+                {
                   "id": "resume-session",
                   "label": "Resume session",
-                  "text": "cd /work/repo && SQUAD=plugin SQUAD_DIR=/work/repo/.claude/squads/plugin SQUAD_NAME=plugin-mgr-g1 SQUAD_ROLE=manager SQUAD_SCOPE='' GOAL_DIR=/work/repo/.claude/squads/plugin/goals/g1 claude --resume '<session>' --agent squad:manager --permission-mode auto",
+                  "text": "squad-watchdog ensure --home /work/repo/.claude/squads/plugin/goals/g1; cd /work/repo && SQUAD=plugin SQUAD_DIR=/work/repo/.claude/squads/plugin SQUAD_NAME=plugin-mgr-g1 SQUAD_ROLE=manager SQUAD_SCOPE='' GOAL_DIR=/work/repo/.claude/squads/plugin/goals/g1 claude --resume '<session>' --agent squad:manager --permission-mode auto",
                   "changes": "starts",
                   "runs_by": "chieu",
                   "group": "yours",
@@ -371,9 +383,21 @@
                   "when": "Start the Manager again."
                 },
                 {
+                  "id": "resume-lazy",
+                  "label": "Resume lazy",
+                  "text": "squad-start --resume g1 --squad plugin --lazy",
+                  "changes": "starts",
+                  "runs_by": "chieu",
+                  "group": "yours",
+                  "state": "ready",
+                  "reason": null,
+                  "placeholder": false,
+                  "when": "Start the Manager with no prompt; it reads its notes on your first message."
+                },
+                {
                   "id": "resume-session",
                   "label": "Resume session",
-                  "text": "cd /work/repo && SQUAD=plugin SQUAD_DIR=/work/repo/.claude/squads/plugin SQUAD_NAME=plugin-mgr-g1 SQUAD_ROLE=manager SQUAD_SCOPE='' GOAL_DIR=/work/repo/.claude/squads/plugin/goals/g1 claude --resume '<session>' --agent squad:manager --permission-mode auto",
+                  "text": "squad-watchdog ensure --home /work/repo/.claude/squads/plugin/goals/g1; cd /work/repo && SQUAD=plugin SQUAD_DIR=/work/repo/.claude/squads/plugin SQUAD_NAME=plugin-mgr-g1 SQUAD_ROLE=manager SQUAD_SCOPE='' GOAL_DIR=/work/repo/.claude/squads/plugin/goals/g1 claude --resume '<session>' --agent squad:manager --permission-mode auto",
                   "changes": "starts",
                   "runs_by": "chieu",
                   "group": "yours",
@@ -682,9 +706,21 @@
               "when": "Start the Manager again."
             },
             {
+              "id": "resume-lazy",
+              "label": "Resume lazy",
+              "text": "squad-start --resume g1 --squad plugin --lazy",
+              "changes": "starts",
+              "runs_by": "chieu",
+              "group": "yours",
+              "state": "wait",
+              "reason": "agents are working",
+              "placeholder": false,
+              "when": "Start the Manager with no prompt; it reads its notes on your first message."
+            },
+            {
               "id": "resume-session",
               "label": "Resume session",
-              "text": "cd /work/repo && SQUAD=plugin SQUAD_DIR=/work/repo/.claude/squads/plugin SQUAD_NAME=plugin-mgr-g1 SQUAD_ROLE=manager SQUAD_SCOPE='' GOAL_DIR=/work/repo/.claude/squads/plugin/goals/g1 claude --resume '<session>' --agent squad:manager --permission-mode auto",
+              "text": "squad-watchdog ensure --home /work/repo/.claude/squads/plugin/goals/g1; cd /work/repo && SQUAD=plugin SQUAD_DIR=/work/repo/.claude/squads/plugin SQUAD_NAME=plugin-mgr-g1 SQUAD_ROLE=manager SQUAD_SCOPE='' GOAL_DIR=/work/repo/.claude/squads/plugin/goals/g1 claude --resume '<session>' --agent squad:manager --permission-mode auto",
               "changes": "starts",
               "runs_by": "chieu",
               "group": "yours",
@@ -819,9 +855,21 @@
               "when": "Start the Manager again."
             },
             {
+              "id": "resume-lazy",
+              "label": "Resume lazy",
+              "text": "squad-start --resume fix --squad plugin --lazy",
+              "changes": "starts",
+              "runs_by": "chieu",
+              "group": "yours",
+              "state": "ready",
+              "reason": null,
+              "placeholder": false,
+              "when": "Start the Manager with no prompt; it reads its notes on your first message."
+            },
+            {
               "id": "resume-session",
               "label": "Resume session",
-              "text": "cd /work/repo && SQUAD=plugin SQUAD_DIR=/work/repo/.claude/squads/plugin SQUAD_NAME=plugin-mgr-fix SQUAD_ROLE=manager SQUAD_SCOPE=fix SCOPE_DIR=/work/repo/.claude/squads/plugin/scopes/fix claude --resume '<session>' --agent squad:manager --permission-mode auto",
+              "text": "squad-watchdog ensure --home /work/repo/.claude/squads/plugin/scopes/fix; cd /work/repo && SQUAD=plugin SQUAD_DIR=/work/repo/.claude/squads/plugin SQUAD_NAME=plugin-mgr-fix SQUAD_ROLE=manager SQUAD_SCOPE=fix SCOPE_DIR=/work/repo/.claude/squads/plugin/scopes/fix claude --resume '<session>' --agent squad:manager --permission-mode auto",
               "changes": "starts",
               "runs_by": "chieu",
               "group": "yours",

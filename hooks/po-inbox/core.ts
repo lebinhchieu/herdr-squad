@@ -420,6 +420,10 @@ export function cellWidth(s: string): number {
   let w = 0
   for (const ch of s) {
     const c = ch.codePointAt(0) as number
+    if (c < 0x300) {
+      w += 1 // below U+0300 nothing is zero-width or wide: skip the range scans
+      continue
+    }
     w += inRanges(c, ZERO) ? 0 : inRanges(c, WIDE) ? 2 : 1
   }
   return w

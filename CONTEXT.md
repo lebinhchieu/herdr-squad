@@ -200,6 +200,14 @@ _Avoid_: monitor, supervisor
 A respawn (`squad-respawn <name> --lazy`) that starts the new session but sends no prompt. A marker `roles/<name>.lazy` holds the new session's id; `bin/squad-lazy-hook` adds "read your notes" before the first message to that session. The **Watchdog** does it to an agent with a **Cold cache** risk (ADR 0033).
 _Avoid_: soft respawn
 
+**Resume**:
+Bringing a Manager back on an existing **Home**: `squad-start --resume [NAME]` starts a new Manager session (with `--lazy`, or the pane's `Resume lazy` command, it sends no prompt: a **Lazy respawn** of the Manager); the pane's `Resume session` text continues the old session (`claude --resume`). A manual resume starts the home's **Watchdog** when none is alive (ADR 0039). An automatic respawn is not a resume.
+_Avoid_: restart, reopen
+
+**Pick list**:
+The numbered terminal list `squad-start` prints when `--squad` or the `--resume` name is missing (squad first, then goal or lone scope), or on `squad-start --list`. A light read: kind, name, last touched and a one-line brief, open goals and lone scopes only; never the `/squads` facts. ADR 0040.
+_Avoid_: menu, picker
+
 **Cold cache**:
 A session whose 1h prompt cache has expired; its next turn rewrites the whole context at 2x. The **Watchdog** acts at 55 min idle (see **Idle**), over 50k context.
 
@@ -383,7 +391,7 @@ The dashboard's squad-wide count of what waits on the PO: open questions, answer
 _Avoid_: notifications, todo list
 
 **Squads pane**:
-The `/squads` mod pane: a read-only, list-only index of every squad, goal and scope of the active repo, each row with the board list's six facts and a Next step; the picked row shows its commands. It writes nothing and runs no command; a click copies one. Data comes from `squad-tree` (ADR 0026).
+The `/squads` mod pane: a read-only, list-only index of every squad, goal and scope of the active repo, each row with the board list's six facts and a Next step; the picked row shows its commands. It writes nothing and runs no command; a click copies one. Data comes from `squad-tree` (ADR 0026). `/squad` opens it for the session's own squad (`SQUAD_DIR`); a plain session gets a notice (ADR 0040).
 _Avoid_: board (it shows one choice; the pane shows all), inbox
 
 **Next step**:

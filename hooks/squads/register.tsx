@@ -1,6 +1,6 @@
 import type { On } from 'claude-code'
 
-import { back, openPane, patchUi, view } from './actions'
+import { back, openPane, openSquadPane, patchUi, view } from './actions'
 import { registerUi } from './ui'
 
 // The /squads hooks, except session.start (hooks/register.tsx starts the mod there: the engine refuses two).
@@ -8,6 +8,11 @@ import { registerUi } from './ui'
 export function registerSquads(on: On): void {
   on('command.run', { command: 'squads' }, async ($) => {
     await openPane($)
+    return {}
+  }).catch(() => ({}))
+
+  on('command.run', { command: 'squad' }, async ($) => {
+    await openSquadPane($)
     return {}
   }).catch(() => ({}))
 

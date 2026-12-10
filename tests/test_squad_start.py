@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import signal
 import tempfile
 import time
@@ -90,21 +91,59 @@ class StartTest(unittest.TestCase):
             time.sleep(0.1)
         self.fail("the watchdog made no pass")
 
-    def test_squad_start_starts_no_watchdog_for_a_scope_a_goal_an_in_goal_scope_or_a_resume(self):  # AC1
+    def test_squad_start_starts_no_watchdog_for_a_scope_a_goal_or_an_in_goal_scope(self):
         self.env.pop("SQUAD_WATCHDOG")
-        calls = self.root / "herdr-calls.log"
-        f = self.root / "fakebin" / "herdr"
-        head, _ = f.read_text(encoding="utf-8").rsplit("exit 0\n", 1)
-        f.write_text(head + f'echo "$@" >> {calls.as_posix()}\nexit 0\n', encoding="utf-8", newline="\n")
-        for text, kind, name, extra in (("Task one", "scopes", "one", ()), ("goal: Big", "goals", "big", ()),
-                                        ("Tabs", "scopes", "s1", ("--in-goal", "big"))):
+        for text, name, extra in (("Task one", "one", ()), ("goal: Big", "big", ()), ("Tabs", "s1", ("--in-goal", "big"))):
             self.assertEqual(self.start(text, "--name", name, *extra).returncode, 0)
-        self.assertEqual(self.start("--resume", "one").returncode, 0)
         time.sleep(0.5)
         for home in (self.squad / "scopes" / "one", self.squad / "goals" / "big", self.squad / "scopes" / "s1"):
             self.assertFalse((home / "watchdog.state.json").exists(), home)
             self.assertFalse((home / "watchdog.log").exists(), home)
-        self.assertNotIn("--label watchdog", calls.read_text(encoding="utf-8") if calls.exists() else "")
+        self.assertNotIn("--label watchdog", self.herdr())
+
+    def watchdog_lines(self):
+        return [l for l in self.herdr().splitlines() if "--label watchdog" in l or "squad-watchdog" in l]
+
+    def test_resume_starts_the_watchdog_of_a_scope_and_of_a_goal_when_none_is_fresh(self):  # AC1
+        self.env.pop("SQUAD_WATCHDOG")
+        for text, base, name in (("Task one", "scopes", "one"), ("goal: Big", "goals", "big")):
+            self.start(text, "--name", name)
+            self.log.unlink(missing_ok=True)
+            r = self.start("--resume", name)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            home = self.squad / base / name
+            lines = self.watchdog_lines()
+            self.assertEqual(len(lines), 2, lines)
+            self.assertIn(f"tab create --cwd {home}", lines[0])
+            self.assertRegex(lines[1], rf"^pane run p-new .*squad-watchdog.* run --home .*{name} --manager t-mgr-{name}\b")
+            if base == "goals":
+                self.assertNotIn("--team-lead", lines[1])
+
+    def test_resume_starts_no_watchdog_when_one_is_fresh_or_off(self):  # AC2, AC3
+        self.env.pop("SQUAD_WATCHDOG")
+        self.start("Task one", "--name", "one")
+        home = self.squad / "scopes" / "one"
+        (home / "watchdog.state.json").write_text(json.dumps({"beat": time.time()}), encoding="utf-8")
+        self.log.unlink()
+        self.assertEqual(self.start("--resume", "one").returncode, 0)
+        self.assertEqual(self.watchdog_lines(), [])
+        (home / "watchdog.state.json").unlink()
+        self.env["SQUAD_WATCHDOG"] = "off"
+        self.assertEqual(self.start("--resume", "one").returncode, 0)
+        self.assertEqual(self.watchdog_lines(), [])
+
+    def test_a_herdr_failure_while_starting_the_watchdog_only_warns(self):  # AC3
+        self.env.pop("SQUAD_WATCHDOG")
+        self.start("Task one", "--name", "one")
+        f = self.root / "fakebin" / "herdr"
+        head, rest = f.read_text(encoding="utf-8").split("\n", 1)
+        f.write_text(head + '\n[[ "$*" == *"--label watchdog"* ]] && { echo boom >&2; exit 1; }\n' + rest, encoding="utf-8", newline="\n")
+        ok = self.start("--resume", "one")  # the fallback is a detached process: stop it again
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        self.addCleanup(self.stop, self.watchdog_pid(self.squad / "scopes" / "one"))
+        self.assertEqual(json.loads(ok.stdout)["manager"], "t-mgr-one")
+        self.assertEqual(len(ok.stdout.splitlines()), 1)
+        self.assertIn("watchdog tab not opened", ok.stderr)
 
     def test_model_flag_sets_the_managers_model_else_the_role_default_applies(self):
         self.assertEqual(self.start("Task one", "--name", "one", "--model", "opus", "--effort", "medium").returncode, 0)
@@ -233,6 +272,38 @@ class StartTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn(f"GOAL_DIR={(self.squad / 'goals' / 'g1').as_posix()}", self.herdr())
 
+    def test_resume_lazy_sends_no_prompt_marks_the_manager_lazy_and_the_hook_briefs_it(self):  # AC1, AC5
+        for text, base, name, var in (("Task one", "scopes", "one", "SCOPE_DIR"), ("goal: Big", "goals", "big", "GOAL_DIR")):
+            self.start(text, "--name", name)
+            home = self.squad / base / name
+            self.log.unlink()
+            r = self.start("--resume", name, "--lazy")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(json.loads(r.stdout)["manager"], f"t-mgr-{name}")
+            self.assertFalse([l for l in self.herdr().splitlines() if l.startswith("agent prompt")], self.herdr())
+            marker = home / "roles" / f"t-mgr-{name}.lazy"
+            sid = marker.read_text(encoding="utf-8").strip()
+            self.assertTrue(sid)
+            env = {**self.env, "SQUAD_NAME": f"t-mgr-{name}", var: str(home)}
+            hook = subprocess.run([sys.executable, str(BIN / "squad-lazy-hook")], input=json.dumps({"session_id": sid}),
+                                  capture_output=True, text=True, env=env)
+            ctx = json.loads(hook.stdout)["hookSpecificOutput"]["additionalContext"]
+            self.assertIn(f"read your notes {home / 'roles' / f't-mgr-{name}.notes.md'}", ctx)
+            self.assertFalse(marker.exists())
+
+    def test_lazy_only_goes_with_resume_and_a_lazy_dry_run_shows_no_prompt(self):  # AC2, AC3
+        (self.squad / "scopes" / "one").mkdir()
+        for args in (("text", "--lazy"), ("text", "--in-goal", "g1", "--name", "x", "--lazy"), ("--lazy",)):
+            r = self.start(*args)
+            self.assertEqual(r.returncode, 2, args)
+            self.assertIn("--lazy only goes with --resume", r.stderr)
+        r = self.start("--resume", "one", "--lazy", "--dry-run")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        line = next(l for l in r.stdout.splitlines() if l.startswith("would run: "))
+        self.assertTrue(line.endswith("--scope one --lazy"), line)
+        self.assertNotIn("--prompt", line)
+        self.assertEqual(self.herdr(), "")
+
     def test_resume_refuses_a_scope_that_belongs_to_a_goal_unknown_names_and_extra_text(self):
         self.start("goal: Rebuild", "--name", "g1")
         self.start("Tabs", "--in-goal", "g1", "--name", "s1")
@@ -288,6 +359,15 @@ class StartTest(unittest.TestCase):
         (tpl / "manager.json").write_text('{"model": "haiku", "effortLevel": "max"}', encoding="utf-8")
         self.assertEqual(self.dry_lines(*new), ["manager model: haiku (from template)", "manager effort: max (from template)"])
 
+    def test_resume_dry_run_says_it_would_start_the_watchdog_and_starts_nothing(self):  # AC4
+        self.env.pop("SQUAD_WATCHDOG")
+        (self.squad / "scopes" / "one").mkdir()
+        r = self.start("--resume", "one", "--dry-run")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("would start the watchdog unless one is alive", r.stdout.splitlines())
+        self.assertEqual(self.herdr(), "")
+        self.assertFalse((self.squad / "scopes" / "one" / "watchdog.state.json").exists())
+
     def test_resume_dry_run_shows_them_too_and_in_goal_has_no_manager_lines(self):
         (self.squad / "scopes" / "one").mkdir()
         self.assertEqual(self.dry_lines("--resume", "one", "--model", "opus"),
@@ -306,6 +386,115 @@ class StartTest(unittest.TestCase):
         (self.squad / "goals" / "g1").mkdir()
         self.log.unlink()
         self.assertEqual(self.dry_lines("x", "--in-goal", "g1", "--name", "three"), [])
+
+
+def run_pty(cmd, env, cwd, answers, timeout=30):
+    """Run a child whose stdin is a terminal (a pty) and send it `answers`; stdout and stderr are pipes -> (rc, out, err)."""
+    import pty
+    master, slave = pty.openpty()
+    try:
+        p = subprocess.Popen(cmd, env=env, cwd=cwd, stdin=slave, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
+        os.close(slave)
+        os.write(master, "".join(a + "\n" for a in answers).encode())
+        out, err = p.communicate(timeout=timeout)
+        return p.returncode, out, err
+    finally:
+        os.close(master)
+
+
+@unittest.skipUnless(hasattr(os, "openpty"), "needs a pty")
+class PickListTest(unittest.TestCase):
+    """Without --squad, or with --resume and no name, squad-start prints a numbered list on stderr and reads a number (ticket 03)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.squads = self.root / ".claude" / "squads"
+        for name in ("a", "b"):
+            (self.squads / name / "scopes").mkdir(parents=True)
+            (self.squads / name / "goals").mkdir()
+            (self.squads / name / "process.md").write_text("x", encoding="utf-8")
+        for rel, md, text in (("goals/g1", "goal.md", "# Goal: g1\n\n**Big goal**\n"), ("scopes/lone", "scope.md", "# Scope: lone\n\n**Lone task**\n\ngoal:\n"),
+                              ("scopes/inside", "scope.md", "# Scope: inside\n\n**In g1**\n\ngoal: g1\n")):
+            (self.squads / "b" / rel).mkdir(parents=True)
+            (self.squads / "b" / rel / md).write_text(text, encoding="utf-8")
+            shutil.copy(ROOT / "templates" / ("goal" if md == "goal.md" else "scope") / "roster.md", self.squads / "b" / rel / "roster.md")
+        self.cwd = self.root / "src" / "deep"
+        self.cwd.mkdir(parents=True)
+        fake = self.root / "fakebin"
+        fake.mkdir()
+        fake_herdr(fake)
+        self.log = self.root / "herdr.log"
+        self.env = clean_env(HERDR_ENV="1", HERDR_LOG=str(self.log), PATH=f"{fake}{os.pathsep}{os.environ['PATH']}", PYTHONDONTWRITEBYTECODE="1")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def pty(self, answers, *args):
+        return run_pty([sys.executable, str(SCRIPT), *args], self.env, self.cwd, answers)
+
+    def herdr(self):
+        return self.log.read_text(encoding="utf-8") if self.log.exists() else ""
+
+    def test_two_squads_list_both_and_the_answer_picks_one_while_stdout_stays_the_json_line(self):  # AC2, AC6
+        rc, out, err = self.pty(["2"], "Fix it", "--name", "pk")
+        self.assertEqual(rc, 0, err)
+        self.assertRegex(err, r"1  squad  a\b")
+        self.assertRegex(err, r"2  squad  b\b")
+        self.assertEqual(len(out.splitlines()), 1)
+        self.assertEqual((json.loads(out)["manager"], json.loads(out)["name"]), ("b-mgr-pk", "pk"))
+        self.assertTrue((self.squads / "b" / "scopes" / "pk").is_dir())
+        self.assertFalse((self.squads / "a" / "scopes" / "pk").exists())
+
+    def test_one_squad_or_squad_flag_shows_no_list(self):  # AC2
+        rc, out, err = self.pty([], "Fix it", "--name", "one", "--squad", "a")
+        self.assertEqual(rc, 0, err)
+        self.assertNotRegex(err, r"\d  squad")
+        self.assertTrue((self.squads / "a" / "scopes" / "one").is_dir())
+        shutil.rmtree(self.squads / "a")
+        rc, out, err = self.pty([], "Fix it", "--name", "two")
+        self.assertEqual(rc, 0, err)
+        self.assertNotRegex(err, r"\d  squad")
+        self.assertTrue((self.squads / "b" / "scopes" / "two").is_dir())
+
+    def test_resume_without_a_name_picks_the_squad_then_an_open_goal_or_lone_scope(self):  # AC3
+        rc, out, err = self.pty(["2", "2"], "--resume")
+        self.assertEqual(rc, 0, err)
+        self.assertRegex(err, r"1  goal   g1    just now +Big goal")
+        self.assertRegex(err, r"2  scope  lone  just now +Lone task")
+        self.assertNotIn("inside", err.replace("In g1", ""))  # a scope inside a goal is no row
+        self.assertEqual((json.loads(out)["kind"], json.loads(out)["name"]), ("scope", "lone"))
+        self.assertIn(f"SCOPE_DIR={(self.squads / 'b' / 'scopes' / 'lone').as_posix()}", self.herdr())
+        rc, out, err = self.pty(["1"], "--resume", "--squad", "b")
+        self.assertEqual((rc, json.loads(out)["name"]), (0, "g1"), err)
+
+    def test_stdin_not_a_terminal_q_and_bad_answers_start_nothing(self):  # AC4
+        r = subprocess.run([sys.executable, str(SCRIPT), "Fix it", "--name", "nt"], env=self.env, cwd=self.cwd, stdin=subprocess.DEVNULL,
+                           capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 2)
+        self.assertRegex(r.stderr, r"1  squad  a\b")
+        self.assertIn("give a name (see the list above)", r.stderr)
+        self.assertEqual(r.stdout, "")
+        self.assertEqual(self.pty(["q"], "Fix it", "--name", "nt")[0], 1)
+        rc, out, err = self.pty(["0", "x", "9"], "Fix it", "--name", "nt")
+        self.assertEqual((rc, out), (2, ""))
+        self.assertFalse(list(self.squads.glob("*/scopes/nt")))
+        self.assertEqual(self.herdr(), "")
+
+    def test_list_prints_the_squads_or_with_squad_its_homes_and_the_skill_names_it(self):  # AC1, AC7
+        r = subprocess.run([sys.executable, str(SCRIPT), "--list"], env=self.env, cwd=self.cwd, capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual([l.split()[:2] for l in r.stdout.splitlines()], [["1", "squad"], ["2", "squad"]])
+        r = subprocess.run([sys.executable, str(SCRIPT), "--list", "--squad", "b"], env=self.env, cwd=self.cwd, capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual([l.split()[:3] for l in r.stdout.splitlines()], [["1", "goal", "g1"], ["2", "scope", "lone"]])
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
+        r = subprocess.run([sys.executable, str(SCRIPT), "--list"], env=self.env, cwd=outside.name, capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+        self.assertIn("no squad found", r.stderr)
+        skill = (ROOT / "skills" / "squad-start" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("squad-start --list", skill)
+        self.assertIn("squad-start --list --squad", skill)
 
 
 class WorkspaceRenameTest(unittest.TestCase):

@@ -6,44 +6,6 @@ export const TREE = {
  "generated": "2026-11-12T10:00:00Z",
  "squads": [
   {
-   "name": "old-flat",
-   "flat": true,
-   "message": "flat squad: not supported",
-   "needs_you": 0,
-   "commands": [
-    {
-     "id": "new-work",
-     "label": "New work",
-     "text": "squad-start \"<text>\" --squad old-flat",
-     "changes": "starts",
-     "runs_by": "chieu",
-     "group": "yours",
-     "state": "wait",
-     "reason": "flat layout: squad-start refuses it",
-     "placeholder": true,
-     "when": "Start new work."
-    },
-    {
-     "id": "close-squad",
-     "label": "Close squad",
-     "text": "squad-close old-flat",
-     "changes": "destructive",
-     "runs_by": "chieu",
-     "group": "yours",
-     "state": "ready",
-     "reason": null,
-     "placeholder": false,
-     "when": "Work finished. Warning: retires every agent and archives the squad."
-    }
-   ],
-   "goals": [],
-   "scopes": [],
-   "done": {
-    "goals": [],
-    "scopes": []
-   }
-  },
-  {
    "name": "plugin",
    "flat": false,
    "message": null,
@@ -104,6 +66,7 @@ export const TREE = {
       "last_active": "2026-11-12T09:30:00Z"
      },
      "unknown": [],
+     "touched": "2026-11-12T09:30:00Z",
      "scopes": [
       {
        "name": "api",
@@ -124,6 +87,7 @@ export const TREE = {
         "last_active": "2026-11-12T09:30:00Z"
        },
        "unknown": [],
+       "touched": "2026-11-12T09:30:00Z",
        "next_step": {
         "rule": 2,
         "text": "Answer 2 questions"
@@ -140,6 +104,30 @@ export const TREE = {
          "reason": "agents are working",
          "placeholder": false,
          "when": "Start the Manager again."
+        },
+        {
+         "id": "resume-lazy",
+         "label": "Resume lazy",
+         "text": "squad-start --resume g1 --squad plugin --lazy",
+         "changes": "starts",
+         "runs_by": "chieu",
+         "group": "yours",
+         "state": "wait",
+         "reason": "agents are working",
+         "placeholder": false,
+         "when": "Start the Manager with no prompt; it reads its notes on your first message."
+        },
+        {
+         "id": "resume-session",
+         "label": "Resume session",
+         "text": "squad-watchdog ensure --home /work/repo/.claude/squads/plugin/goals/g1; cd /work/repo && SQUAD=plugin SQUAD_DIR=/work/repo/.claude/squads/plugin SQUAD_NAME=plugin-mgr-g1 SQUAD_ROLE=manager SQUAD_SCOPE='' GOAL_DIR=/work/repo/.claude/squads/plugin/goals/g1 claude --resume '<session>' --agent squad:manager --permission-mode auto",
+         "changes": "starts",
+         "runs_by": "chieu",
+         "group": "yours",
+         "state": "wait",
+         "reason": "no Manager session in roster.md",
+         "placeholder": false,
+         "when": "Resume the Manager's own session (claude --resume)."
         },
         {
          "id": "board",
@@ -378,6 +366,7 @@ export const TREE = {
         "last_active": "2026-11-12T09:30:00Z"
        },
        "unknown": [],
+       "touched": "2026-11-12T09:30:00Z",
        "next_step": {
         "rule": 5,
         "text": "Nobody working: resume"
@@ -394,6 +383,30 @@ export const TREE = {
          "reason": null,
          "placeholder": false,
          "when": "Start the Manager again."
+        },
+        {
+         "id": "resume-lazy",
+         "label": "Resume lazy",
+         "text": "squad-start --resume g1 --squad plugin --lazy",
+         "changes": "starts",
+         "runs_by": "chieu",
+         "group": "yours",
+         "state": "ready",
+         "reason": null,
+         "placeholder": false,
+         "when": "Start the Manager with no prompt; it reads its notes on your first message."
+        },
+        {
+         "id": "resume-session",
+         "label": "Resume session",
+         "text": "squad-watchdog ensure --home /work/repo/.claude/squads/plugin/goals/g1; cd /work/repo && SQUAD=plugin SQUAD_DIR=/work/repo/.claude/squads/plugin SQUAD_NAME=plugin-mgr-g1 SQUAD_ROLE=manager SQUAD_SCOPE='' GOAL_DIR=/work/repo/.claude/squads/plugin/goals/g1 claude --resume '<session>' --agent squad:manager --permission-mode auto",
+         "changes": "starts",
+         "runs_by": "chieu",
+         "group": "yours",
+         "state": "wait",
+         "reason": "no Manager session in roster.md",
+         "placeholder": false,
+         "when": "Resume the Manager's own session (claude --resume)."
         },
         {
          "id": "board",
@@ -632,6 +645,7 @@ export const TREE = {
         "last_active": "2026-11-12T09:30:00Z"
        },
        "unknown": [],
+       "touched": "2026-11-12T09:30:00Z",
        "next_step": {
         "rule": 9,
         "text": "Closed. Read the report."
@@ -692,6 +706,30 @@ export const TREE = {
        "reason": "agents are working",
        "placeholder": false,
        "when": "Start the Manager again."
+      },
+      {
+       "id": "resume-lazy",
+       "label": "Resume lazy",
+       "text": "squad-start --resume g1 --squad plugin --lazy",
+       "changes": "starts",
+       "runs_by": "chieu",
+       "group": "yours",
+       "state": "wait",
+       "reason": "agents are working",
+       "placeholder": false,
+       "when": "Start the Manager with no prompt; it reads its notes on your first message."
+      },
+      {
+       "id": "resume-session",
+       "label": "Resume session",
+       "text": "squad-watchdog ensure --home /work/repo/.claude/squads/plugin/goals/g1; cd /work/repo && SQUAD=plugin SQUAD_DIR=/work/repo/.claude/squads/plugin SQUAD_NAME=plugin-mgr-g1 SQUAD_ROLE=manager SQUAD_SCOPE='' GOAL_DIR=/work/repo/.claude/squads/plugin/goals/g1 claude --resume '<session>' --agent squad:manager --permission-mode auto",
+       "changes": "starts",
+       "runs_by": "chieu",
+       "group": "yours",
+       "state": "wait",
+       "reason": "no Manager session in roster.md",
+       "placeholder": false,
+       "when": "Resume the Manager's own session (claude --resume)."
       },
       {
        "id": "board",
@@ -800,6 +838,7 @@ export const TREE = {
       "last_active": "2026-11-12T09:30:00Z"
      },
      "unknown": [],
+     "touched": "2026-11-12T09:30:00Z",
      "next_step": {
       "rule": 3,
       "text": "1 task stuck"
@@ -816,6 +855,30 @@ export const TREE = {
        "reason": null,
        "placeholder": false,
        "when": "Start the Manager again."
+      },
+      {
+       "id": "resume-lazy",
+       "label": "Resume lazy",
+       "text": "squad-start --resume fix --squad plugin --lazy",
+       "changes": "starts",
+       "runs_by": "chieu",
+       "group": "yours",
+       "state": "ready",
+       "reason": null,
+       "placeholder": false,
+       "when": "Start the Manager with no prompt; it reads its notes on your first message."
+      },
+      {
+       "id": "resume-session",
+       "label": "Resume session",
+       "text": "squad-watchdog ensure --home /work/repo/.claude/squads/plugin/scopes/fix; cd /work/repo && SQUAD=plugin SQUAD_DIR=/work/repo/.claude/squads/plugin SQUAD_NAME=plugin-mgr-fix SQUAD_ROLE=manager SQUAD_SCOPE=fix SCOPE_DIR=/work/repo/.claude/squads/plugin/scopes/fix claude --resume '<session>' --agent squad:manager --permission-mode auto",
+       "changes": "starts",
+       "runs_by": "chieu",
+       "group": "yours",
+       "state": "wait",
+       "reason": "no Manager session in roster.md",
+       "placeholder": false,
+       "when": "Resume the Manager's own session (claude --resume)."
       },
       {
        "id": "board",
@@ -1048,6 +1111,7 @@ export const TREE = {
       "closed_at": "2026-11-01T12:00:00Z",
       "facts": null,
       "unknown": [],
+      "touched": "2026-11-12T09:30:00Z",
       "scopes": [
        {
         "name": "old",
@@ -1061,6 +1125,7 @@ export const TREE = {
         "closed_at": "2026-11-01T12:00:00Z",
         "facts": null,
         "unknown": [],
+        "touched": "2026-11-12T09:30:00Z",
         "next_step": {
          "rule": 9,
          "text": "Closed. Read the report."
@@ -1162,6 +1227,7 @@ export const TREE = {
       "closed_at": "2026-11-05T12:00:00Z",
       "facts": null,
       "unknown": [],
+      "touched": "2026-11-12T09:30:00Z",
       "next_step": {
        "rule": 9,
        "text": "Closed. Read the report."
@@ -1218,6 +1284,44 @@ export const TREE = {
       ]
      }
     ]
+   }
+  },
+  {
+   "name": "old-flat",
+   "flat": true,
+   "message": "flat squad: not supported",
+   "needs_you": 0,
+   "commands": [
+    {
+     "id": "new-work",
+     "label": "New work",
+     "text": "squad-start \"<text>\" --squad old-flat",
+     "changes": "starts",
+     "runs_by": "chieu",
+     "group": "yours",
+     "state": "wait",
+     "reason": "flat layout: squad-start refuses it",
+     "placeholder": true,
+     "when": "Start new work."
+    },
+    {
+     "id": "close-squad",
+     "label": "Close squad",
+     "text": "squad-close old-flat",
+     "changes": "destructive",
+     "runs_by": "chieu",
+     "group": "yours",
+     "state": "ready",
+     "reason": null,
+     "placeholder": false,
+     "when": "Work finished. Warning: retires every agent and archives the squad."
+    }
+   ],
+   "goals": [],
+   "scopes": [],
+   "done": {
+    "goals": [],
+    "scopes": []
    }
   }
  ]

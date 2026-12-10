@@ -173,8 +173,7 @@ def _branch_copies(root, squad, scope, folder, left):
     """-> {int(number): [{branch, ts, blob, name}]}, or None (no git, a failed call, budget spent).
 
     Only branches `squad/<squad>/<scope>/*`, the 40 newest, and only the tickets a branch changed since its merge-base
-    with main (an untouched ticket is main's old copy; a branch merged into main changes nothing, so it drops out). Calls: for-each-ref, then merge-base and
-    ls-tree per branch, cached by sha. One budget for the phase.
+    with main (an untouched ticket is main's old copy; a branch merged into main changes nothing, so it drops out). Calls: for-each-ref, merge-base per branch, then one cat-file --batch for every tree, cached by sha. One budget for the phase.
     """
     if left() <= 0:
         return None
@@ -207,7 +206,7 @@ def _branch_copies(root, squad, scope, folder, left):
                 out.setdefault(int(m.group(1)), (name, names[name], m.group(1)))
         return out
 
-    out = {}
+    bases = []
     for r in refs:
         mkey = (mains[0], r["sha"])
         if mkey not in _BASES:
@@ -217,7 +216,16 @@ def _branch_copies(root, squad, scope, folder, left):
             if base is None:
                 return None
             _remember(_BASES, mkey, base)
-        names, bnames = tree(r["sha"]), tree(_BASES[mkey])
+        bases.append(_BASES[mkey])
+    # One git call for every tree not seen yet (a tree the batch cannot answer is asked again alone by tree()).
+    todo = sorted({s for s in [r["sha"] for r in refs] + bases if (s, path) not in _TREES})
+    if len(todo) > 1 and left() > 0:
+        for sha, names in squadboard_git.ls_tree_blobs_many(root, todo, path, timeout=max(left(), 0.1)).items():
+            if names is not None:
+                _remember(_TREES, (sha, path), names)
+    out = {}
+    for r, base in zip(refs, bases):
+        names, bnames = tree(r["sha"]), tree(base)
         if names is None or bnames is None:
             return None
         was = numbered(bnames)
