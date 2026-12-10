@@ -11,7 +11,7 @@ added:
 
 changed:
 - Spawn delivery: `squad-spawn` puts the role's skills into `roles/<agent>.skills/` and passes `--add-dir`, also with `SQUAD_SPAWN_USER_CONFIG=1` when at least one skill is delivered; respawn does the same. A name that also exists in the project's or user's skills is warned about. why: a spawned role loads skills only from folders it is given.
-- `squad-spawn` and `squad-respawn` refuse (exit 2) on a stale, clash, orphan or unreadable squad copy, before any worktree, label or herdr call. why: an outdated override would hand a role old process text.
+- `squad-spawn` refuses (exit 2) on a stale, clash or orphan squad copy, or one with bad frontmatter or unreadable files, before any worktree, label or herdr call. `squad-respawn` refuses the same way after its `herdr agent get`; it renames the live agent back, so the agent and its folder stay as they were. why: an outdated override would hand a role old process text.
 
 No migration: an existing squad without `<squad>/skills/` has no squad skills. A pin older than process skills delivers none.
 

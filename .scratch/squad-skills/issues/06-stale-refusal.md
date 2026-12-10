@@ -33,6 +33,7 @@ Touched: `tests/test_squad_spawn.py`, `tests/test_squad_respawn.py`.
 - AC5: the branch holds the heads of 02, 05, 07 and 08 (`git merge-base --is-ancestor`) and their changed files' tests pass.
 - AC6: on the joined branch, `squad-process lint` passes, and `squad-process lint --squad-dir` passes on a freshly scaffolded squad.
 - AC7: every passed sha (01-05, 07, 08) is an ancestor of HEAD; the HANDIN quotes `git merge-base --is-ancestor <sha> HEAD` with its exit code per sha.
+- AC8: the v40 changelog refusal line is accurate: bad frontmatter refuses too, and `squad-respawn` refuses after its `herdr agent get`, leaving the live agent and its folder as they were (`skills/squad-process-update/changelog.md`).
 
 Technical:
 - T1: conforms to `architecture.md`; C1, C7.
