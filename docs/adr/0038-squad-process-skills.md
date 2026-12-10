@@ -40,5 +40,5 @@ Target path: `docs/adr/0038-squad-process-skills.md`, committed by the scope's f
 - D1 (d) user-level skills (`~/.claude/skills` through `lean.json`): not pinned, not per squad, not per role.
 - Plugin `skills/` folder: loads for every role and for Chieu, no targeting.
 - `skills:` in the role card: preloads full bodies; the card loads live, not from the pin (0016).
-- N1 no prefix: a user's or project's skill of the same name wins, and the squad skill gets a prefixed name. `squad-` prefix: reads like a `bin/` tool (`squad-close`).
+- N1 no prefix: with a user's or project's skill of the same name, which copy loads under the bare name is unknown (ticket 07: no live probe could run, a throwaway config dir has no login; `squad-spawn` warns and claims nothing). `squad-` prefix: reads like a `bin/` tool (`squad-close`).
 - F1 nested `metadata:` block: needs a YAML parser the repo does not have. A sidecar index file: an override then edits two files.

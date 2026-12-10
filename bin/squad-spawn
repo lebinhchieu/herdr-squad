@@ -374,12 +374,13 @@ elif [[ -n $repo ]]; then
   cwd=$wt claim_branch=$branch
 fi
 
-# A project skill, or on the user-config path a personal one, of a delivered name wins the bare name over --add-dir.
+# A project skill, or on the user-config path a personal one, of a delivered name: which copy loads under the bare name is
+# unknown. No live probe could run (a throwaway config dir has no login; ticket 07 evidence), so the warning claims nothing.
 clash_dirs=("$cwd/.claude/skills")
 [[ ${SQUAD_SPAWN_USER_CONFIG:-} != 1 ]] || clash_dirs+=("${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills")
 for sk in "${delivered[@]}"; do
   for d in "${clash_dirs[@]}"; do
-    [[ ! -e $d/$sk ]] || echo "warning: skill '$sk' also exists in $d; that one wins the name, the delivered copy gets a prefixed name" >&2
+    [[ ! -e $d/$sk ]] || echo "warning: skill '$sk' also exists in $d; which copy loads under that name is unknown (not checked live)" >&2
   done
 done
 
