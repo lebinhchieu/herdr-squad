@@ -29,10 +29,10 @@ class ComposeError(Exception):
 class Eff:
     """One effective rule: plugin rule or added rule, overlay applied."""
 
-    def __init__(self, id, title, roles, aware, when, topic, body, tag="", phase=""):
+    def __init__(self, id, title, roles, aware, when, topic, body, tag="", phase="", skill=""):
         self.id, self.title, self.roles, self.aware, self.when, self.topic, self.body, self.tag = (
             id, title, roles, aware, when, topic, body, tag)
-        self.phase = phase
+        self.phase, self.skill = phase, skill
 
 
 def running_version(root=DEFAULT_ROOT):
@@ -154,7 +154,8 @@ def effective_rules(plugin_root, overlay_path):
     if stale:
         raise ComposeError(*stale)
 
-    eff = {r.id: Eff(r.id, r.title, list(r.roles), list(r.aware), r.when, r.topic, r.body, phase=r.phase) for r in rules}
+    eff = {r.id: Eff(r.id, r.title, list(r.roles), list(r.aware), r.when, r.topic, r.body, phase=r.phase, skill=r.skill)
+           for r in rules}
     adds = []
     for o in ops:
         a = o.attrs
@@ -172,12 +173,15 @@ def effective_rules(plugin_root, overlay_path):
                 e.topic = a["topic"]
             if "phase" in a:
                 e.phase = a["phase"]
+            if "skill" in a:
+                e.skill = a["skill"]
             if o.title:
                 e.title = o.title
             e.body, e.tag = o.body, "[squad: replaced]"
         else:
             adds.append(Eff(o.id, o.title, sr._roles(a.get("roles", "")), sr._roles(a.get("aware", "")),
-                            a.get("when", ""), a.get("topic", ""), o.body, "[squad: added]", a.get("phase", "")))
+                            a.get("when", ""), a.get("topic", ""), o.body, "[squad: added]", a.get("phase", ""),
+                            a.get("skill", "")))
     out = [eff[r.id] for r in rules if r.id in eff] + adds
     for e in out:
         try:
