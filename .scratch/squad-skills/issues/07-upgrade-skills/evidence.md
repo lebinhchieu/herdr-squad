@@ -1,6 +1,6 @@
 ## Behaviour
 
-Code sha ed591fc (base a572ea0).
+Code sha c66ca2c (base a572ea0).
 
 `squad-process upgrade --check` on a scratch squad with a stale, a clash, an orphan, a current override and an add:
 
@@ -46,3 +46,8 @@ Tests (in `tests/`, `python3 -m unittest <file>`):
 | `test_instructions` | Ran 16, OK |
 
 No test newly skipped.
+
+Scope of the checks:
+
+- AC3 ("the seam no longer refuses") holds against the new plugin root, the one whose pin `--apply` writes. An open scope keeps its old runtime until `squad-process homes` moves it, as for rules.
+- `--check` looks at stale, clash and orphan copies. A squad add with bad frontmatter or an unreadable file is not listed; the seam's own refusal names it.
