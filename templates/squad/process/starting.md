@@ -160,8 +160,7 @@ Read the existing design decisions (ADRs, decisions file, conventions) that `pro
 roles: process-coach
 topic: start
 
-1. `echo $SQUAD_DIR $SCOPE_DIR $GOAL_DIR $SQUAD_NAME`. Your folder is `$SCOPE_DIR`, or `$GOAL_DIR` when the Manager asked you to review a goal. Read your folder's `roster.md` and the latest `iterations/<n>.md` (scope) or `goal.md` (goal).
-2. Run `squad-usage` for the per-agent table. Read your folder's `usage-events.jsonl` and `$SQUAD_DIR/process-log.md`: do not propose a change that is already logged there.
+`echo $SQUAD_DIR $SCOPE_DIR $GOAL_DIR $SQUAD_NAME`. Your folder is `$SCOPE_DIR`, or `$GOAL_DIR` for a goal. Read its `roster.md` and latest `iterations/<n>.md` (scope) or `goal.md`, then follow [ITER-7].
 
 ## START-18 Manager start
 roles: manager
