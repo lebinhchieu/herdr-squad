@@ -1,6 +1,6 @@
 # Evidence: 05 Promote the goal's decisions to the project docs
 
-sha: (see HANDIN)
+sha: 0393dc0
 
 ## Behaviour
 
