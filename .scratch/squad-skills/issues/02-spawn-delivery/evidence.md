@@ -24,3 +24,12 @@ Tests on 48c2940 (the other grep hits ran on 1ecc3b1; 48c2940 only renames a rea
 | `grep -rl 'squad-spawn' tests/` test files plus `test_squadskills.py`, one file at a time | all OK |
 
 No test is newly skipped.
+
+### After QA whitebox return 1 (T3)
+
+Code sha 31b9a87. The new test class had taken `PinnedBaseEngineTest`'s `skipUnless` guard; the guard is back on its class. `bin/` is unchanged since 48c2940.
+
+| Run | Result |
+|---|---|
+| `python3 tests/test_squad_spawn.py` | Ran 132, OK |
+| `SpawnSkillsTest PinnedBaseEngineTest` on a `--depth 1` clone (no base sha) | Ran 8, OK, 1 skipped (the old pinned-engine test, as on base) |
