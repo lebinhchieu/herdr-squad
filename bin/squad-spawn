@@ -305,6 +305,22 @@ elif [[ $smode == legacy ]]; then
   [[ -z $prompt ]] || prompt="$prompt Your process rules are attached to this session ($rules); read no other process file."
 fi
 
+# Process skills (contract skills.md): this dry run is the refusal point (before any worktree, label or herdr call) and
+# names the delivered set; the folder is written after the live-name check. Its warnings are the ones shown.
+skills_dir=$home/roles/$name.skills
+skills_root=$plugin_root
+[[ $smode != composed ]] || skills_root=$runtime
+# --dry-run does not materialise the pinned runtime: preview with the running plugin's skills.
+[[ $dry != 1 || -d $skills_root/templates ]] || skills_root=$plugin_root
+skills_args=(skills "$role" --home "$home" --agent "$name" --squad-dir "$squad_dir" --plugin-root "$skills_root"
+             --out "$skills_dir/.claude/skills")
+skills_out=$("$plugin_root/bin/squad-process" "${skills_args[@]}" --dry-run) || exit $?
+delivered=()
+while IFS=$'\t' read -r sk_name sk_rest; do
+  sk_name=${sk_name%$'\r'}
+  [[ -z $sk_name || $sk_name == total ]] || delivered+=("$sk_name")
+done <<<"$skills_out"
+
 # Settings: the squad's overlay settings/<role>.local.json merged over the (pinned) template into
 # <home>/roles/<agent>.settings.json; else the old full settings/<role>.json (warns once); else the template.
 tpl_root=$plugin_root
@@ -338,6 +354,15 @@ elif [[ -n $repo ]]; then
   fi
   cwd=$wt claim_branch=$branch
 fi
+
+# A project skill, or on the user-config path a personal one, of a delivered name wins the bare name over --add-dir.
+clash_dirs=("$cwd/.claude/skills")
+[[ ${SQUAD_SPAWN_USER_CONFIG:-} != 1 ]] || clash_dirs+=("${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills")
+for sk in "${delivered[@]}"; do
+  for d in "${clash_dirs[@]}"; do
+    [[ ! -e $d/$sk ]] || echo "warning: skill '$sk' also exists in $d; that one wins the name, the delivered copy gets a prefixed name" >&2
+  done
+done
 
 # Overrides given now are what squad-respawn replays; none given means no file (a stale one is removed).
 ovr_model=$model ovr_effort=$effort
@@ -437,27 +462,25 @@ claude_args=(--agent "squad:$role" --name "$name" --session-id "$session" --perm
 # Kept: the skills named in lean_keep, copied from the user's skills folder into a per-agent folder given by --add-dir.
 lean_keep=(playwright-cli claude-accounts)
 [[ $lean_has_skills != 1 ]] || lean_keep=("${lean_skills[@]}")
+lean_copy=()
 plugin_flag=$plugin_dir
 if [[ ${SQUAD_SPAWN_USER_CONFIG:-} != 1 ]]; then
   claude_args+=(--setting-sources project,local)
   [[ -n $plugin_flag ]] || plugin_flag=$plugin_root
-  lean_dir=$home/roles/$name.skills
   user_skills=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills
-  if [[ $dry != 1 ]]; then
-    rm -rf "$lean_dir"
-    mkdir -p "$lean_dir/.claude/skills"
-  fi
   seen=" "
   for sk in "${lean_keep[@]}"; do
     [[ $seen != *" $sk "* ]] || continue
     seen+="$sk "
-    if [[ -f $user_skills/$sk/SKILL.md ]]; then
-      [[ $dry == 1 ]] || cp -RL "$user_skills/$sk" "$lean_dir/.claude/skills/$sk"
+    if [[ " ${delivered[*]} " == *" $sk "* ]]; then
+      echo "warning: user skill '$sk' skipped: a process skill of that name is delivered" >&2
+    elif [[ -f $user_skills/$sk/SKILL.md ]]; then
+      lean_copy+=("$sk")
     elif [[ $lean_has_skills == 1 ]]; then
       echo "warning: $lean_file: skill '$sk' not found in $user_skills; skipped" >&2
     fi  # the default list: a user without it just lacks it
   done
-  claude_args+=(--add-dir "$lean_dir")
+  claude_args+=(--add-dir "$skills_dir")
   # lean.json mcp: the role gets exactly these servers; no key = []. claude.ai connectors arrive after start and a project
   # .mcp.json loads, so only --strict-mcp-config shuts them out. The file may hold tokens: mode 600.
   mcp_file=$home/roles/$name.mcp.json
@@ -485,6 +508,8 @@ if [[ ${SQUAD_SPAWN_USER_CONFIG:-} != 1 ]]; then
     fi
     claude_args+=(--strict-mcp-config --mcp-config "$mcp_file")
   fi
+elif (( ${#delivered[@]} )); then
+  claude_args+=(--add-dir "$skills_dir")
 fi
 [[ -n $plugin_flag ]] && claude_args+=(--plugin-dir "$plugin_flag")
 claude_args+=("${rules_args[@]}")
@@ -519,6 +544,18 @@ if [[ $dry != 1 ]] && herdr agent get "$name" >/dev/null 2>&1; then
   exit 1
 fi
 
+# roles/<agent>.skills is rebuilt on every spawn, only now: a refused spawn must not rewrite a live agent's folder.
+# The seam writes the process skills, then the lean skills are copied in. Its stderr was shown by the dry run.
+if [[ $dry != 1 ]]; then
+  rm -rf "$skills_dir"
+  if [[ ${SQUAD_SPAWN_USER_CONFIG:-} != 1 ]] || (( ${#delivered[@]} )); then
+    mkdir -p "$skills_dir/.claude/skills"
+    seam_err=$("$plugin_root/bin/squad-process" "${skills_args[@]}" 2>&1 >/dev/null) \
+      || { rc=$?; printf '%s\n' "$seam_err" >&2; exit "$rc"; }
+    for sk in "${lean_copy[@]}"; do cp -RL "$user_skills/$sk" "$skills_dir/.claude/skills/$sk"; done
+  fi
+fi
+
 # The tab label. squad-label --init numbers the agent among its live peers and stores role/number/title in
 # <home>/labels/, the folder the agent later reads through its own SCOPE_DIR/GOAL_DIR/SQUAD_DIR.
 # A label must never stop an agent from starting: on failure the label is the name.
@@ -536,6 +573,7 @@ if [[ $dry == 1 ]]; then
   echo "would run: herdr tab create --cwd $cwd --label $label --no-focus ${ws_args[*]} ${env_args[*]}"
   echo "would run: squad-usage --squad-dir $home --set-session $name $session --role $role --scope $scope"
   echo "would run: herdr agent start $name --kind claude --pane <pane> -- ${claude_args[*]}"
+  [[ ${#delivered[@]} == 0 ]] || echo "would deliver skills: ${delivered[*]}"
   [[ $lazy != 1 ]] || echo "would write $home/roles/$name.lazy ($session)"
   [[ -z $task ]] || echo "would run: herdr agent prompt $name ${prompt%% Your process rules*}"
   [[ -z $task || -z $claim_branch ]] || echo "would run: squad-task claim $task --scope-home $home --owner $name${claim_branch:+ --branch $claim_branch}"
