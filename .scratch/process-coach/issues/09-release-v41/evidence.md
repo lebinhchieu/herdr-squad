@@ -1,5 +1,5 @@
 # Evidence 09: release v43 (ticket title: v41), version 0.12.0
-sha: 074220e
+sha: bfa57a7
 ## Behaviour
 Code sha 03517ab. Branch of ticket 07's tip 144e053, then `--no-ff` merges of 03, 04, 08 and `main` 7550a23 (plugin 0.11.10, Manager FINAL). No merge had a conflict.
 
@@ -72,6 +72,12 @@ Checked in a detached worktree at 074220e. 074220e and the later 5789db5 (a desc
 3. Tech Lead: `tasks/plan-tech.md` still says "ADR 0039 last paragraph" for the removal; it is ADR 0041.
 4. The deploy check "dry-run on an old pin" shows `process-coach` until that pin's runtime is built (02 follow-up).
 
+#### Re-check on bfa57a7: PASS
+
+`git diff 074220e bfa57a7` changes only the v43 Deploy paragraph and 09's `evidence.md`. `test_processlint`, `test_old_language_inventory`, `test_promotion_0_6_0`, `test_squadupgrade`, `test_instructions`: 105 OK; lint exit 0.
+Rollback rehearsed on a scratch squad with main's `squad-process`: old pin written back, then `homes --check` and `--apply --yes` moved the 0.12.0 home to 0.11.8. The old pin is in the upgrade's `process-log.md` row. Outside a squad session `homes` needs `--squad-dir` and `--home` (as the deploy line's own `homes --check` does).
+Follow-ups 1, 2 and 4 are fixed in this sha.
+
 ## QA blackbox
 
 ### QA blackbox, ticket 09, sha 074220e (code 03517ab): PASS
@@ -89,3 +95,14 @@ Business AC P2 and M13 (`tasks/ba-ac.md`). No UI, so no screenshots. 5789db5, co
 
 #### Follow-ups (not FAIL)
 - The changelog shows `## v42 — unreleased` under the dated v43 (it came from main).
+
+#### Re-check on bfa57a7: PASS
+Diff 074220e..bfa57a7: `changelog.md` (v43 Deploy paragraph) and 09's evidence.md only. Run on a scratch squad pinned to 939ab55 (stub `herdr`).
+
+| Claim | How | What I saw | Result |
+|---|---|---|---|
+| old-pin dry-run shows `token-coach` only once its runtime is built | live | `squad-spawn process-coach x --dry-run`: no runtime -> `squad:process-coach`; runtime built -> `squad:token-coach` | pass |
+| rollback names the old pin | live | `upgrade --apply` logs `Upgraded plugin 0.11.9 939ab55... -> 0.12.0 ...` in `process-log.md` | pass |
+| write the old pin back, `homes --check`, `--apply` | live | scope moved to 0.12.0, then after writing the old pin: `--check` lists "moves", `--apply --yes` returns the scope to 0.11.9 939ab55 | pass |
+
+Follow-up (not FAIL): from a plain shell `homes` also needs `--home <scope>`, and `--apply` needs `--yes` (the tool says so).
