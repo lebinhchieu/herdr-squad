@@ -6,7 +6,7 @@ Code sha `c9e52e7`. A squad agent with a roster row that is off its workspace de
 
 How to run: `cautoswitch --once --dry-run` (logs `would ask`, prompts nothing). Tests: `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest tests/test_ca_autoswitch.py tests/test_ca_launchers.py tests/test_ca_install.py tests/test_ca_win.py`.
 
-Targeted tests (stub herdr/claude), final run: `Ran 181 tests ... OK (skipped=3)` (those four files), and `test_ca_autoswitch.py` alone on `c9e52e7`: `Ran 64 tests ... OK`. The 3 skips are older tests; none of the new ones skips. The other `grep -rl` hits (`tests/run_suite.py`, `tests/fixtures/board/t28/*.md`) are the runner and fixture text, not test files. SQ-10 does not apply: no `bin/` or role text changed.
+Targeted tests (stub herdr/claude), final run: `Ran 181 tests ... OK (skipped=3)` (those four files), and `test_ca_autoswitch.py` alone on `c9e52e7`: `Ran 64 tests ... OK`. The 3 skips are older tests; none of the new ones skips. The other `grep -rl` hits (`tests/run_suite.py`, `tests/fixtures/board/t28/*.md`) are the runner and fixture text, not test files. SQ-10 (`test_windows_safe`, `test_utf8_helpers`, `test_instructions`): Ran 44 tests in 5.775s OK.
 
 Live run, read-only (REV-5a, 2026-12-11): the new `squad_panes` / `SQUAD_ROLE` / roster / `herdr agent get` parsing on this machine's 14 squad panes: every pane gave an account, a role, `notes` eligibility and a status (`idle`, `done`, `working`); `tokens.bg` was empty on all, so its non-empty shape was not seen live (same field `cswitch` reads).
 
