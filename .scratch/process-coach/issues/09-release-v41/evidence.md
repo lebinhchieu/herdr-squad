@@ -14,6 +14,11 @@ Code sha 03517ab. Branch of ticket 07's tip 144e053, then `--no-ff` merges of 03
 | board | 0.6.7 | 4 unaffected, 0 need a decision | same |
 | plugin | 0.11.8 | 22 unaffected, 0 need a decision | same |
 
+`upgrade` also prints `review (not blocking)` lines (overlay rules whose topic the plugin touched; none needs a decision):
+- accounts: none.
+- board: SQ-5, SQ-7 and SQ-9 (topic cost), each against COST-2, 3, 5, 6b, 8, 10b, 13b (changed) and COST-8b, 15, 16 (added): 30 lines. Its pin is 0.6.7.
+- plugin: SQ-21 (START-17 changed), SQ-22 (SPAWN-2b and SPAWN-9 changed): 3 lines, from this scope's rename.
+
 - AC4 / M13: composed bytes, fixture and command of ticket 04, `--plugin-root` the worktree. After the `main` merge the two Manager sizes were 85 B over; the shorter resume sentence fixed it.
 
 | Role | Home | Base (01) | After main merge | Now |
