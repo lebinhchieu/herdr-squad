@@ -26,16 +26,18 @@ Claude Code ignores unknown frontmatter keys, so a typo in `squad-roles` deliver
 - L3 counts UTF-8 bytes of `description` plus `when_to_use`, surrounding quotes stripped. A `|` or `>` value or an indented continuation line is an error.
 - L4 covers process-skill folders only: the plugin's `skills/squad-process-update` uses `disable-model-invocation: true` and must keep passing.
 - The skill body gets the rule writing checks on prose paragraphs, not code blocks.
+- `skill_names` keeps an `sq-` entry that is not a folder (a dangling link, a file), so `effective_set` refuses it instead of skipping it: today a broken override link delivers the plugin skill. Lint also rejects any other non-folder or dangling entry of `<squad>/skills/`, except `README.md` and dot-files.
 
 Touched: `bin/squadskills.py`, `bin/squadrules_cli.py`, `tests/test_squadskills.py`.
 
 ## AC
 
 - AC1: 300 B passes; 301 B fails, naming the skill and the byte count. The count is bytes (one non-ASCII case).
-- AC2: a missing, empty or multi-line `description` or `when_to_use` fails.
+- AC2: a missing `description` fails, and so does an empty or multi-line `description` or `when_to_use`. An absent `when_to_use` passes.
 - AC3: each of L1, L2, L4, L5, L6, L7 and L10 fails with the skill name (one case each).
 - AC4: `squad-process lint` on the repo as built passes.
 - AC5: a writing-check violation in skill prose fails; the same text in a code block passes.
+- AC6: a dangling link or other non-folder entry in `<squad>/skills/` is refused with the entry named: `squad-process lint --squad-dir` fails (`README.md` and dot-files pass), and for an `sq-` entry `squad-process skills` also exits 2 and writes nothing. One test.
 
 Technical:
 - T1: conforms to `architecture.md`; C3.

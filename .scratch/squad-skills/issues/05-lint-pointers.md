@@ -26,6 +26,7 @@ body names `sq-x`
 
 - `bin/squadrules.py`: the pointer walk (`_pointer_files`) covers `templates/squad/skills/` and, with `--squad-dir`, `<squad>/skills/`.
 - `bin/squadrules_cli.py` / `bin/squadskills.py`: L9 over the effective rules (plugin plus overlay).
+- The `sq-` name pattern lives in one constant: `squadrules._SKILL` (03) and the folder-name check of 04 share it.
 - Warnings, not errors: a skill whose `squad-when` is narrower than the pointing rule's `when:`; a skill no rule points at.
 
 Touched: `bin/squadrules.py`, `bin/squadrules_cli.py`, `bin/squadskills.py`, `tests/test_squadskills.py`.
@@ -36,6 +37,7 @@ Touched: `bin/squadrules.py`, `bin/squadrules_cli.py`, `bin/squadskills.py`, `te
 - AC2: L9 fails on: no such skill; a role in the rule's `roles:` or `aware:` that the skill does not reach (contract §8 L9); a body without the backticked name. One case takes the `skill:` line from an overlay operation.
 - AC3: each warning prints and lint still exits 0.
 - AC4: `squad-process lint` on the repo as built passes.
+- AC5 (QA blackbox, live, scratch copy): `squad-process lint --squad-dir` applies L9 to a `skill:` set by an overlay `add` and `replace`, and to a plugin rule's `skill:` kept through a `replace` that gives none (03 AC5 seen by a user).
 
 Technical:
 - T1: conforms to `architecture.md`.

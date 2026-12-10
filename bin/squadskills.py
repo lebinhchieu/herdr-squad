@@ -4,6 +4,7 @@ Contract: skills.md sections 2-6. A refusal is a squadcompose.ComposeError whose
 raised before anything is written.
 """
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -18,6 +19,9 @@ _slurp = sr.read_text  # utf-8-sig, CRLF to LF
 PLUGIN_SKILLS = os.path.join("templates", "squad", "skills")
 SQUAD_SKILLS = "skills"
 LISTING_CAP = 1536  # characters: Claude Code's per-entry cut
+DESCRIPTION_LIMIT = 300  # UTF-8 bytes of description + when_to_use (lint L3)
+SQUAD_COPY_KEYS = ("squad-base", "squad-why", "squad-upstream")
+SQUAD_KEYS = ("squad-roles", "squad-when") + SQUAD_COPY_KEYS
 FIX = "run `squad-process upgrade --check`"
 REFUSED = ("stale", "clash", "orphan")
 _NAME = re.compile(r"^sq-[a-z0-9]+(-[a-z0-9]+)*$")
@@ -33,14 +37,15 @@ def squad_dir_of(squad_dir):
 
 
 def skill_names(folder):
-    """The skill folders of a skill set folder; README.md and other entries are skipped."""
+    """The `sq-` entries of a skill set folder; README.md and other entries are skipped. A broken one (a file, a
+    dangling link) is kept, so that it is refused and not skipped."""
     if not os.path.isdir(folder):
         return []
-    return sorted(n for n in os.listdir(folder) if _NAME.match(n) and os.path.isdir(os.path.join(folder, n)))
+    return sorted(n for n in os.listdir(folder) if _NAME.match(n))
 
 
-def frontmatter(skill_dir):
-    """-> {key: value} of the flat `key: value` lines in the leading `---` block of SKILL.md. ValueError without one."""
+def _split(skill_dir):
+    """-> (frontmatter lines, body, the body's first line number) of SKILL.md. ValueError without a `---` block."""
     try:
         lines = _slurp(os.path.join(skill_dir, "SKILL.md")).split("\n")
     except FileNotFoundError:
@@ -50,8 +55,12 @@ def frontmatter(skill_dir):
     end = next((i for i, ln in enumerate(lines[1:], 1) if ln.rstrip() == "---"), None)
     if lines[0].rstrip() != "---" or end is None:
         raise ValueError("SKILL.md has no `---` frontmatter block")
+    return lines[1:end], "\n".join(lines[end + 1:]), end + 2
+
+
+def _meta(header):
     out = {}
-    for line in lines[1:end]:
+    for line in header:
         m = _KEY.match(line.rstrip())
         if m:
             value = m.group(2).strip()
@@ -59,6 +68,11 @@ def frontmatter(skill_dir):
                 value = value[1:-1]
             out[m.group(1)] = value
     return out
+
+
+def frontmatter(skill_dir):
+    """-> {key: value} of the flat `key: value` lines in the leading `---` block of SKILL.md. ValueError without one."""
+    return _meta(_split(skill_dir)[0])
 
 
 def _raise(error):
@@ -110,6 +124,8 @@ class Skill:
                 self.plugin_hash = skill_hash(plugin)
         except ValueError as e:
             self.error = str(e)
+        if not os.path.isdir(self.dir):
+            self.error = "not a skill folder (a file or a dangling link)"
         if not squad:
             self.kind = "plugin"
         elif not plugin:
@@ -148,6 +164,12 @@ def _refusal(s):
 def _checked(s):
     """-> frontmatter of the effective copy, targeting keys checked. ValueError with the reason."""
     meta = frontmatter(s.dir)
+    _check_targeting(meta)
+    return meta
+
+
+def _check_targeting(meta):
+    """ValueError on a missing or bad `squad-roles` or a bad `squad-when`."""
     if "squad-roles" not in meta:
         raise ValueError("no squad-roles")
     roles = meta["squad-roles"]
@@ -159,7 +181,6 @@ def _checked(s):
         sr.check_when_combination(meta.get("squad-when"))
     except ValueError as e:
         raise ValueError(f"cannot read squad-when: {e}")
-    return meta
 
 
 def effective_set(plugin_skills, squad_skills=None):
@@ -177,6 +198,110 @@ def effective_set(plugin_skills, squad_skills=None):
                 problems.append(f"{s.name}: bad frontmatter: {e}")
     if problems:
         raise sc.ComposeError(*problems)
+    return out
+
+
+def _one_line_problems(header, meta):
+    """L3: `description` and `when_to_use` are one non-empty line each, and short enough together."""
+    out, seen = [], {}
+    for i, line in enumerate(header):
+        m = _KEY.match(line.rstrip())
+        if m and m.group(1) in ("description", "when_to_use"):
+            after = next((ln for ln in header[i + 1:] if ln.strip()), "")
+            seen[m.group(1)] = m.group(2).startswith(("|", ">")) or after.startswith((" ", "\t"))
+    if "description" not in seen:
+        out.append("no description")
+    for key, multi in seen.items():
+        if multi:
+            out.append(f"{key} must be one line (no `|` or `>` block, no indented line)")
+        elif not meta[key].strip():
+            out.append(f"{key} is empty")
+    size = sum(len(meta[key].encode("utf-8")) for key in seen)
+    if not out and size > DESCRIPTION_LIMIT:
+        out.append(f"description and when_to_use are {size} bytes, over {DESCRIPTION_LIMIT}")
+    return out
+
+
+def _lint_skill(skill_dir, name, where, squad_copy):
+    """L1, L3-L6 and the writing checks of one skill folder -> error lines starting with `where`."""
+    try:
+        header, body, body_line = _split(skill_dir)
+    except ValueError as e:
+        return [f"{where}: {e}"]
+    meta, out = _meta(header), []
+    if meta.get("name", name) != name:
+        out.append(f"name {meta['name']!r} does not match the folder")
+    out += _one_line_problems(header, meta)
+    if meta.get("disable-model-invocation", "").split("#")[0].strip().strip("\"'").lower() == "true":
+        out.append("disable-model-invocation: true is not allowed, a role must be able to invoke the skill")
+    try:
+        _check_targeting(meta)
+    except ValueError as e:
+        out.append(str(e))
+    out += [f"unknown key {key}" for key in meta if key.startswith("squad-") and key not in SQUAD_KEYS]
+    if not squad_copy:
+        out += [f"{key} belongs in a squad copy, not a plugin skill" for key in SQUAD_COPY_KEYS if key in meta]
+    else:
+        if not meta.get("squad-why", "").strip():
+            out.append("no squad-why")
+        if meta.get("squad-upstream") not in sr.UPSTREAM:
+            out.append(f"squad-upstream must be {' | '.join(sr.UPSTREAM)}, got {meta.get('squad-upstream', '')!r}")
+    out = [f"{where}: {line}" for line in out]
+    sr._writing(body, body_line, f"{where}/SKILL.md", out)
+    return out
+
+
+def _lean_skills(squad_dir):
+    """-> (the `skills` names of <squad>/settings/lean.json, error lines)."""
+    try:
+        with open(os.path.join(squad_dir, "settings", "lean.json"), encoding="utf-8-sig") as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        return [], []
+    except (OSError, ValueError) as e:
+        return [], [f"settings/lean.json: cannot read: {e}"]
+    names = data.get("skills") if isinstance(data, dict) else None
+    return [n for n in names if isinstance(n, str)] if isinstance(names, list) else [], []
+
+
+def lint(plugin_root, squad_dir=None):
+    """-> error lines for the plugin skill set and, with `squad_dir`, <squad>/skills/ (contract section 8:
+    L1-L7 and L10). Every copy is checked, an overridden one too."""
+    pset, squad = plugin_dir(plugin_root), squad_dir_of(squad_dir) if squad_dir else None
+    out = []
+    for folder, label in ((pset, PLUGIN_SKILLS.replace(os.sep, "/")), (squad, SQUAD_SKILLS)):
+        if not folder or not os.path.isdir(folder):
+            continue
+        for name in sorted(os.listdir(folder)):
+            if name.startswith(".") or name in ("README.md", "__pycache__"):
+                continue
+            path, where = os.path.join(folder, name), f"{label}/{name}"
+            if not os.path.isdir(path):
+                if folder == squad or _NAME.match(name):
+                    out.append(f"{where}: not a skill folder (a file or a dangling link)")
+            elif not _NAME.match(name):
+                out.append(f"{where}: folder name does not match sq-<name> (lower case, digits, single dashes)")
+            else:
+                out += _lint_skill(path, name, where, folder == squad)
+
+    skills = classify(pset, squad)
+    taken = {}  # name -> where else it is used (L7)
+    commands = os.path.join(plugin_root, "skills")
+    if os.path.isdir(commands):
+        taken = {n: "the plugin skills/ folder" for n in os.listdir(commands)
+                 if os.path.isdir(os.path.join(commands, n))}
+    if squad_dir:
+        lean, errors = _lean_skills(squad_dir)
+        out += errors
+        taken.update((n, "lean.json skills") for n in lean)
+    for name, s in skills.items():
+        if name in taken:
+            out.append(f"{name}: duplicate name, also in {taken[name]}")
+        if s.error:  # a broken entry or SKILL.md has its line already; this is for another unreadable file
+            if not any(f"/{name}: " in line for line in out):
+                out.append(f"{name}: {s.error}")
+        elif s.kind in REFUSED:
+            out.append(_refusal(s))
     return out
 
 

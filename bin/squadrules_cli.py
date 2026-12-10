@@ -32,14 +32,15 @@ def cmd_lint(a):
                 print(f"{home}: {line}")
             return 1
     errors, warnings, has_rules = sr.lint(root, a.squad_dir, a.cards)
-    if not has_rules:
+    errors += sk.lint(root, a.squad_dir)  # here and not in sr.lint: squadskills imports squadrules
+    if not has_rules and not errors:
         print("no rule files")
         return 0
     for line in errors:
         print(line)
     for line in warnings:
         print(f"warning: {line}")
-    if a.hashes:
+    if a.hashes and has_rules:
         rules, _tombs, _problems = sr.load_rules(sr.process_dir(root), root)
         for r in rules:
             print(f"{r.id} {r.hash}")
@@ -198,8 +199,8 @@ def main(argv=None):
     squadio.utf8_stdio()
     ap = argparse.ArgumentParser(prog="squad-process", description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
-    lp = sub.add_parser("lint", help="check the rule files and the squad's overlay",
-                        description="check the rule files and the squad's overlay; a when: key must be one of the team language (qa-white, qa-black, ba, tech-lead, design, architecture, a duty, goal, qa)")
+    lp = sub.add_parser("lint", help="check the rule files, the process skills and the squad's overlay",
+                        description="check the rule files, the process skills and the squad's overlay; a when: key must be one of the team language (qa-white, qa-black, ba, tech-lead, design, architecture, a duty, goal, qa)")
     lp.add_argument("--squad-dir", default=os.environ.get("SQUAD_DIR"))
     lp.add_argument("--plugin-root", default=DEFAULT_ROOT)
     lp.add_argument("--home", action="append", help="also check this scope or goal home's team: line")

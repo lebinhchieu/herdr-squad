@@ -1,6 +1,7 @@
 """squadskills and `squad-process skills`: effective set, targeting, hash, copy (scope skills-base, ticket 01)."""
 import hashlib
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -140,6 +141,99 @@ class SkillsTest(unittest.TestCase):
         self.assertEqual(got.returncode, 0, got.stderr)
         self.assertEqual(got.stdout.split("\t")[:2], ["sq-one", "plugin"])
         self.assertEqual(got.stderr.count("is ignored"), 1)
+
+    def run_lint(self):
+        return subprocess.run(
+            [sys.executable, str(BIN / "squad-process"), "lint", "--plugin-root", str(self.root),
+             "--squad-dir", str(self.squad)], capture_output=True, encoding="utf-8")
+
+    def lint(self):
+        return sk.lint(str(self.root), str(self.squad))
+
+    def assert_one_error(self, *needles):
+        errors = self.lint()
+        self.assertEqual(len(errors), 1, errors)
+        for needle in needles:
+            self.assertIn(needle, errors[0])
+
+    def test_lint_description_limit_counts_bytes(self):  # 04 AC1
+        self.skill(self.pset, "sq-one", description='"' + "é" * 100 + '"', extra=f"when_to_use: '{'x' * 100}'\n")
+        self.assertEqual(self.lint(), [])
+        self.skill(self.pset, "sq-one", description="é" * 100, extra=f"when_to_use: {'x' * 101}\n")
+        self.assert_one_error("sq-one", "301 bytes")
+        got = self.run_lint()  # printed and exit 1 even with no rule files
+        self.assertEqual(got.returncode, 1, got.stderr)
+        self.assertIn("301 bytes", got.stdout)
+
+    def test_lint_description_must_be_one_non_empty_line(self):  # 04 AC2
+        path = self.pset / "sq-one" / "SKILL.md"
+        for lines, needle in (("", "no description"), ("description:\n", "description is empty"),
+                              ('description: ""\n', "description is empty"),
+                              ("description: |\n  a\n", "description must be one line"),
+                              ("description: a\n  b\n", "description must be one line"),
+                              ("description: a\nwhen_to_use:\n", "when_to_use is empty"),
+                              ("description: a\nwhen_to_use: >\n  b\n", "when_to_use must be one line")):
+            with self.subTest(lines=lines):
+                write(path, f"---\n{lines}squad-roles: dev\n---\nbody\n")
+                self.assert_one_error("sq-one", needle)
+
+    def test_lint_names_the_skill_for_each_check(self):  # 04 AC3
+        def lean():
+            self.skill(self.pset, "sq-bad")
+            write(self.squad / "settings" / "lean.json", '{"skills": ["sq-bad"]}')
+
+        folder = self.squad / "skills"
+        keys = "squad-why: w\nsquad-upstream: local-only\n"
+        cases = {
+            "L1 frontmatter": (lambda: write(self.pset / "sq-bad" / "SKILL.md", "body\n"), "frontmatter block"),
+            "L1 name": (lambda: self.skill(self.pset, "sq-bad", extra="name: sq-else\n"), "does not match"),
+            "L2": (lambda: self.skill(self.pset, "sq-Bad"), "folder name"),
+            "L4": (lambda: self.skill(self.pset, "sq-bad", extra="disable-model-invocation: true\n"),
+                   "disable-model-invocation"),
+            "L5 role": (lambda: self.skill(self.pset, "sq-bad", roles="devel"), "unknown role"),
+            "L5 when": (lambda: self.skill(self.pset, "sq-bad", extra="squad-when: size = L\n"), "squad-when"),
+            "L6 key": (lambda: self.skill(self.pset, "sq-bad", extra="squad-role: dev\n"), "unknown key squad-role"),
+            "L6 plugin": (lambda: self.skill(self.pset, "sq-bad", extra="squad-why: w\n"), "squad copy"),
+            "L6 copy": (lambda: self.skill(folder, "sq-bad", extra="squad-upstream: local-only\n"), "no squad-why"),
+            "L7": (lean, "duplicate name"),
+            "L10 stale": (lambda: (self.skill(self.pset, "sq-bad"),
+                                   self.skill(folder, "sq-bad", extra=keys + "squad-base: 00000000\n")), "stale"),
+            "L10 orphan": (lambda: self.skill(folder, "sq-bad", extra=keys + "squad-base: 00000000\n"), "orphan"),
+            "L10 clash": (lambda: (self.skill(self.pset, "sq-bad"), self.skill(folder, "sq-bad", extra=keys)),
+                          "clash"),
+        }
+        for check, (make, needle) in cases.items():
+            with self.subTest(check):
+                for sub in (self.pset, folder, self.squad / "settings"):
+                    shutil.rmtree(sub, ignore_errors=True)
+                make()
+                self.assert_one_error("sq-ba" if check != "L2" else "sq-Bad", needle)
+
+    def test_lint_writing_checks_read_prose_not_code(self):  # 04 AC5
+        path = self.skill(self.pset, "sq-one") / "SKILL.md"
+        head = path.read_text(encoding="utf-8")
+        write(path, head + "```\nyou should\n```\n")
+        self.assertEqual(self.lint(), [])
+        write(path, head + "you should\n")
+        self.assert_one_error("sq-one/SKILL.md:7: hedge")
+
+    def test_a_broken_squad_entry_is_refused_by_name(self):  # 04 AC6
+        self.skill(self.pset, "sq-x")
+        folder = self.squad / "skills"
+        write(folder / "README.md", "x\n")
+        write(folder / ".keep", "")
+        self.assertEqual(self.lint(), [])
+        write(folder / "notes.txt", "x\n")
+        write(folder / "sq-x", "a file, not the override\n")
+        try:
+            os.symlink(self.tmp / "nowhere", folder / "sq-gone")
+        except OSError:
+            pass  # no symlink privilege: the file entries still cover it
+        got = self.run_lint()
+        self.assertEqual(got.returncode, 1, got.stderr)
+        for entry in (p.name for p in folder.iterdir() if p.name not in ("README.md", ".keep")):
+            self.assertIn(f"skills/{entry}: not a skill folder", got.stdout)
+        self.refused("sq-x", "not a skill folder")
 
     def test_skill_hash(self):  # AC9
         one = self.skill(self.pset, "sq-one")
