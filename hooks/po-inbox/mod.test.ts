@@ -20,6 +20,7 @@ function world(on: any, env: Record<string, string>, cli: (argv: string[], stdin
   const w = {
     runs: [] as { argv: string[]; stdin?: string }[],
     raw: [] as string[][],
+    treeRuns: [] as string[][], // the /squads data run at session start: not an inbox run
     stats: [] as string[],
     toasts: [] as string[],
     submits: [] as string[],
@@ -38,6 +39,10 @@ function world(on: any, env: Record<string, string>, cli: (argv: string[], stdin
   on('session.start', (_$: any, e: any) => ({ cwd: e.cwd }))
   on('process.run', (_$: any, e: any) => {
     if (e.argv[0] !== 'python3') throw new Error(`process.run argv must start with python3, got ${e.argv[0]}`)
+    if (String(e.argv[1]).endsWith('/bin/squad-tree')) {
+      w.treeRuns.push([...e.argv])
+      return Promise.resolve({ value: { ...ok(JSON.stringify({ version: 1, squads: [] })), isStdoutTruncated: false, isStderrTruncated: false } })
+    }
     w.raw.push([...e.argv])
     w.runs.push({ argv: e.argv.slice(1), stdin: e.init?.stdin })
     return Promise.resolve(cli(e.argv.slice(2), e.init?.stdin)).then((r) => ({
@@ -58,7 +63,7 @@ function world(on: any, env: Record<string, string>, cli: (argv: string[], stdin
   on('ui.close', () => ({ value: undefined }))
   on('turn.complete', () => ({ text: '' }))
   on('session.id', () => ({ value: 'sess-1' }))
-  on('state.set', (_$: any, e: any, next: any) => (w.writes++, (w.state[e.key] = e.value), next(e)))
+  on('state.set', (_$: any, e: any, next: any) => ((/^squads(Tree|Error)$/.test(String(e.key)) ? 0 : w.writes++), (w.state[e.key] = e.value), next(e)))
   return w
 }
 
@@ -112,6 +117,7 @@ for (const [name, env] of INERT) {
     await $.session.start(START)
     await w.clock.advance(10000)
     expect(w.runs).toEqual([])
+    expect(w.treeRuns.length).toBe(1) // /squads fills its tree at session start, even when the inbox is inert
     expect(w.stats).toEqual([])
     expect(w.registered).toEqual(['squads'])
     expect(w.writes).toBe(0)

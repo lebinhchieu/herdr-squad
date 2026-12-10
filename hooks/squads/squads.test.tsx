@@ -65,10 +65,23 @@ test('refresh: a tick while the pane is open runs once; no run while it is close
   expect(w.runs.length).toBe(n + 2)
 })
 
-test('refresh: the pane never opened, so no run', async ($, on) => {
+test('refresh: the pane never opened: one run at session start, argv of squad-tree only, then no more', async ($, on) => {
   const w = await boot($, on, J(TREE))
+  await w.clock.settle()
   await w.clock.advance(60000)
-  expect(w.runs).toEqual([])
+  expect(w.runs).toEqual([['python3', expect.stringMatching(/bin\/squad-tree$/), '--json']])
+  expect(w.fsCalls).toBe(0)
+})
+
+test('the run at session start fills the tree: the first /squads draws it while its own run is still pending', async ($, on) => {
+  const w = await boot($, on, J(TREE))
+  await w.clock.settle()
+  w.gate = new Promise<void>(() => {})
+  await $.command.run({ command: 'squads', args: '' })
+  const ui = await $.ui.mount(pane('terminal', 100, 30))
+  const out = dumpText(await ui.drawn(), 100)
+  expect(out).toContain('Answer 2 questions in api')
+  expect(out).not.toContain('Reading')
 })
 
 test('a command press copies exactly the JSON text, shows it on screen, and starts no process and writes no file', async ($, on) => {

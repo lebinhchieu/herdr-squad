@@ -290,6 +290,20 @@ class TicketMerge(unittest.TestCase):
             self.assertIsNone(sbg.ls_tree_blobs(self.root, bad, ".scratch/foo/issues"))
             self.assertIsNone(sbg.show_blob(self.root, bad))
 
+    def test_02_trees_of_many_branches_come_from_one_git_call(self):
+        for n in (3, 4, 6):
+            self.branch("squad/s/foo/dev-0%d" % n, {".scratch/foo/issues/0%d-x.md" % n: "# 0%d X\n" % n}, self.clock + n)
+        real, calls = sbg.subprocess.run, []
+
+        def counted(argv, **k):
+            calls.append(argv[1])
+            return real(argv, **k)
+        with mock.patch.object(sbg.subprocess, "run", counted):
+            got = self.tasks()
+        self.assertEqual(sorted(got), ["01", "02", "03", "04", "05", "06"])
+        self.assertEqual(calls.count("cat-file"), 1)
+        self.assertEqual(calls.count("ls-tree"), 0)
+
     def test_T01_6_second_call_for_the_same_tip_is_served_from_the_cache(self):
         self.branch("squad/s/foo/dev-03", {".scratch/foo/issues/03-three.md": "# 03 Three\n"}, self.clock + 10)
         self.tasks()

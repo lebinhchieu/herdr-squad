@@ -61,6 +61,8 @@ export async function start($: any): Promise<void> {
     const ui = await read($, uiAtom)
     if (ui.isOpen) void refresh($)
   })
+  // One background data run at session start, so the first /squads finds a tree (a run only, never a write).
+  void refresh($)
 }
 
 export async function openPane($: any): Promise<void> {
