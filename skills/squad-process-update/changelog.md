@@ -25,7 +25,7 @@ changed:
 
 No migration for skills: an existing squad without `<squad>/skills/` has no squad skills. A pin older than process skills delivers none.
 
-Deploy (Chieu): merge; `claude plugin update` to 0.12.0; `squad-process homes --check` and re-pin squads; per squad `/squad:squad-process-update` (copies the Coach settings file, flags stale overlay operations); `squad-watchdog stop` for live watchdogs. Checks after: `squad-spawn process-coach x --scope <s> --dry-run` on one squad on the new pin and one on an old pin. Rollback: revert the merge, `claude plugin update`, restore the overlay from `squad-backups/`; `token-coach.local.json` is still there.
+Deploy (Chieu): merge; `claude plugin update` to 0.12.0; `squad-process homes --check` and re-pin squads; per squad `/squad:squad-process-update` (copies the Coach settings file, flags stale overlay operations); `squad-watchdog stop` for live watchdogs. Checks after: `squad-spawn process-coach x --scope <s> --dry-run` on one squad on the new pin and one on an old pin (the old one shows `token-coach` only once that pin's runtime is built; before that it shows `process-coach`). Rollback: revert the merge, `claude plugin update`, restore the overlay from `squad-backups/`, write the old `<version> <sha>` back into `<squad>/plugin.pin` (the upgrade's `process-log.md` row names it), then `squad-process homes --check` and `--apply` to move open homes back; `token-coach.local.json` is still there.
 
 ## v42 — unreleased
 
