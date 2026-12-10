@@ -15,7 +15,7 @@ Docs only, from base d8884cb. The 9 items of `goals/process-skills/promote.md` a
 | 8 | docs/adr/0038-squad-process-skills.md | the refusal bullet under Consequences |
 | 9 | docs/adr/0041-process-coach.md | two bullets after "An overlay stopgap's" |
 
-- AC2: `git diff --name-only d8884cb` lists `CONTEXT.md`, ADRs 0038 and 0041 and this file. `cd tests && python3 -m unittest test_instructions`: 16 tests OK.
+- AC2: `git diff --name-only d8884cb` lists `CONTEXT.md`, ADRs 0038 and 0041 and this file. `cd tests && python3 -m unittest test_instructions`: 16 tests OK. The two files `grep -rlE "0041|docs/adr|stale override" tests/` hits, `test_squad_spawn test_coach_alias`: 144 tests OK.
 - P1, each `shared/decisions.md` bullet (items 8 and 9 added by the Tech Lead for the gaps):
 
 | Bullet | Home |
