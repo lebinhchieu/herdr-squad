@@ -32,3 +32,12 @@ Tests:
 The one failure was `test_squadinbox` `test_no_pyc`: it found the `bin/__pycache__` that the same run's imports had written. With that folder removed, the file passes. The diff adds no skip.
 
 The 2167-test run came from an empty module list, so unittest discovered everything. It is not the suite owner's final-sha run: no `run_suite.py`, no receipt.
+
+### After QA blackbox return 1 (AC11)
+
+Code sha baac23f. A dangling symlink in a skill folder now exits 2 in the dry run and the real run, writes nothing, and names the skill and the file.
+
+| Run | Result |
+|---|---|
+| `python3 -m unittest discover -s tests -p test_squadskills.py` | Ran 11, OK |
+| the 24 test files that are touched or grep `squadskills`, `squadrules_cli` or `squad-process`, the three guard files among them | Ran 665, OK |
