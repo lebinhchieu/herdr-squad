@@ -11,7 +11,7 @@ Keys (what a person presses): refresh (r), filter-open (f), back (b, and Esc in 
 `↑ N above` / `↓ N more` lines), a row key such as `plugin/goal:g1` (press a row), `plugin/done` (open the Done
 group), `plugin/goal:g1:fold` (fold or unfold a goal; a group row key such as `plugin/nogoal` or `plugin/done` toggles it),
 and in a detail the command's key: `cN:<id>:head` where N is its place in the list (a goal or scope detail starts with
-Resume as c0, so Board is c1:board:head; a squad detail has Board as c0): it copies it and the footer shows `copied: ...`.
+Resume as c0, Resume lazy as c1 and Resume session as c2, so Board is c3:board:head; a squad detail has Board as c1): it copies it and the footer shows `copied: ...`.
 Order of work: first the keys of --press, then --filter (types TEXT in the filter box), then --then, then the drawing.
 --then FILE2: after the keys, refresh once with FILE2 as the new data (a number changes, folds stay).
 --styles: print each run's style next to its text, as `‹warning bold: needs 2›` (no width cut).

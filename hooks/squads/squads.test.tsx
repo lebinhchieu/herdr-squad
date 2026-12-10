@@ -97,7 +97,7 @@ test('a command press copies exactly the JSON text, shows it on screen, and star
   expect(w.runs.length).toBe(runs)
   expect(w.fsCalls).toBe(0)
   w.copied = false
-  await press('c1:board:head')
+  await press('c3:board:head')
   const out = await text()
   expect(out).toContain('copy failed')
   expect(out).not.toContain('copied:')
