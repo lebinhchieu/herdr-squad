@@ -65,7 +65,7 @@ class CommandTests(unittest.TestCase):
         for w in ("SQUAD=plugin", "SQUAD_NAME=plugin-mgr-g1", "SQUAD_ROLE=manager", "SQUAD_SCOPE=", "GOAL_DIR=/r/sq/goals/g1",
                   "SQUAD_DIR=/r/.claude/squads/plugin"):
             self.assertIn(w, words)
-        self.assertEqual(words[:5], ["squad-watchdog", "ensure", "--home", "/r/sq/goals/g1", "&&"])  # a manual resume gets a watchdog
+        self.assertEqual(words[:4], ["squad-watchdog", "ensure", "--home", "/r/sq/goals/g1;"])  # a manual resume gets a watchdog
         tail = words[words.index("claude"):]
         self.assertEqual(tail[1:5], ["--resume", "s-1", "--agent", "squad:manager"])  # the goal Manager's roster session
         for flag in ("--settings", "--plugin-dir", "--append-system-prompt-file", "--setting-sources"):

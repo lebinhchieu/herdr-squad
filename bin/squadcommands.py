@@ -58,7 +58,7 @@ def _resume_text(i):
     if m.get("rules"):
         flags += ["--append-system-prompt-file", q(m["rules"])]
     cd = "cd %s && " % q(m["cwd"]) if m.get("cwd") else ""
-    ensure = "squad-watchdog ensure --home %s && " % q(m.get("home") or i["home"])  # a manual resume gets a watchdog (ADR 0039)
+    ensure = "squad-watchdog ensure --home %s; " % q(m.get("home") or i["home"])  # a manual resume gets a watchdog (ADR 0039); `;` so a missing or failing watchdog never stops the resume
     return "%s%s%s%s claude %s" % (ensure, pre, cd, " ".join(env), " ".join(flags))
 
 
