@@ -388,6 +388,115 @@ class StartTest(unittest.TestCase):
         self.assertEqual(self.dry_lines("x", "--in-goal", "g1", "--name", "three"), [])
 
 
+def run_pty(cmd, env, cwd, answers, timeout=30):
+    """Run a child whose stdin is a terminal (a pty) and send it `answers`; stdout and stderr are pipes -> (rc, out, err)."""
+    import pty
+    master, slave = pty.openpty()
+    try:
+        p = subprocess.Popen(cmd, env=env, cwd=cwd, stdin=slave, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
+        os.close(slave)
+        os.write(master, "".join(a + "\n" for a in answers).encode())
+        out, err = p.communicate(timeout=timeout)
+        return p.returncode, out, err
+    finally:
+        os.close(master)
+
+
+@unittest.skipUnless(hasattr(os, "openpty"), "needs a pty")
+class PickListTest(unittest.TestCase):
+    """Without --squad, or with --resume and no name, squad-start prints a numbered list on stderr and reads a number (ticket 03)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.squads = self.root / ".claude" / "squads"
+        for name in ("a", "b"):
+            (self.squads / name / "scopes").mkdir(parents=True)
+            (self.squads / name / "goals").mkdir()
+            (self.squads / name / "process.md").write_text("x", encoding="utf-8")
+        for rel, md, text in (("goals/g1", "goal.md", "# Goal: g1\n\n**Big goal**\n"), ("scopes/lone", "scope.md", "# Scope: lone\n\n**Lone task**\n\ngoal:\n"),
+                              ("scopes/inside", "scope.md", "# Scope: inside\n\n**In g1**\n\ngoal: g1\n")):
+            (self.squads / "b" / rel).mkdir(parents=True)
+            (self.squads / "b" / rel / md).write_text(text, encoding="utf-8")
+            shutil.copy(ROOT / "templates" / ("goal" if md == "goal.md" else "scope") / "roster.md", self.squads / "b" / rel / "roster.md")
+        self.cwd = self.root / "src" / "deep"
+        self.cwd.mkdir(parents=True)
+        fake = self.root / "fakebin"
+        fake.mkdir()
+        fake_herdr(fake)
+        self.log = self.root / "herdr.log"
+        self.env = clean_env(HERDR_ENV="1", HERDR_LOG=str(self.log), PATH=f"{fake}{os.pathsep}{os.environ['PATH']}", PYTHONDONTWRITEBYTECODE="1")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def pty(self, answers, *args):
+        return run_pty([sys.executable, str(SCRIPT), *args], self.env, self.cwd, answers)
+
+    def herdr(self):
+        return self.log.read_text(encoding="utf-8") if self.log.exists() else ""
+
+    def test_two_squads_list_both_and_the_answer_picks_one_while_stdout_stays_the_json_line(self):  # AC2, AC6
+        rc, out, err = self.pty(["2"], "Fix it", "--name", "pk")
+        self.assertEqual(rc, 0, err)
+        self.assertRegex(err, r"1  squad  a\b")
+        self.assertRegex(err, r"2  squad  b\b")
+        self.assertEqual(len(out.splitlines()), 1)
+        self.assertEqual((json.loads(out)["manager"], json.loads(out)["name"]), ("b-mgr-pk", "pk"))
+        self.assertTrue((self.squads / "b" / "scopes" / "pk").is_dir())
+        self.assertFalse((self.squads / "a" / "scopes" / "pk").exists())
+
+    def test_one_squad_or_squad_flag_shows_no_list(self):  # AC2
+        rc, out, err = self.pty([], "Fix it", "--name", "one", "--squad", "a")
+        self.assertEqual(rc, 0, err)
+        self.assertNotRegex(err, r"\d  squad")
+        self.assertTrue((self.squads / "a" / "scopes" / "one").is_dir())
+        shutil.rmtree(self.squads / "a")
+        rc, out, err = self.pty([], "Fix it", "--name", "two")
+        self.assertEqual(rc, 0, err)
+        self.assertNotRegex(err, r"\d  squad")
+        self.assertTrue((self.squads / "b" / "scopes" / "two").is_dir())
+
+    def test_resume_without_a_name_picks_the_squad_then_an_open_goal_or_lone_scope(self):  # AC3
+        rc, out, err = self.pty(["2", "2"], "--resume")
+        self.assertEqual(rc, 0, err)
+        self.assertRegex(err, r"1  goal   g1    just now +Big goal")
+        self.assertRegex(err, r"2  scope  lone  just now +Lone task")
+        self.assertNotIn("inside", err.replace("In g1", ""))  # a scope inside a goal is no row
+        self.assertEqual((json.loads(out)["kind"], json.loads(out)["name"]), ("scope", "lone"))
+        self.assertIn(f"SCOPE_DIR={(self.squads / 'b' / 'scopes' / 'lone').as_posix()}", self.herdr())
+        rc, out, err = self.pty(["1"], "--resume", "--squad", "b")
+        self.assertEqual((rc, json.loads(out)["name"]), (0, "g1"), err)
+
+    def test_stdin_not_a_terminal_q_and_bad_answers_start_nothing(self):  # AC4
+        r = subprocess.run([sys.executable, str(SCRIPT), "Fix it", "--name", "nt"], env=self.env, cwd=self.cwd, stdin=subprocess.DEVNULL,
+                           capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 2)
+        self.assertRegex(r.stderr, r"1  squad  a\b")
+        self.assertIn("give a name (see the list above)", r.stderr)
+        self.assertEqual(r.stdout, "")
+        self.assertEqual(self.pty(["q"], "Fix it", "--name", "nt")[0], 1)
+        rc, out, err = self.pty(["0", "x", "9"], "Fix it", "--name", "nt")
+        self.assertEqual((rc, out), (2, ""))
+        self.assertFalse(list(self.squads.glob("*/scopes/nt")))
+        self.assertEqual(self.herdr(), "")
+
+    def test_list_prints_the_squads_or_with_squad_its_homes_and_the_skill_names_it(self):  # AC1, AC7
+        r = subprocess.run([sys.executable, str(SCRIPT), "--list"], env=self.env, cwd=self.cwd, capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual([l.split()[:2] for l in r.stdout.splitlines()], [["1", "squad"], ["2", "squad"]])
+        r = subprocess.run([sys.executable, str(SCRIPT), "--list", "--squad", "b"], env=self.env, cwd=self.cwd, capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual([l.split()[:3] for l in r.stdout.splitlines()], [["1", "goal", "g1"], ["2", "scope", "lone"]])
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
+        r = subprocess.run([sys.executable, str(SCRIPT), "--list"], env=self.env, cwd=outside.name, capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+        self.assertIn("no squad found", r.stderr)
+        skill = (ROOT / "skills" / "squad-start" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("squad-start --list", skill)
+        self.assertIn("squad-start --list --squad", skill)
+
+
 class WorkspaceRenameTest(unittest.TestCase):
     """squad-start names the caller's herdr workspace after the goal or lone scope; failures never stop the start."""
 
