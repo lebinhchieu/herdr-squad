@@ -1,6 +1,6 @@
 # 01 Respawn starts the new session on a chosen account
 
-Status: ready-for-agent
+Status: wontfix
 Blocked by: none
 Aim: Respawn starts the new session on a chosen account
 Estimate: 1h 30m
@@ -23,3 +23,6 @@ Harness: `tests/test_squad_spawn.py` with `fake_herdr`; a temp `HOME` holding st
 - T9 Tests: the files above, `grep -rl` hits over `tests/` for what changed, plus `tests/test_templates.py`, `tests/test_windows_safe.py`, `tests/test_utf8_helpers.py`, `tests/test_instructions.py` (SQ-10); quoted in `## Behaviour`.
 
 Tests use a temp `HOME` and never reach the real `~/.claude-N` or `~/.claude-accounts` (`link_shared` removes folders).
+
+## Comments
+- 2026-12-11: dropped (Chieu). The `~/.bashrc` `cdefault` line is the requirement instead (ticket 02 docs).
