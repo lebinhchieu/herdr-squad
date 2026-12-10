@@ -67,7 +67,7 @@ def read_file(path):
 
 
 def _role_name(role):
-    """One role for the Coach across the rename (ADR 0039): `token-coach` and `Token Coach` group as `process-coach`."""
+    """One role for the Coach across the rename (ADR 0041): `token-coach` and `Token Coach` group as `process-coach`."""
     s = str(role)
     return "process-coach" if s.strip().lower().replace(" ", "-") in ("token-coach", "process-coach") else s
 

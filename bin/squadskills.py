@@ -319,7 +319,7 @@ def _narrower(skill_when, rule_when):
 
 
 def alias_warnings(squad_dir):
-    """Squad skills whose `squad-roles` names `process-coach`: older pins refuse every spawn on it (ADR 0039)."""
+    """Squad skills whose `squad-roles` names `process-coach`: older pins refuse every spawn on it (ADR 0041)."""
     folder = squad_dir_of(squad_dir) if squad_dir else None
     out = []
     for name in skill_names(folder) if folder and os.path.isdir(folder) else []:

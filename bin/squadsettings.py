@@ -69,7 +69,7 @@ def effective(role, squad_dir, template_root, project_dir=None):  # project_dir:
     """The merged settings dict, or None when the squad has no overlay for the role."""
     local_path = os.path.join(squad_dir, "settings", f"{role}.local.json")
     if not os.path.isfile(local_path):
-        # The Coach has two names through 0.12.x (ADR 0039): its own file wins, else the other name's.
+        # The Coach has two names through 0.12.x (ADR 0041): its own file wins, else the other name's.
         other = os.path.join(squad_dir, "settings", f"{_OTHER_NAME.get(role, role)}.local.json")
         if not os.path.isfile(other):
             return None

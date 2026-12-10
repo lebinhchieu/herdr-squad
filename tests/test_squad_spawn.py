@@ -1707,7 +1707,7 @@ OLD_PIN_SHA = "c8ea7a816fd6521ec9896f3ce10102f4d6021f7a"  # 0.11.8: knows only t
 
 
 class SpawnCoachNameTest(_GateBase):
-    """ADR 0039: a spawn names the Coach as its plugin root knows it; both typed names work through 0.12.x."""
+    """ADR 0041: a spawn names the Coach as its plugin root knows it; both typed names work through 0.12.x."""
 
     def pin(self, old):
         """Composed squad pinned to a runtime: an archive of 0.11.8 (old) or a copy of this plugin."""

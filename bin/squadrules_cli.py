@@ -63,7 +63,7 @@ def _fail(e):
 
 
 def cmd_compose(a):
-    a.role = sr.canon(a.role)  # `token-coach` is the old name of `process-coach` (ADR 0039)
+    a.role = sr.canon(a.role)  # `token-coach` is the old name of `process-coach` (ADR 0041)
     try:
         if a.role not in sr.ROLES:
             raise sc.ComposeError(f"compose: unknown role {a.role!r} (one of {', '.join(sr.ROLES)})")

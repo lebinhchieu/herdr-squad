@@ -22,7 +22,7 @@ PREFIXES = {prefix for prefix, _ in FILE_ORDER}
 REMOVED_FILE = "_removed.md"
 OVERLAY_FILE = "process.local.md"
 ROLES = ("manager", "ba", "team-lead", "tech-lead", "qa-whitebox", "qa-blackbox", "designer", "architect", "dev", "process-coach")
-# An old role name still read through 0.12.x (ADR 0039): older pins and the squad's overlay and skills say `token-coach`.
+# An old role name still read through 0.12.x (ADR 0041): older pins and the squad's overlay and skills say `token-coach`.
 # Raw attribute lines, and so rule and skill hashes, are never rewritten; every reader canonicalises with canon().
 ROLE_ALIASES = {"token-coach": "process-coach"}
 # Team model (drop-scope-size, architecture.md sections 2 and 3). `team:` tokens in scope.md; the `when:` presence
@@ -311,7 +311,7 @@ def _roles(value):
 
 
 def _alias_warnings(ops):
-    """Overlay ops whose `roles:` or `aware:` name `process-coach`: older pins ignore it (ADR 0039)."""
+    """Overlay ops whose `roles:` or `aware:` name `process-coach`: older pins ignore it (ADR 0041)."""
     return [f"{OVERLAY_FILE}:{o.line}: {o.id} names process-coach in {k}:; write token-coach through 0.12.x "
             f"(older pins ignore or refuse process-coach)"
             for o in ops for k in ("roles", "aware")

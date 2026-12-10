@@ -1,4 +1,4 @@
-"""ADR 0039: `token-coach` is the old name of `process-coach` (ticket 02): reads in overlay and skills, old-pin compose,
+"""ADR 0041: `token-coach` is the old name of `process-coach` (ticket 02): reads in overlay and skills, old-pin compose,
 lint warnings, cost rollup."""
 import json
 import os

@@ -34,7 +34,7 @@ Tell the Manager which tasks are ready in parallel (dependencies passed, AC agre
 roles: manager
 topic: starting
 
-1. The PO runs `/squad:squad-start "<text>"`; it makes the folder and brief (`scope.md`, or `goal.md` for text starting `goal:`) and starts a fresh Manager. `squad-start --resume [<name>]` starts a new Manager for unfinished work whose Manager is gone (no name: a numbered pick list; `--lazy`: no prompt, so no tokens until the PO's first message); `squad-start --list` prints the picks.
+1. The PO runs `/squad:squad-start "<text>"`; it makes the folder and brief (`scope.md`, or `goal.md` for text starting `goal:`) and starts a fresh Manager. `squad-start --resume [<name>] [--lazy]` starts a new Manager for unfinished work whose Manager is gone.
 2. The Manager reads the brief, proposes the team ([SIZE-1]), proposes the plan, and spawns the Team Lead only after the PO confirms; the Team Lead spawns the rest of the pod.
 
 ## START-3b Team models, first move

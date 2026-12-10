@@ -93,7 +93,7 @@ done
 
 case $role in manager|ba|team-lead|tech-lead|qa-whitebox|qa-blackbox|dev|process-coach|token-coach|designer|architect) ;;
   *) echo "unknown role: $role" >&2; exit 2 ;; esac
-# token-coach is the old name of process-coach (ADR 0039): both work through 0.12.x. The role is process-coach from here on;
+# token-coach is the old name of process-coach (ADR 0041): both work through 0.12.x. The role is process-coach from here on;
 # once the runtime is known it becomes the name that runtime's agents/ folder has (older pins: token-coach).
 typed_role=$role
 [[ $role != token-coach ]] || role=process-coach
@@ -340,7 +340,7 @@ tpl_root=$plugin_root
 [[ $dry != 1 || -d $tpl_root/templates ]] || tpl_root=$plugin_root
 eff_json="" settings_mode=template
 settings=$tpl_root/templates/squad/settings/$role.json
-# The Coach's overlay may sit under either name (ADR 0039): its own name wins, else the other one's.
+# The Coach's overlay may sit under either name (ADR 0041): its own name wins, else the other one's.
 lrole=$role
 if [[ ! -f $squad_dir/settings/$role.local.json ]]; then
   case $role in
