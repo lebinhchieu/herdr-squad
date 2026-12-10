@@ -18,7 +18,7 @@ export const uiAtom = atom({ plugin: 'squad', key: 'squadsUi' } as const, FRESH_
 
 // Module state: one load of the mod. A reload starts it over (the atoms stay).
 // `treeSquad` is the squad the stored tree was read for (null = every squad, undefined = not known since this load).
-const run = { isPending: false, timer: undefined as { cancel: () => void } | undefined, isCommandRegistered: false, treeSquad: undefined as string | null | undefined }
+const run = { isPending: false, timer: undefined as { cancel: () => void } | undefined, isCommandRegistered: false, isSwitched: false, treeSquad: undefined as string | null | undefined }
 
 export const cliArgv = (root: string, squad: string | null = null): string[] => ['python3', `${root}/bin/squad-tree`, '--json', ...(squad ? ['--squad', squad] : [])]
 
@@ -40,17 +40,28 @@ export async function refresh($: any): Promise<boolean> {
   if (run.isPending) return false
   run.isPending = true
   try {
-    // The pane may switch between /squads and /squad while a run is out: that run's tree is dropped and one more is read.
+    // /squads and /squad may switch while a run is out (openPane sets `isSwitched`): that run's answer, tree or error,
+    // is dropped and one more is read for the new squad.
     for (let tries = 0; ; tries++) {
+      run.isSwitched = false
       const squad = (await read($, uiAtom)).squad
-      const r = await $.process.run(cliArgv($.plugin.root, squad), { timeoutMs: CLI_TIMEOUT_MS })
-      if (r.exitCode !== 0) throw new Error(`squad-tree failed: ${failure(r)}`)
-      const parsed = parseTree(r.stdout)
-      if (!parsed.ok) throw new Error(parsed.error)
-      if ((await read($, uiAtom)).squad !== squad && tries < 2) continue
+      let failed: Error | null = null
+      let tree: SquadsTree | null = null
+      try {
+        const r = await $.process.run(cliArgv($.plugin.root, squad), { timeoutMs: CLI_TIMEOUT_MS })
+        if (r.exitCode !== 0) throw new Error(`squad-tree failed: ${failure(r)}`)
+        const parsed = parseTree(r.stdout)
+        if (!parsed.ok) throw new Error(parsed.error)
+        tree = parsed.tree
+      } catch (e) {
+        failed = e instanceof Error ? e : new Error(String(e))
+      }
+      if ((run.isSwitched || (await read($, uiAtom)).squad !== squad) && tries < 2) continue
+      if (failed) throw failed
       run.treeSquad = squad
-      await update($, treeAtom, () => parsed.tree)
+      await update($, treeAtom, () => tree)
       await update($, errorAtom, () => null)
+      if (run.isSwitched && tries < 2) continue
       return true
     }
   } catch (e) {
@@ -83,8 +94,13 @@ export async function start($: any): Promise<void> {
 
 // `squad` null: every squad (/squads). A name: that squad only (/squad). A tree read for the other one is dropped, not shown.
 export async function openPane($: any, squad: string | null = null): Promise<void> {
-  if (run.treeSquad !== squad) await update($, treeAtom, () => null)
+  if (run.treeSquad !== squad) {
+    await update($, treeAtom, () => null)
+    await update($, errorAtom, () => null)
+  }
+  const was = (await read($, uiAtom)).squad
   await update($, uiAtom, (ui) => ({ ...ui, isOpen: true, path: [], notice: null, squad }))
+  if (was !== squad) run.isSwitched = true
   await $.ui.open({ id: PANE, title: squad ? `Squad: ${squad}` : 'Squads', focus: true, closeOnEscape: true, rows: 18 })
   void refresh($)
 }

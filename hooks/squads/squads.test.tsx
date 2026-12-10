@@ -263,6 +263,25 @@ test('/squads after /squad runs squad-tree with no --squad and lists every squad
   expect(out).not.toContain('Squad: plugin')
 })
 
+test('/squad while a /squads run is out: that run is dropped and one more is read with --squad', async ($, on) => {
+  const w = await boot($, on, J(TREE), SQUAD_ENV)
+  await w.clock.settle()
+  let release = () => {}
+  w.gate = new Promise<void>((r) => { release = r })
+  const before = w.runs.length
+  await $.command.run({ command: 'squads', args: '' })
+  await $.command.run({ command: 'squad', args: '' })
+  w.reply = { exitCode: 0, stdout: J(ONE()), stderr: '' }
+  w.gate = null
+  release()
+  await w.clock.settle()
+  expect(w.runs.slice(before).map((a) => a.slice(2))).toEqual([['--json'], ['--json', '--squad', 'plugin']])
+  const ui = await $.ui.mount(pane('terminal', 100, 30))
+  const out = dumpText(await ui.drawn(), 100)
+  expect(out).toContain('Squad: plugin')
+  expect(out).not.toContain('old-flat')
+})
+
 test('a state the previous shape wrote is declined', async ($, on) => {
   on('state.get', () => ({ value: { value: { old: true }, version: 1 } }))
   const w = await boot($, on, J(TREE))

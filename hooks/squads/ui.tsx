@@ -39,7 +39,7 @@ function listScreen($: any, e: any, T: any, tree: SquadsTree | null, ui: SquadsU
   const narrow = cols < 40
   const need = tree ? needsTotal(tree) : 0
   const refreshBtn = <Button key="refresh" hotkey="r" label={narrow ? 'r' : 'Refresh (r)'} onPress={() => { void refresh($) }} />
-  const name = ui.squad ? `Squad: ${ui.squad}` : 'Squads'
+  const name = ui.squad ? `Squad: ${line(ui.squad)}` : 'Squads'
   const title = need > 0 ? `${name}  ${need} need you` : name
   const header = (
     <Box key="head">
