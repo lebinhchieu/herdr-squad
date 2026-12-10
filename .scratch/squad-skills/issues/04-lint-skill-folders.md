@@ -36,7 +36,7 @@ Touched: `bin/squadskills.py`, `bin/squadrules_cli.py`, `tests/test_squadskills.
 - AC2: a missing `description` fails, and so does an empty or multi-line `description` or `when_to_use`. An absent `when_to_use` passes.
 - AC3: each of L1, L2, L4, L5, L6, L7 and L10 fails with the skill name (one case each).
 - AC4: `squad-process lint` on the repo as built passes.
-- AC5: a writing-check violation in skill prose fails; the same text in a ``` fence passes.
+- AC5: a writing-check violation in skill prose fails; the same text in a code block passes.
 - AC6: a dangling link or other non-folder entry in `<squad>/skills/` is refused with the entry named: `squad-process lint --squad-dir` fails (`README.md` and dot-files pass), and for an `sq-` entry `squad-process skills` also exits 2 and writes nothing. One test.
 
 Technical:
