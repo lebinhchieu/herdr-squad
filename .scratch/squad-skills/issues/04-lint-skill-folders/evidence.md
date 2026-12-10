@@ -1,6 +1,6 @@
 ## Behaviour
 
-Code sha 50d4b6c (base a572ea0, ticket 01's passed head).
+Code sha 50d4b6c (base a572ea0, ticket 01's passed head); the later commit changes one test string and this file.
 
 `squad-process lint --squad-dir` on a scratch squad with `skills/sq-gone` (a dangling link) and `skills/sq-long` (301 B description, a `squad-role` typo):
 
