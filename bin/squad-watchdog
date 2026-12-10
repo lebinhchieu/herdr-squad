@@ -20,10 +20,11 @@ the inbox item id). With at least one row the watchdog follows the goals:
   - Every goal `done`: nothing stops it. "done" means the tasks passed, not merged, and the Manager's cold cache still needs the
     watchdog (ADR 0037, amending 0028). It ends by the stop rule below.
 No goals file, or a table without rows (a scope inside a goal, or from before goals): the old check. Idle = nobody `working` (the Manager not
-counted) while a ticket waits (ready, building, returned, handed in, checking); the same nudges. It never stops on tickets: a
-passed ticket is not a merged one, and the Manager's cold cache still needs the watchdog. Blind: no goals
-recorded, the scope has tickets and none has a status: once per spell it logs `blind: <N> tickets, none with a status` and
-sends it the way a nudge goes.
+counted) while a ticket waits; the same nudges. A ticket waits when it has not passed (the event store, or `passed`/`merged`) and
+its status is ready, building, returned, handed in, checking, in progress, or unknown (no readable `Status:` line: never silent). It never
+stops on tickets: a passed ticket is not a merged one, and the Manager's cold cache still needs the watchdog. Blind: no goals
+recorded, the scope has tickets and none has a status: the tickets wait (above), and once per spell it logs
+`blind: <N> tickets, none with a status` and sends it the way a nudge goes; the 5 and 15 minute nudges follow.
 
 Stop: the watchdog stops when every agent of the home's OWN roster (the Manager too; a goal home's roster
 is the goal Manager, a scope inside a goal has no Manager) is gone or retired for SQUAD_WATCHDOG_POD_GONE minutes (default 30); it
@@ -47,8 +48,11 @@ open goal (`goal <id> done`, or `goal <id> blocked: <reason>`; done when all its
 The Manager gets the nudge instead when the Team Lead is not in `herdr agent list` or its pane is `blocked`, and always the wake of a
 blocked Team Lead pane; the log line `route: ... -> <manager> (team lead absent|blocked)` says so. Nothing is sent into a
 `blocked` target pane (held, retried on a later pass). A goal home serves the goal Manager only, for the cold cache (its pass reads
-its own roster): it sends no idle nudge (ADR 0037), the scopes' watchdogs wake their Team Leads; its blocked-pane wake covers
-only its own roster.
+its own roster): it sends no 5 and 15 minute nudge (ADR 0037), the scopes' watchdogs wake their Team Leads; its blocked-pane wake covers
+only its own roster. One exception, the fallback (ADR 0037): when its own idle spell has lasted FALLBACK_MIN (20) minutes and a scope
+with a waiting ticket has sent no nudge since the spell began (read from that scope's watchdog.log), it sends ONE message per scope
+and spell to that scope's Team Lead (the goal Manager when that Team Lead is absent or blocked); log line `fallback ...`. It never
+nudges a goal that waits on Chieu with no waiting ticket, and nothing goes into a `blocked` pane.
 
 Wake-up (on by default; to the Manager, or the Team Lead of a scope home): one message per event, never repeated: a pane
 stays `blocked` for 10 minutes (the text says "Chieu's to answer"; the watchdog never reads, relays or approves a prompt).
@@ -85,6 +89,7 @@ import argparse
 import copy
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -104,6 +109,7 @@ import squadtranscript  # noqa: E402
 import squadtickets  # noqa: E402
 
 NUDGES = (5, 15)            # minutes of an idle spell
+FALLBACK_MIN = 20           # a goal home nudges a scope's Team Lead after this long, when the scope's own watchdog did not
 BG_MAX_MIN = 60            # minutes a background-shell token counts as working
 SLEEP_AFTER_MIN = 5         # minutes the whole machine must be quiet before the PC sleeps
 INTERVAL_S = 60
@@ -235,7 +241,7 @@ def passed_keys(h):
     out = set()
     states = squadtask.fold(squadtask.read_events(squadtask.squad_dir_of(h), squadtask.slug_of(h)))
     for k, state in states.items():
-        if squadtask.is_passed(state, chk):
+        if squadtask.is_passed(state, chk) or state.get("merged_ts"):  # merged never waits, passed or not
             out.add(k)
     for r in squadledger.build(squadledger.read_records(h / "messages.jsonl")):
         k, v = squadledger.key(r["task"]), r.get("verdicts") or {}
@@ -366,16 +372,26 @@ def snapshot(home, herdr_json=None):
                 tickets.append(seen[key])
     machine = got is not None and any(i["status"] == "working" for i in got.values())
     bg = {n: i["bg"] for n, i in (got or {}).items() if i["status"] == "idle" and i.get("bg")}  # whole herdr list
+    goal_home = is_goal_home(home)
     return {"ok": got is not None, "why": why, "machine_working": machine, "bg": bg,
             "herdr": {n: i["status"] for n, i in (got or {}).items()}, "agents": agents, "tickets": tickets,
-            "goals": read_goals(home) or None, "own": home.name}  # None: no file or no row = no goals recorded
+            "goals": read_goals(home) or None, "own": home.name,  # None: no file or no row = no goals recorded
+            "goal_home": goal_home, "scope_dirs": {l: str(h) for l, h in scope_homes(home)[1:]} if goal_home else {}}
+
+
+def waiting_tickets(snap, scope=None):
+    """Tickets that wait for work: not passed (event store, `passed` or `merged`) and a status that is open or unknown (""):
+    a scope whose tickets carry no readable status is not silent. `scope`: only the tickets that scope serves."""
+    return [t for t in snap["tickets"]
+            if not t.get("passed") and (t["status"] in OPEN or not t["status"])
+            and (scope is None or scope in t.get("scopes", [t.get("scope")]))]
 
 
 def waiting(snap):
     """What keeps the team idle spell open: an `in progress` goal when goals are recorded, else a waiting ticket."""
     if snap.get("goals"):
         return active_goals(snap)
-    return [t for t in snap["tickets"] if t["status"] in OPEN]
+    return waiting_tickets(snap)
 
 
 def states_text(snap):
@@ -386,7 +402,7 @@ def states_text(snap):
 def tickets_text(snap):
     if snap.get("goals"):
         return goals_text(snap)
-    return ", ".join(f"{t['id']} {t['status']}" + (f" ({t['scope']})" if len({x['scope'] for x in snap['tickets']}) > 1 else "")
+    return ", ".join(f"{t['id']} {t['status'] or 'no status'}" + (f" ({t['scope']})" if len({x['scope'] for x in snap['tickets']}) > 1 else "")
                      for t in waiting(snap))
 
 
@@ -408,8 +424,8 @@ def team_lead_nudge_text(minutes, since, snap):
     first = minutes == NUDGES[0]
     head = (f"WATCHDOG: nobody has worked for {minutes} minutes (since {hhmm(since)}) and work is waiting."
             if first else f"WATCHDOG: still nobody working after {minutes} minutes (since {hhmm(since)}). This is the last reminder of this idle period.")
-    open_tickets = [t for t in snap["tickets"] if t["status"] in OPEN]
-    waits = ", ".join(f"{t['id']} {t['status']}" for t in open_tickets) or "none open"
+    open_tickets = waiting_tickets(snap)
+    waits = ", ".join(f"{t['id']} {t['status'] or 'no status'}" for t in open_tickets) or "none open"
     mine = active_goals(snap)
     report = (f" Open goals: {goals_text({'goals': mine})}." if mine else "")
     if mine and not open_tickets:
@@ -419,6 +435,59 @@ def team_lead_nudge_text(minutes, since, snap):
                    " else blocked with the reason. The Manager updates goals.md; you never edit it.")
     return (f"{head} Waiting: {waits}. Agents: {states_text(snap)}.{report} "
             "Message the Developer who owns a ticket, spawn one within your cap, or `ASK` the Manager.")
+
+
+def scope_last_nudge(scope_dir):
+    """Timestamp of the last message that scope's watchdog SENT to wake someone (`nudge N min to X: sent:` or `blind to X: sent:`),
+    read from the tail of its watchdog.log; None when there is none (a held or failed send does not count)."""
+    try:
+        with open(Path(scope_dir) / LOG, "rb") as fh:
+            fh.seek(0, os.SEEK_END)
+            fh.seek(max(0, fh.tell() - 200_000))
+            tail = fh.read().decode("utf-8", errors="replace")
+    except OSError:
+        return None
+    last = None
+    for m in re.finditer(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ) (?:nudge \d+ min|blind) to \S+: sent: ", tail, re.M):
+        last = datetime.strptime(m.group(1), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
+    return last
+
+
+def fallback_due(st, snap, now, last_nudge):
+    """Pure: -> (new state, [scope label]). A goal home sends no 5/15 minute nudge (ADR 0037), but a scope whose own watchdog
+    stayed silent must not stall unseen. Once the goal home's idle spell is FALLBACK_MIN old, each scope that has a waiting ticket
+    and whose watchdog sent no nudge since the spell began (`last_nudge(label)` -> ts or None) is due, once per spell (state
+    `fallback_sent` {since, scopes}). A goal waiting on Chieu with no waiting ticket is never due. `last_nudge` is read only then."""
+    st = copy.deepcopy(st)
+    since = st.get("idle_since")
+    if not snap.get("ok") or not snap.get("goal_home") or since is None or now - since < FALLBACK_MIN * 60:
+        return st, []
+    sent = st.get("fallback_sent") if isinstance(st.get("fallback_sent"), dict) else {}
+    done = list(sent.get("scopes") or []) if sent.get("since") == since else []
+    due = []
+    for label in snap.get("scope_dirs") or {}:
+        if label in done or not waiting_tickets(snap, label):
+            continue
+        n = last_nudge(label)
+        if n is None or n < since:
+            due.append(label)
+    st["fallback_sent"] = {"since": since, "scopes": done + due}
+    return st, due
+
+
+def fallback_text(since, snap, scopes, to_manager):
+    """The message of one fallback: to a scope's Team Lead (`scopes` has one label) or, with `to_manager`, to the goal Manager
+    for the scopes whose Team Lead cannot be told."""
+    head = (f"WATCHDOG: nobody has worked for {FALLBACK_MIN} minutes (since {hhmm(since)}) and the scope's own watchdog has sent no nudge "
+            "in that time.")
+    parts = []
+    for label in scopes:
+        mine = {"agents": [a for a in snap["agents"] if a["scope"] == label], "goals": None}
+        waits = ", ".join(f"{t['id']} {t['status'] or 'no status'}" for t in waiting_tickets(snap, label))
+        parts.append((f"{label}: " if to_manager else "") + f"Waiting: {waits}. Agents: {states_text(mine)}.")
+    if to_manager:
+        return f"{head} " + " ".join(parts) + " Message the scope's Team Lead, or spawn one."
+    return f"{head} " + " ".join(parts) + " Message the Developer who owns a ticket, spawn one within your cap, or `ASK` the Manager."
 
 
 def all_done(snap):
@@ -845,6 +914,11 @@ def tick(home, manager, now=None, herdr_json=None, send=send, suspend_fn=None, t
             ok, why = (suspend_fn or suspend)()
             if not ok:
                 log(home, time.time(), f"suspend failed ({why})")
+    if snap["ok"] and snap.get("goal_home"):
+        try:
+            fallback_pass(home, manager, snap, now, send, st)
+        except Exception as e:  # never stops the idle/wake pass
+            log(home, now, f"fallback: pass failed: {type(e).__name__}: {e}")
     if snap["ok"]:
         try:
             unsent_pass(home, manager, team_lead, snap, now, send, st)
@@ -865,6 +939,33 @@ def tick(home, manager, now=None, herdr_json=None, send=send, suspend_fn=None, t
         heartbeat(now)
     write_state(home, st)
     return events
+
+
+def fallback_pass(home, manager, snap, now, send, st):
+    """Goal home only (ADR 0037, amended): send the fallback nudge to each scope `fallback_due` names. `st` is changed in place.
+    A scope's Team Lead, else the goal Manager (one message for all such scopes); never into a `blocked` pane: held, retried later."""
+    new, due = fallback_due(st, snap, now, lambda label: scope_last_nudge(snap["scope_dirs"][label]))
+    st.update(new)
+    if not due:
+        return
+    since = st["idle_since"]
+    groups = {}   # target -> [(label, why)]
+    for label in due:
+        scope_path = Path(snap["scope_dirs"][label])
+        target, why = route(scope_path, manager, default_team_lead(scope_path), snap)
+        groups.setdefault(target, []).append((label, why))
+    for target, rows in groups.items():
+        labels = [l for l, _ in rows]
+        if is_blocked(snap, target, home):  # a prompt may be open: nothing sent, the scopes stay due for the next pass
+            st["fallback_sent"]["scopes"] = [l for l in st["fallback_sent"]["scopes"] if l not in labels]
+            log(home, now, f"fallback held: {target} is blocked ({', '.join(labels)})")
+            continue
+        for label, why in rows:
+            if why:
+                log(home, now, f"route: fallback {label} -> {target} ({why})")
+        text = fallback_text(since, snap, labels, target == manager)
+        ok, why = send(target, text)
+        log(home, now, f"fallback {FALLBACK_MIN} min to {target} ({', '.join(labels)}): " + ("sent: " if ok else f"NOT sent ({why}): ") + text)
 
 
 def is_blocked(snap, name, home):
