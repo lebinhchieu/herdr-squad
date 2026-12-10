@@ -7,14 +7,16 @@
   squad-start "<text>" --in-goal G --name N
       A scope inside goal G: scopes/N/ with `goal: G`. No Manager; the goal Manager runs it. Its watchdog wakes the scope's Team Lead.
   squad-start --resume NAME [--model M] [--effort E]
-      A new Manager for an existing scope or goal whose Manager is gone. Its files are not touched.
+      A new Manager for an existing scope or goal whose Manager is gone. Its files are not touched. A manual resume also starts the
+      home's watchdog unless one has a fresh heartbeat (ADR 0039).
 
 The name is the first ticket id in the text (SEC-04 -> sec04), else a short slug; --name overrides it.
 scope.md lines `model <role>: <model> <effort>` set a role's model for every spawn in that scope (flags and a recorded override win; settings and template lose).
 --model and --effort set the Manager's model and effort (default: the model and effort in settings/manager.json); it does not change the roles the Manager spawns.
 --dry-run prints the Manager's model and effort and where each came from (flag, recorded override on --resume, scope.md `model manager:` on --resume, squad settings, template).
-No watchdog starts here: a home's watchdog (bin/squad-watchdog) starts at the first non-Manager `squad-spawn` into it, or at
-`squad-watchdog sleep on` (see squad-spawn and the watchdog docstring). SQUAD_WATCHDOG=off starts none.
+A new scope or goal starts no watchdog here: a home's watchdog (bin/squad-watchdog) starts at the first non-Manager `squad-spawn` into it,
+or at `squad-watchdog sleep on` (see squad-spawn and the watchdog docstring). `--resume` is the exception: a manual resume starts the
+home's watchdog unless one is alive (ADR 0039); an automatic respawn (`squad-respawn`) never does. SQUAD_WATCHDOG=off starts none.
 Env: SQUAD_DIR (else the only squad in <git root>/.claude/squads, or --squad).
 """
 import argparse
@@ -275,6 +277,7 @@ def resume(squad, a):
             spawn += [f"--{key}", v]
     if a.dry_run:
         print("would run: " + " ".join(spawn[:6]) + " --prompt ...")
+        print("would start the watchdog unless one is alive")
         print_manager_defaults(squad, a, rec, resume_pin(squad, target), scope_md_models(target) if kind == "scope" else None)
         return
     r = subprocess.run([need_bash(), *spawn], env={**os.environ, "SQUAD_DIR": squad.as_posix()}, capture_output=True,
@@ -286,6 +289,8 @@ def resume(squad, a):
     except ValueError:
         tab = None
     name_workspace(a.resume)
+    if not watchdog_alive(target):  # a manual resume starts it; squad-respawn never does (ADR 0039). A goal home has no Team Lead.
+        start_watchdog(target, manager)  # checks SQUAD_WATCHDOG=off; a failure only warns
     print(json.dumps({"kind": kind, "name": a.resume, "dir": str(target), "manager": manager, "tab": tab}))
     print_board_command(squad, kind, a.resume)
 

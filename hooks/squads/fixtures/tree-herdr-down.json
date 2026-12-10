@@ -108,7 +108,7 @@
                 {
                   "id": "resume-session",
                   "label": "Resume session",
-                  "text": "cd /work/repo && SQUAD=plugin SQUAD_DIR=/work/repo/.claude/squads/plugin SQUAD_NAME=plugin-mgr-g1 SQUAD_ROLE=manager SQUAD_SCOPE='' GOAL_DIR=/work/repo/.claude/squads/plugin/goals/g1 claude --resume '<session>' --agent squad:manager --permission-mode auto",
+                  "text": "squad-watchdog ensure --home /work/repo/.claude/squads/plugin/goals/g1 && cd /work/repo && SQUAD=plugin SQUAD_DIR=/work/repo/.claude/squads/plugin SQUAD_NAME=plugin-mgr-g1 SQUAD_ROLE=manager SQUAD_SCOPE='' GOAL_DIR=/work/repo/.claude/squads/plugin/goals/g1 claude --resume '<session>' --agent squad:manager --permission-mode auto",
                   "changes": "starts",
                   "runs_by": "chieu",
                   "group": "yours",
@@ -377,7 +377,7 @@
                 {
                   "id": "resume-session",
                   "label": "Resume session",
-                  "text": "cd /work/repo && SQUAD=plugin SQUAD_DIR=/work/repo/.claude/squads/plugin SQUAD_NAME=plugin-mgr-g1 SQUAD_ROLE=manager SQUAD_SCOPE='' GOAL_DIR=/work/repo/.claude/squads/plugin/goals/g1 claude --resume '<session>' --agent squad:manager --permission-mode auto",
+                  "text": "squad-watchdog ensure --home /work/repo/.claude/squads/plugin/goals/g1 && cd /work/repo && SQUAD=plugin SQUAD_DIR=/work/repo/.claude/squads/plugin SQUAD_NAME=plugin-mgr-g1 SQUAD_ROLE=manager SQUAD_SCOPE='' GOAL_DIR=/work/repo/.claude/squads/plugin/goals/g1 claude --resume '<session>' --agent squad:manager --permission-mode auto",
                   "changes": "starts",
                   "runs_by": "chieu",
                   "group": "yours",
@@ -690,7 +690,7 @@
             {
               "id": "resume-session",
               "label": "Resume session",
-              "text": "cd /work/repo && SQUAD=plugin SQUAD_DIR=/work/repo/.claude/squads/plugin SQUAD_NAME=plugin-mgr-g1 SQUAD_ROLE=manager SQUAD_SCOPE='' GOAL_DIR=/work/repo/.claude/squads/plugin/goals/g1 claude --resume '<session>' --agent squad:manager --permission-mode auto",
+              "text": "squad-watchdog ensure --home /work/repo/.claude/squads/plugin/goals/g1 && cd /work/repo && SQUAD=plugin SQUAD_DIR=/work/repo/.claude/squads/plugin SQUAD_NAME=plugin-mgr-g1 SQUAD_ROLE=manager SQUAD_SCOPE='' GOAL_DIR=/work/repo/.claude/squads/plugin/goals/g1 claude --resume '<session>' --agent squad:manager --permission-mode auto",
               "changes": "starts",
               "runs_by": "chieu",
               "group": "yours",
@@ -829,7 +829,7 @@
             {
               "id": "resume-session",
               "label": "Resume session",
-              "text": "cd /work/repo && SQUAD=plugin SQUAD_DIR=/work/repo/.claude/squads/plugin SQUAD_NAME=plugin-mgr-fix SQUAD_ROLE=manager SQUAD_SCOPE=fix SCOPE_DIR=/work/repo/.claude/squads/plugin/scopes/fix claude --resume '<session>' --agent squad:manager --permission-mode auto",
+              "text": "squad-watchdog ensure --home /work/repo/.claude/squads/plugin/scopes/fix && cd /work/repo && SQUAD=plugin SQUAD_DIR=/work/repo/.claude/squads/plugin SQUAD_NAME=plugin-mgr-fix SQUAD_ROLE=manager SQUAD_SCOPE=fix SCOPE_DIR=/work/repo/.claude/squads/plugin/scopes/fix claude --resume '<session>' --agent squad:manager --permission-mode auto",
               "changes": "starts",
               "runs_by": "chieu",
               "group": "yours",

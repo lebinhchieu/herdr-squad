@@ -36,7 +36,7 @@ PLUGIN_ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 
 
 def _resume_text(i):
-    """`claude --resume` of the Manager's roster session, with the env and flags squad-spawn gave it.
+    """`claude --resume` of the Manager's roster session, with the env and flags squad-spawn gave it, after `squad-watchdog ensure`.
     i["manager"]: {name, session, home, kind (scope|goal), cwd, composed, settings, lean, rules} (squadtree.manager_of)."""
     m = i.get("manager") or {}
     session = m.get("session") or "<session>"
@@ -58,7 +58,8 @@ def _resume_text(i):
     if m.get("rules"):
         flags += ["--append-system-prompt-file", q(m["rules"])]
     cd = "cd %s && " % q(m["cwd"]) if m.get("cwd") else ""
-    return "%s%s%s claude %s" % (pre, cd, " ".join(env), " ".join(flags))
+    ensure = "squad-watchdog ensure --home %s && " % q(m.get("home") or i["home"])  # a manual resume gets a watchdog (ADR 0039)
+    return "%s%s%s%s claude %s" % (ensure, pre, cd, " ".join(env), " ".join(flags))
 
 
 def _board_text(i):

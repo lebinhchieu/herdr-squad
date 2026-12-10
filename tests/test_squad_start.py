@@ -90,21 +90,59 @@ class StartTest(unittest.TestCase):
             time.sleep(0.1)
         self.fail("the watchdog made no pass")
 
-    def test_squad_start_starts_no_watchdog_for_a_scope_a_goal_an_in_goal_scope_or_a_resume(self):  # AC1
+    def test_squad_start_starts_no_watchdog_for_a_scope_a_goal_or_an_in_goal_scope(self):
         self.env.pop("SQUAD_WATCHDOG")
-        calls = self.root / "herdr-calls.log"
-        f = self.root / "fakebin" / "herdr"
-        head, _ = f.read_text(encoding="utf-8").rsplit("exit 0\n", 1)
-        f.write_text(head + f'echo "$@" >> {calls.as_posix()}\nexit 0\n', encoding="utf-8", newline="\n")
-        for text, kind, name, extra in (("Task one", "scopes", "one", ()), ("goal: Big", "goals", "big", ()),
-                                        ("Tabs", "scopes", "s1", ("--in-goal", "big"))):
+        for text, name, extra in (("Task one", "one", ()), ("goal: Big", "big", ()), ("Tabs", "s1", ("--in-goal", "big"))):
             self.assertEqual(self.start(text, "--name", name, *extra).returncode, 0)
-        self.assertEqual(self.start("--resume", "one").returncode, 0)
         time.sleep(0.5)
         for home in (self.squad / "scopes" / "one", self.squad / "goals" / "big", self.squad / "scopes" / "s1"):
             self.assertFalse((home / "watchdog.state.json").exists(), home)
             self.assertFalse((home / "watchdog.log").exists(), home)
-        self.assertNotIn("--label watchdog", calls.read_text(encoding="utf-8") if calls.exists() else "")
+        self.assertNotIn("--label watchdog", self.herdr())
+
+    def watchdog_lines(self):
+        return [l for l in self.herdr().splitlines() if "--label watchdog" in l or "squad-watchdog" in l]
+
+    def test_resume_starts_the_watchdog_of_a_scope_and_of_a_goal_when_none_is_fresh(self):  # AC1
+        self.env.pop("SQUAD_WATCHDOG")
+        for text, base, name in (("Task one", "scopes", "one"), ("goal: Big", "goals", "big")):
+            self.start(text, "--name", name)
+            self.log.unlink(missing_ok=True)
+            r = self.start("--resume", name)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            home = self.squad / base / name
+            lines = self.watchdog_lines()
+            self.assertEqual(len(lines), 2, lines)
+            self.assertIn(f"tab create --cwd {home}", lines[0])
+            self.assertRegex(lines[1], rf"^pane run p-new .*squad-watchdog.* run --home .*{name} --manager t-mgr-{name}\b")
+            if base == "goals":
+                self.assertNotIn("--team-lead", lines[1])
+
+    def test_resume_starts_no_watchdog_when_one_is_fresh_or_off(self):  # AC2, AC3
+        self.env.pop("SQUAD_WATCHDOG")
+        self.start("Task one", "--name", "one")
+        home = self.squad / "scopes" / "one"
+        (home / "watchdog.state.json").write_text(json.dumps({"beat": time.time()}), encoding="utf-8")
+        self.log.unlink()
+        self.assertEqual(self.start("--resume", "one").returncode, 0)
+        self.assertEqual(self.watchdog_lines(), [])
+        (home / "watchdog.state.json").unlink()
+        self.env["SQUAD_WATCHDOG"] = "off"
+        self.assertEqual(self.start("--resume", "one").returncode, 0)
+        self.assertEqual(self.watchdog_lines(), [])
+
+    def test_a_herdr_failure_while_starting_the_watchdog_only_warns(self):  # AC3
+        self.env.pop("SQUAD_WATCHDOG")
+        self.start("Task one", "--name", "one")
+        f = self.root / "fakebin" / "herdr"
+        head, rest = f.read_text(encoding="utf-8").split("\n", 1)
+        f.write_text(head + '\n[[ "$*" == *"--label watchdog"* ]] && { echo boom >&2; exit 1; }\n' + rest, encoding="utf-8", newline="\n")
+        ok = self.start("--resume", "one")  # the fallback is a detached process: stop it again
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        self.addCleanup(self.stop, self.watchdog_pid(self.squad / "scopes" / "one"))
+        self.assertEqual(json.loads(ok.stdout)["manager"], "t-mgr-one")
+        self.assertEqual(len(ok.stdout.splitlines()), 1)
+        self.assertIn("watchdog tab not opened", ok.stderr)
 
     def test_model_flag_sets_the_managers_model_else_the_role_default_applies(self):
         self.assertEqual(self.start("Task one", "--name", "one", "--model", "opus", "--effort", "medium").returncode, 0)
@@ -287,6 +325,15 @@ class StartTest(unittest.TestCase):
         tpl.mkdir(parents=True)
         (tpl / "manager.json").write_text('{"model": "haiku", "effortLevel": "max"}', encoding="utf-8")
         self.assertEqual(self.dry_lines(*new), ["manager model: haiku (from template)", "manager effort: max (from template)"])
+
+    def test_resume_dry_run_says_it_would_start_the_watchdog_and_starts_nothing(self):  # AC4
+        self.env.pop("SQUAD_WATCHDOG")
+        (self.squad / "scopes" / "one").mkdir()
+        r = self.start("--resume", "one", "--dry-run")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("would start the watchdog unless one is alive", r.stdout.splitlines())
+        self.assertEqual(self.herdr(), "")
+        self.assertFalse((self.squad / "scopes" / "one" / "watchdog.state.json").exists())
 
     def test_resume_dry_run_shows_them_too_and_in_goal_has_no_manager_lines(self):
         (self.squad / "scopes" / "one").mkdir()
