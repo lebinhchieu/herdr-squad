@@ -14,9 +14,9 @@
 <!-- ticket 03 checks: Dev column filled; QA columns are theirs -->
 | AC | Dev: test or capture | QA whitebox: check | QA blackbox: check |
 |---|---|---|---|
-| AC1 | `CoachSettings.test_copy_check_apply_and_second_apply`: OK | | |
-| AC2 | `CoachSettings.test_both_files_differ_is_a_notice_and_writes_nothing`: OK | | |
-| AC3 | same test as AC1 (no-yes apply: exit 3, snapshot equal): OK | | |
-| AC4 | `CoachSettings.test_no_old_file_or_no_target_template_is_unchanged`: OK | | |
-| AC5 | AC1 test compares overlay and `skills/` bytes before and after: OK | | |
-| AC6 | files listed in Behaviour: OK; `## Changelog lines` present | | |
+| AC1 | `CoachSettings.test_copy_check_apply_and_second_apply`: OK | (QA whitebox fills) | (QA blackbox fills) |
+| AC2 | `CoachSettings.test_both_files_differ_is_a_notice_and_writes_nothing`: OK | (QA whitebox fills) | (QA blackbox fills) |
+| AC3 | same test as AC1 (no-yes apply: exit 3, snapshot equal): OK | (QA whitebox fills) | (QA blackbox fills) |
+| AC4 | `CoachSettings.test_no_old_file_or_no_target_template_is_unchanged`: OK | (QA whitebox fills) | (QA blackbox fills) |
+| AC5 | AC1 test compares overlay and `skills/` bytes before and after: OK | (QA whitebox fills) | (QA blackbox fills) |
+| AC6 | files listed in Behaviour: OK; `## Changelog lines` present | (QA whitebox fills) | (QA blackbox fills) |
