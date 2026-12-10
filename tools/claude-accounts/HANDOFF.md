@@ -58,6 +58,7 @@ Trigger is unchanged: the workspace default's 5h usage is `>=` the threshold (de
 
 **Rule (PO, E1): every off-default squad pane moves to the new account silently; only a pane with pending work is woken, once, after its workspace's batch is back.** A bare `--resume` sends no prompt, so an idle pane is not asked anything.
 
+- **Squad agents with a roster row are not moved this way:** see "squad agents respawn instead of resume" below.
 - **Move:** `cautoswitch` runs `cswitch` on each off-default squad pane, one after the other, at most `MAX_INFLIGHT` at once (see "Skipped panes" below). `cswitch` never wakes. It waits for `--until idle --until done`, so `/exit` is never typed into a `blocked` permission dialog; a pane that does not get idle/done in `CSWITCH_WAIT_MS` (2 min from `cautoswitch`, 10 min manual) is skipped, not exited.
 - **Pending work** is sampled by `cwake --mark` from the pane's session transcript (`~/.claude*/projects/<cwd>/<session>.jsonl`, last 200 lines), herdr `agent get` and `messages.jsonl`. A pane is pending when ANY of:
   1. **Cut off:** herdr says `blocked`, or the last assistant record is a `tool_use`, or a user record follows the last `end_turn`. Sampled by `cswitch`'s detached block right after the pane went idle/done and before `/exit`, so a pane that was only mid-turn when the tick started (it finishes its turn first) is not marked.
@@ -85,6 +86,25 @@ Trigger is unchanged: the workspace default's 5h usage is `>=` the threshold (de
 4. `grep -E 'wake|WAKE' ~/.claude-accounts/cswitch.log`: only panes that had pending work show `wake sent`; idle panes show nothing; your own panes never.
 5. Clause 2 live sample: from a squad pane (the sender) message a pane that is down during the batch (the send fails with "not reachable"). The marker is deleted at the wake and the `wake sent` line carries no reason, so prove clause 2 one of two ways: (a) any time after the batch (the transcript survives the wake), run `cwake --mark <sender pane> --clauses 2 --since <epoch of the first `-> account` line in cswitch.log>` and `cat ~/.claude-accounts/wake-pending/<sender pane>`: it must end in `failed-send`; then `rm` that marker, or the next tick wakes the sender again; or (b) after the real tick, read the sender's transcript for the failed `SendMessage` (`toolUseResult.success:false`) and check the sender's pane received the wake prompt while it had no cut-off turn or unanswered message (otherwise `wake sent` could come from clause 1 or 3). Report whether it fired.
 6. Rollback if wrong: restart `cautoswitch` with `CSWITCH_WAKE=off`.
+
+## Autoswitch: squad agents respawn instead of resume (built 2026-12-11)
+
+A resume replays the whole session on the new account with a cold cache. A squad agent is asked to write its notes and respawn instead. Manual `cswitch` and every pane without `SQUAD_NAME` still resume. **The live ask and the self-respawn are UNVERIFIED until a real switch** (tested with stubs only).
+
+- **Who is asked:** not Windows; `CSWITCH_RESPAWN` is not `off`; the pane has a home (`SCOPE_DIR`, else `GOAL_DIR`, else `SQUAD_DIR`) whose `roster.md` has a row for the name; `SQUAD_ROLE` is not `token-coach` (it may not run `squad-respawn`). Everyone else is resumed.
+- **The ask:** one `herdr agent prompt`: write `<home>/roles/<name>.notes.md` once no background work runs, then `squad-respawn <name>` (was working) or `squad-respawn <name> --lazy` (was idle or waiting). A `blocked` pane or one with background work (`tokens.bg`) is not asked and backs off. Asks and resumes together stay within `MAX_INFLIGHT`. While an ask is open the loop sleeps at most 60 s, and its workspace is not woken.
+- **Fallback to `cswitch` resume:** the agent is still on the old pane after `CSWITCH_NOTES_WAIT` seconds (default 600) and not `working`; its account is at 100% (5h or 7d) and it is not `working`; or it was respawned within the last hour and is off the same default again (loop guard, logged). A name that fell back is not asked again until it is back on its default.
+- **Required shell rc line:** a respawned pane gets the herdr server's environment, so `~/.bashrc` must set `CLAUDE_CONFIG_DIR` from the workspace default (`cdefault` prints it; account 1 = unset). `install.sh` never edits `.bashrc`. Without it the new session lands on the wrong account, is resumed, and `cswitch.log` says to check the line. For example:
+
+  ```bash
+  if [ -n "$HERDR_WORKSPACE_ID" ]; then
+    n=$(~/.claude-accounts/bin/cdefault)
+    if [ "$n" = 1 ]; then unset CLAUDE_CONFIG_DIR; else export CLAUDE_CONFIG_DIR="$HOME/.claude-$n"; fi
+  fi
+  ```
+
+- **Deploy:** a running `cautoswitch` keeps the old code: restart it after the merge, then run `cautoswitch --once --dry-run` (it logs `would ask` and prompts nothing). At the first real switch read `cswitch.log` (`asked:`, `respawned:`) and check the account of the new panes. A scope pinned to a plugin below 0.10.10 has no `--lazy`: that respawn fails and the pane is resumed. Rollback: restart with `CSWITCH_RESPAWN=off`.
+- **State** is in memory: a restart may ask a pane once more (the ask says to ignore it when already on the new account).
 
 ## Skipped panes: background work, prompts, stuck panes (built 2026-11-04)
 
