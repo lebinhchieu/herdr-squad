@@ -1510,7 +1510,7 @@ class SpawnSkillsTest(_GateBase):
 
     def setUp(self):
         super().setUp()
-        version = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
+        version = self.version = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
         self.rt = self.squad / "_runtime" / f"{version}-{'a' * 12}"
         for d in (".claude-plugin", "templates"):
             shutil.copytree(ROOT / d, self.rt / d)
@@ -1623,6 +1623,40 @@ class SpawnSkillsTest(_GateBase):
         self.assertFalse(self.log.exists())
         self.assertFalse((self.scope / "labels").exists())
         self.assertFalse(self.folder.exists())
+
+    def stale_override(self):
+        """Plugin skill `sq-pin` plus a squad copy whose squad-base is not the plugin hash."""
+        self.skill(self.pset, "sq-pin")
+        self.skill(self.squad / "skills", "sq-pin")
+        md = self.squad / "skills" / "sq-pin" / "SKILL.md"
+        md.write_text(md.read_text(encoding="utf-8").replace("squad-roles", "squad-base: 00000000\nsquad-roles"),
+                      encoding="utf-8")
+        return md
+
+    def upgrade(self, *args):
+        return subprocess.run([sys.executable, str(ROOT / "bin" / "squad-process"), "upgrade", *args,
+                               "--squad-dir", str(self.squad), "--plugin-root", str(self.rt),
+                               "--old-root", str(self.rt), "--new-pin", f"{self.version} {'a' * 40}"],
+                              env=self.env, text=True, encoding="utf-8", capture_output=True, timeout=30)
+
+    def test_a_stale_override_refuses_the_spawn_and_upgrade_lists_it_then_keep_delivers_it(self):  # 06 AC1, AC3, AC4
+        md = self.stale_override()
+        r = self.run_dev()
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertIn("sq-pin: stale squad copy", r.stderr)
+        self.assertFalse(self.log.exists())
+        self.assertFalse((self.scope / "labels").exists())
+        self.assertFalse(self.folder.exists())
+        c = self.upgrade("--check")
+        self.assertIn("sq-pin", c.stdout + c.stderr)
+        self.assertIn("stale", c.stdout + c.stderr)
+        a = self.upgrade("--apply", "--resolve", "sq-pin=keep", "--yes")
+        self.assertEqual(a.returncode, 0, a.stdout + a.stderr)
+        r = self.run_dev()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.delivered(), ["sq-pin"])
+        self.assertEqual((self.folder / ".claude" / "skills" / "sq-pin" / "SKILL.md")
+                         .read_text(encoding="utf-8").splitlines()[-1], f"from {md.parent.parent}")
 
 
 @unittest.skipUnless(subprocess.run(["git", "cat-file", "-e", BASE_SHA], capture_output=True).returncode == 0,
