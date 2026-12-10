@@ -24,7 +24,7 @@ exit 2
 
 `bin/squad-process lint` on the repo as built: no output, exit 0. The same with `--squad-dir` on a copy of this squad's `process.local.md` and `settings/`: exit 0.
 
-A missing `when_to_use` passes (it is optional); an empty or multi-line one fails (AC2 as the Tech Lead fixed it).
+A missing `when_to_use` passes (it is optional); an empty or multi-line one fails (AC2 as the Tech Lead fixed it; `test_lint_writing_checks_read_prose_not_code` lints such a skill clean).
 
 Tests:
 

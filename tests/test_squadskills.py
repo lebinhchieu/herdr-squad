@@ -207,7 +207,7 @@ class SkillsTest(unittest.TestCase):
                 for sub in (self.pset, folder, self.squad / "settings"):
                     shutil.rmtree(sub, ignore_errors=True)
                 make()
-                self.assert_one_error("sq-ba" if check != "L2" else "sq-Bad", needle)
+                self.assert_one_error("sq-bad" if check != "L2" else "sq-Bad", needle)
 
     def test_lint_writing_checks_read_prose_not_code(self):  # 04 AC5
         path = self.skill(self.pset, "sq-one") / "SKILL.md"
