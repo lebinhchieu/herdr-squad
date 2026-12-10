@@ -26,7 +26,9 @@ Tests:
 | `python3 tests/test_utf8_helpers.py` | Ran 14, OK |
 | `python3 tests/test_instructions.py` | Ran 16, OK |
 | `python3 -m unittest discover -s tests -p test_squad_watchdog.py` | Ran 121, OK |
-| every `test_*.py` hit by the T2 greps | Ran 2167, 1 failure, 5 skipped |
+| `python3 -m unittest` in `tests/` (all of `tests/`, a superset of the T2 grep hits) | Ran 2167, 1 failure, 5 skipped |
 | `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest test_squadinbox` (in `tests/`) | Ran 59, OK |
 
 The one failure was `test_squadinbox` `test_no_pyc`: it found the `bin/__pycache__` that the same run's imports had written. With that folder removed, the file passes. The diff adds no skip.
+
+The 2167-test run came from an empty module list, so unittest discovered everything. It is not the suite owner's final-sha run: no `run_suite.py`, no receipt.
