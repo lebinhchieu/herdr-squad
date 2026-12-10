@@ -54,6 +54,7 @@ RESPAWNED = {}  # name -> (time the new pane was seen, asked account)
 OLD_PANES = {}  # pane a respawned name left behind, while still listed -> name: never cswitched
 FRESH = {}  # pane of a respawned session -> workspace: no wake mark, it has nothing cut off
 FIRST_ASK = {}  # workspace -> time of its first ask whose batch is not back yet
+HELD = {}  # workspace -> last time an open ask held its wake step: its markers do not age meanwhile
 
 
 def log(msg):
@@ -237,7 +238,8 @@ def check_asks(panes, target, use):
     now = time.time()
     wait = float(os.environ.get("CSWITCH_NOTES_WAIT", "600"))
     for pane, name in list(OLD_PANES.items()):
-        if panes.get(pane, ("",))[0] != name:
+        # pinned only while another pane carries the name: a failed respawn leaves the old pane as the only one
+        if panes.get(pane, ("",))[0] != name or not any(p != pane and v[0] == name for p, v in panes.items()):
             del OLD_PANES[pane]
     for name, acct, ws in panes.values():
         if acct == target[ws]:
@@ -424,8 +426,11 @@ def wake_step(panes, target, back):
     """After the per-pane loop: expire old markers, then wake each marked pane that is back on its workspace's
     default, once its workspace has no cswitch in flight. `back` = panes known to be on target.
     A pane that failed or is still running keeps its marker and is not woken (the others are not held up)."""
+    for a in ASKS.values():
+        HELD[a[1]] = time.time()
     for pane, (epoch, name, _) in markers().items():
-        if time.time() - epoch > MARKER_MAX_AGE:
+        held = HELD.get(panes.get(pane, ("", "", None))[2], 0)
+        if time.time() - max(epoch, held) > MARKER_MAX_AGE:
             os.remove(marker_file(pane))
             log(f"wake marker of {name}({pane}) older than 30 min; deleted unsent")
     gap = float(os.environ.get("CSWITCH_WAKE_GAP", "3"))
@@ -447,7 +452,8 @@ def wake_step(panes, target, back):
             run_bin("cwake", p, *(["--old", old, "--new", target[ws]] if old else []))
         # Kept until the whole batch is back, so a resume deferred past this step still counts from the first ask;
         # an old or stuck pane must not keep it for ever.
-        if wp <= back or time.time() - FIRST_ASK.get(ws, 0) >= MARKER_MAX_AGE:
+        # never while a cswitch result is awaited: its pane has no claude process for a moment and is not in wp
+        if not INFLIGHT and (wp <= back or time.time() - FIRST_ASK.get(ws, 0) >= MARKER_MAX_AGE):
             FIRST_ASK.pop(ws, None)
             for p in wp:
                 FRESH.pop(p, None)

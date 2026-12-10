@@ -15,6 +15,7 @@ import json
 import os
 import py_compile
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -686,6 +687,12 @@ class WakeTest(Base):
         self.assertEqual([p for p, _ in self.prompts()], ["p1", "p2"])
         self.assertEqual(self.switch_calls(), [])
         self.assertEqual(mod.pause(300), 300)
+        # a failed respawn leaves only the old pane: it is moved, not left pinned
+        pids = self.e.stub / "pids"
+        for pid in pids.read_text(encoding="utf-8").split()[-1:]:
+            os.kill(int(pid), signal.SIGKILL)
+        self.tick(mod=mod)
+        self.assertEqual(self.switch_calls(), ["3 p1"])
         old.kill()
         old.wait()
 
