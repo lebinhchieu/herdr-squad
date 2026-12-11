@@ -3,7 +3,7 @@
 Aim: Put the three follow-up tickets in the tracker
 Estimate: 15m
 Depends on: 04
-Status: ready
+Status: ready-for-agent
 
 Chieu asked for these tickets (E6, calls 2 and 3); he works on them in another session.
 
