@@ -1,3 +1,17 @@
+## v45 — 2026-12-12
+
+Plugin 0.12.2. On native Windows the `bin/` commands start from PowerShell. No rule changes.
+
+added:
+- A `.cmd` launcher next to each command in `bin/` (hook scripts have none). why: `squad-start` typed in a PowerShell herdr tab opened the Windows "Open with" dialog, because the script has no extension.
+- `bin/squadbash.py`: the launchers of the bash commands run them with Git's bash. why: a bare `bash` in PowerShell can be the WSL launcher.
+- A test that fails when a command has no launcher. why: a new command would open the dialog again.
+
+changed:
+- ADR 0011 and the README: PowerShell is supported for starting commands; the scripts still run in Git Bash. why: the ADR said PowerShell was not a target.
+
+Deploy (Chieu): merge. A folder marketplace reads the new version at the next session; any other install needs `claude plugin update`. No re-pin and no `/squad:squad-process-update` run is needed. Rollback: revert the merge.
+
 ## v44 — 2026-12-11
 
 Plugin 0.12.1. Goal plugin-followups, scope team-switch: an account switch moves a squad team together, notes are saved before the computer sleeps, and a lazily respawned role is shown the messages it missed. No rule changes.
