@@ -122,10 +122,19 @@ def iter_records(path):
         yield from _file_records(sub, True)
 
 
+def context_of(usage):
+    """The context size of one `usage` dict: input + cache read + cache creation. After an advisor call those top-level
+    numbers add up both passes of the main model, so with more than one `message` entry in `iterations` the last one is
+    the context. An `advisor_message` entry is the advisor's own context and never counts."""
+    its = usage.get("iterations")
+    passes = [i for i in its if isinstance(i, dict) and i.get("type") == "message"] if isinstance(its, list) else []
+    u = passes[-1] if len(passes) > 1 else usage
+    return sum(u.get(f, 0) for f in TOKEN_FIELDS[:3])
+
+
 def read_session(path):
     """Per-turn rows of a session and of its subagents/*.jsonl (flagged side), plus the compaction count of the session itself.
-    A message spans several lines whose usage only grows: keep the max per field.
-    After an advisor call the top-level usage adds up both passes of the main model: `ctx` is then the last pass alone."""
+    A message spans several lines whose usage only grows: keep the max per field."""
     turns = {}
     boundaries = summaries = 0
     for o in read_lines(path):  # compaction markers may carry no timestamp, so they are counted off the raw lines
@@ -141,14 +150,13 @@ def read_session(path):
         t["side"] = t["side"] and r["side"]
         for f in TOKEN_FIELDS:
             t[f] = max(t[f], u.get(f, 0))
-        its = u.get("iterations")
-        passes = [i for i in its if isinstance(i, dict) and i.get("type") == "message"] if isinstance(its, list) else []
-        if len(passes) > 1:  # an advisor_message entry is the advisor's own context and never counts
-            t["last_pass"] = max(t.get("last_pass", 0), sum(passes[-1].get(f, 0) for f in TOKEN_FIELDS[:3]))
+        if "iterations" in u:
+            t["iterations"] = u["iterations"]
         if "ts" not in t or r["dt"] >= t["ts"]:
             t.update(ts=r["dt"], model=r["model"], effort=r["effort"])
     for t in turns.values():
-        t["ctx"] = t.pop("last_pass", None) or sum(t[f] for f in TOKEN_FIELDS[:3])
+        t["ctx"] = context_of(t)
+        t.pop("iterations", None)
         t["write"], t["out"] = t["cache_creation_input_tokens"], t["output_tokens"]
     rows = sorted(turns.values(), key=lambda t: t["ts"])
     # one compaction may leave both a boundary and a summary line

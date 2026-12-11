@@ -31,7 +31,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import squadio  # noqa: E402
-from squadtranscript import TOKEN_FIELDS, agent_sessions, find_transcript, is_expiry, read_lines, read_session  # noqa: E402
+from squadtranscript import agent_sessions, context_of, find_transcript, is_expiry, read_lines, read_session  # noqa: E402
 
 LINE = 600_000               # [COST-3]: one fixed respawn line for every session (Chieu, 2026-11-28)
 ACTION_TOOLS = ("Edit", "Write", "NotebookEdit", "SendMessage")  # a call that edits, writes or sends a message
@@ -77,7 +77,7 @@ def first_turns(path):
             ctx[mid] = 0
         if first is None and isinstance(m.get("content"), list) and any(is_action(b) for b in m["content"]):
             first = mid
-        ctx[mid] = max(ctx[mid], sum(m["usage"].get(f, 0) for f in TOKEN_FIELDS[:3]))
+        ctx[mid] = max(ctx[mid], context_of(m["usage"]))
     return {"start": ctx[order[0]] if order else None, "first_action": None if first is None else ctx[first],
             "act_turn": None if first is None else order.index(first) + 1}
 
