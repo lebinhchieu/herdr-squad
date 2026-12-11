@@ -172,21 +172,62 @@ def roster_get(roster, name):
             return cell("Role"), cell("Scope"), cell("Session")
 
 
+def mtime_ns(path):
+    try:
+        return os.stat(path).st_mtime_ns
+    except OSError:
+        return None
+
+
+def remove_stale_lock(lock, stamp):
+    """Remove the lock that still carries `stamp`, behind a second mkdir so one waiter does it at a time: of two at once,
+    the later removes the fresh lock of the earlier. False when another waiter is at it; OSError when the lock cannot be
+    removed."""
+    guard = f"{lock}.break"
+    try:
+        os.mkdir(guard)
+    except (FileExistsError, PermissionError):  # PermissionError: Windows, while the last waiter removes it
+        return False
+    try:
+        if mtime_ns(lock) == stamp:
+            with contextlib.suppress(FileNotFoundError):
+                os.rmdir(lock)
+    finally:
+        with contextlib.suppress(OSError):
+            os.rmdir(guard)
+    return True
+
+
 @contextlib.contextmanager
 def roster_lock(roster):
-    """The directory `<roster>.lock`, made with mkdir so it works on every platform. A lock still there after
-    ROSTER_WAIT (its holder was killed) is removed and the caller goes on, as bin/squad-respawn does for its log."""
+    """The directory `<roster>.lock`, made with mkdir so it works on every platform. A waiter removes a lock only after
+    it sat unchanged for ROSTER_WAIT (its holder was killed), then takes it. It goes on without one only when the lock
+    cannot be removed or made."""
     lock, held = f"{roster}.lock", False
-    end = time.monotonic() + ROSTER_WAIT
+    seen, end = None, time.monotonic() + ROSTER_WAIT
     while not held:
         try:
             os.mkdir(lock)
             held = True
-        except (FileExistsError, PermissionError):  # PermissionError: Windows, while the holder removes it
-            if time.monotonic() >= end:
-                with contextlib.suppress(OSError):
-                    os.rmdir(lock)
-                break
+        except OSError:
+            stamp = mtime_ns(lock)
+            if stamp != seen:  # another holder: its ROSTER_WAIT starts now
+                seen, end = stamp, time.monotonic() + ROSTER_WAIT
+                continue
+            late = time.monotonic() - end
+            if late >= 0:
+                if stamp is None:  # no lock there for ROSTER_WAIT and still no mkdir: it cannot be made
+                    break
+                try:
+                    if remove_stale_lock(lock, stamp):
+                        continue
+                except OSError:  # not a directory, not empty, no permission
+                    break
+                if late >= 2 * ROSTER_WAIT:
+                    break
+                if late >= ROSTER_WAIT:  # the guard of a waiter killed while removing
+                    with contextlib.suppress(OSError):
+                        os.rmdir(f"{lock}.break")
             time.sleep(0.02)
     try:
         yield

@@ -231,6 +231,17 @@ class UsageTest(UsageBase):
         self.assertIn("| dev-1 | new |", roster.read_text(encoding="utf-8"))
         self.assertEqual(os.listdir(self.squad), ["roster.md"])
 
+    def test_set_session_keeps_every_row_of_calls_waiting_on_a_left_behind_lock(self):
+        roster = self.locked_roster()
+        calls = [subprocess.Popen(winlaunch.command(SCRIPT, "--set-session", f"a{i}", f"s{i}"),
+                                  env=winlaunch.env_for(self.env)) for i in range(12)]
+        for p in calls:
+            self.addCleanup(p.kill)
+        self.assertEqual([p.wait(timeout=30) for p in calls], [0] * 12)
+        rows = [[c.strip() for c in l.split("|")[1:3]] for l in roster.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(sorted(r for r in rows if r[0].startswith("a")), sorted([f"a{i}", f"s{i}"] for i in range(12)))
+        self.assertEqual(os.listdir(self.squad), ["roster.md"])
+
     def test_set_session_retries_a_replace_a_reader_blocks(self):
         roster = self.locked_roster()
         (self.squad / "roster.md.lock").rmdir()
