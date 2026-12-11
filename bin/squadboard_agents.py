@@ -26,8 +26,8 @@ STATUSES = ("working", "idle", "blocked")
 ALIASES = {"done": "idle"}  # herdr `done` = a turn finished, waiting for input (seen live); a new word stays "unknown"
 
 
-def parse_herdr(text):
-    """herdr `agent list` JSON text -> ({name: {status, pane_id, cwd[, bg]}}, None) or (None, reason). Pure."""
+def parse_herdr(text, ids=False):
+    """herdr `agent list` JSON text -> ({name: {status, pane_id, cwd[, bg]}}, None) or (None, reason). `ids`: also session and workspace_id when herdr gives them. Pure."""
     try:
         o = json.loads(text)
         if not isinstance(o, dict):
@@ -50,6 +50,11 @@ def parse_herdr(text):
             bg = tokens.get("bg") if isinstance(tokens, dict) else None
             if isinstance(bg, str) and bg:
                 row["bg"] = bg  # herdr-bg's background-shell token (`⏵ 1 shell`); never parsed, the watchdog counts any text
+            session = a.get("agent_session")
+            extra = (("session", session.get("value") if isinstance(session, dict) else None), ("workspace_id", a.get("workspace_id")))
+            for key, v in extra if ids else ():
+                if isinstance(v, str) and v:
+                    row[key] = v
             out[str(a["name"])] = row
     return out, None
 
@@ -59,14 +64,14 @@ def fetch(sel):
     f = sel.get("herdr_json")
     try:
         if f:
-            return parse_herdr(Path(f).read_text(encoding="utf-8", errors="replace"))
+            return parse_herdr(Path(f).read_text(encoding="utf-8", errors="replace"), sel.get("ids", False))
         r = subprocess.run(["herdr", "agent", "list"], capture_output=True, text=True, encoding="utf-8",
                            errors="replace", timeout=TIMEOUT_S)
     except FileNotFoundError:
         return None, NOT_RUNNING if f is None else "herdr file missing"
     except (OSError, ValueError, subprocess.SubprocessError):
         return None, NOT_RUNNING if f is None else "herdr file unreadable"
-    got, why = parse_herdr(r.stdout)
+    got, why = parse_herdr(r.stdout, sel.get("ids", False))
     if got is None and r.returncode != 0 and why == "herdr answered badly":
         why = NOT_RUNNING
     return got, why

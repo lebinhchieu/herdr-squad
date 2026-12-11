@@ -64,7 +64,21 @@ the watchdog suspends the computer once, when no agent anywhere on this machine 
 SQUAD_WATCHDOG_SLEEP_AFTER minutes (default 5), for any reason and whatever the tickets say (the whole `herdr agent
 list`: other squads run here too). The log line names the reason: `all tickets passed` (every ticket of the home, for a goal
 of its scopes, is passed or later), `team idle with open tickets`, or `team idle` when the home has no ticket. It logs
-`sleep pc`, switches itself off (one shot: a wake-up does not sleep again), then runs the suspend command. Nothing is retired. Suspend command by host: WSL powershell SetSuspendState, Linux `systemctl
+`sleep pc`, switches itself off (one shot: a wake-up does not sleep again), then runs the suspend command. Nothing is retired.
+Notes phase before the suspend (a sleep that falls due first lets the large agents save their notes; the pass where it falls due
+sends no nudge, wake or cold prompt). Found: every agent of `herdr agent list` whose session id is the `Session` of a not retired
+row of a scope or goal roster.md in a `.claude/squads/` at or above its cwd. Asked (one prompt, starting `SLEEP: `: write
+<home>/roles/<name>.notes.md now): found, idle, no background shell, context over COLD_CTX; skipped with one `sleep: skipped` line:
+blocked, out of quota (its last main-thread assistant record is a `rate_limit` API error), its home under switch.hold, small
+context. Nobody to ask: suspend at once. During the phase sleep.hold (`names: []`, `owner` = this home, 900 s, refreshed each
+pass) is in this home and every found home; a watchdog that sees another owner's active sleep.hold there does nothing. Once an
+asked agent is idle with notes newer than its prompt, `squad-respawn <name> --lazy` runs with its home's dirs and its herdr
+workspace (not when the roster's session changed). Suspend when nobody asked is left, or SQUAD_WATCHDOG_SLEEP_NOTES_S (600) seconds
+after the first prompt (`sleep: not saved:` names the rest); the holds are removed first, and watchdog.sleep is switched off in
+every found home too. Abort (holds removed, quiet time starts again): the switch goes off, an agent that was not asked works or
+has a background shell, or an asked one not yet respawned gets new work. State: sleep_notes in watchdog.state.json.
+A phase with a gap of over 5 minutes between passes (the computer slept meanwhile) is dropped.
+Suspend command by host: WSL powershell SetSuspendState, Linux `systemctl
 suspend`, macOS `pmset sleepnow`, Windows `rundll32.exe powrprof.dll,SetSuspendState 0,1,0`; SQUAD_WATCHDOG_SLEEP_CMD
 (a shell command) replaces it (tests use it).
 
@@ -83,10 +97,10 @@ never touched. A pending prompt is dropped as stale (`stale prompt dropped`) whe
 prompted (the entry's `session`), or that session got another prompt since; notes written then are no answer.
 Hold: while <home>/switch.hold or sleep.hold is active (squadhold.py; a goal home: in any of its scopes too), the team waits
 on purpose. No cold-cache prompt, respawn or notice (pending prompts are dropped), no nudge, WAKE, fallback, blind or unsent
-message; nothing is marked sent, so what is still due goes out afterwards. Sleep-when-idle is unchanged. Log lines start
+message; nothing is marked sent, so what is still due goes out afterwards. Sleep-when-idle still runs (see above). Log lines start
 `hold: `. State: <home>/watchdog.cold.json; log lines start `cold-cache:`.
 Env: SQUAD_WATCHDOG_INTERVAL (seconds between passes, default 60), SQUAD_WATCHDOG_SLEEP_AFTER, SQUAD_WATCHDOG_SLEEP_CMD,
-SQUAD_WATCHDOG_BG_MAX (minutes a background shell counts as working, default 60, 0 = off), SQUAD_DIR / SCOPE_DIR / GOAL_DIR (default --home).
+SQUAD_WATCHDOG_BG_MAX (minutes a background shell counts as working, default 60, 0 = off), SQUAD_WATCHDOG_SLEEP_NOTES_S (600), SQUAD_DIR / SCOPE_DIR / GOAL_DIR (default --home).
 Cold cache env: SQUAD_WATCHDOG_COLD=0 (off), SQUAD_WATCHDOG_COLD_IDLE_MIN (55), SQUAD_WATCHDOG_COLD_CTX (50000),
 SQUAD_WATCHDOG_COLD_PROMPTS (2), SQUAD_WATCHDOG_COLD_RETRY_S (120); a bad value means the default.
 """
@@ -118,6 +132,9 @@ NUDGES = (5, 15)            # minutes of an idle spell
 FALLBACK_MIN = 20           # a goal home nudges a scope's Team Lead after this long, when the scope's own watchdog did not
 BG_MAX_MIN = 60            # minutes a background-shell token counts as working
 SLEEP_AFTER_MIN = 5         # minutes the whole machine must be quiet before the PC sleeps
+SLEEP_NOTES_S = 600         # the notes phase before a sleep ends this long after the first prompt at the latest
+SLEEP_HOLD_S = 900          # how long a written sleep.hold stands without a refresh
+SLEEP_STALE_S = 300         # an open notes phase with a longer gap between passes (or 3 intervals) is dropped
 INTERVAL_S = 60
 POD_GONE_MIN = 30           # minutes every pod agent has been gone (tickets open) before the watchdog stops
 OPEN = {"ready", "building", "returned", "handed in", "checking", "in progress"}
@@ -315,8 +332,12 @@ def bg_max_s():
 
 def cold_num(name, default):
     """Env SQUAD_WATCHDOG_COLD_<name> as a number; empty, not a number or negative -> the default."""
+    return env_num("SQUAD_WATCHDOG_COLD_" + name, default)
+
+
+def env_num(var, default):
     try:
-        v = float(os.environ.get("SQUAD_WATCHDOG_COLD_" + name) or default)
+        v = float(os.environ.get(var) or default)
     except ValueError:
         return default
     return v if 0 <= v < float("inf") else default
@@ -352,7 +373,7 @@ def snapshot(home, herdr_json=None):
     """{ok, why, machine_working, agents: [{name, role, scope, owns, state}], tickets: [{scope, id, status}]}. state:
     working | idle | blocked | unknown (herdr gave a word we do not know) | gone (not in herdr) | retired (roster says so).
     One agent per name. machine_working: any agent of the whole herdr list (not only this squad) is working."""
-    got, why = agents_mod.fetch({"herdr_json": herdr_json} if herdr_json else {})
+    got, why = agents_mod.fetch({"ids": True, **({"herdr_json": herdr_json} if herdr_json else {})})
     agents, tickets, seen = [], [], {}
     names = set()
     for label, h in scope_homes(home):
@@ -380,7 +401,7 @@ def snapshot(home, herdr_json=None):
     bg = {n: i["bg"] for n, i in (got or {}).items() if i["status"] == "idle" and i.get("bg")}  # whole herdr list
     goal_home = is_goal_home(home)
     return {"ok": got is not None, "why": why, "machine_working": machine, "bg": bg,
-            "herdr": {n: i["status"] for n, i in (got or {}).items()}, "agents": agents, "tickets": tickets,
+            "herdr": {n: i["status"] for n, i in (got or {}).items()}, "list": got or {}, "agents": agents, "tickets": tickets,
             "goals": read_goals(home) or None, "own": home.name,  # None: no file or no row = no goals recorded
             "goal_home": goal_home, "scope_dirs": {l: str(h) for l, h in scope_homes(home)[1:]} if goal_home else {}}
 
@@ -733,7 +754,7 @@ def last_turn(session):
 
 
 def new_work(session, since):
-    """Did the main thread of `session` get, after `since`, a prompt that is not the cold-cache one? Only a record with an
+    """Did the main thread of `session` get, after `since`, a prompt that is not the watchdog's cold-cache or sleep one? Only a record with an
     `origin.kind` counts (a typed, peer, task or plugin message): a tool result, a system reminder and a skill body have none."""
     path = squadtranscript.find_transcript(session) if session else None
     for o in squadtranscript.read_lines(path) if path else ():
@@ -754,7 +775,7 @@ def new_work(session, since):
             ts = squadtranscript.parse_ts(o["timestamp"]).timestamp()
         except (KeyError, TypeError, ValueError, AttributeError):
             continue
-        if ts > since and not str(body or "").startswith("COLD CACHE: "):
+        if ts > since and not str(body or "").startswith(("COLD CACHE: ", "SLEEP: ")):
             return True
     return False
 
@@ -773,6 +794,211 @@ def drop_pending(home):
         e.pop("session", None)
     if pending:
         write_cold(home, cold)
+
+
+def sleep_notes_s():
+    return env_num("SQUAD_WATCHDOG_SLEEP_NOTES_S", SLEEP_NOTES_S)
+
+
+def home_dirs_above(cwd):
+    """The scope and goal homes (they hold a roster.md) of every `.claude/squads/` at or above `cwd`."""
+    out = []
+    for d in (Path(cwd), *Path(cwd).parents):
+        for kind in ("scopes", "goals"):
+            out += sorted(r.parent for r in d.glob(f".claude/squads/*/{kind}/*/roster.md"))
+    return out
+
+
+def squad_agents(listed):
+    """The herdr agents whose name and session a roster row of a squad above their cwd holds (retired rows left out):
+    {name: {home, session, workspace, status, bg}}. The name too: `squad-respawn <name>` replaces whoever carries it."""
+    found = {}
+    for name, a in listed.items():
+        session, cwd = a.get("session"), a.get("cwd")
+        if not (session and isinstance(cwd, str) and cwd):
+            continue
+        for h in home_dirs_above(cwd):
+            if any(r["name"] == name and r["session"] == session and r["status"].lower() not in RETIRED for r in active.roster_rows(h)):
+                found[name] = {"home": h.resolve(), "session": session, "workspace": a.get("workspace_id"),
+                               "status": a["status"], "bg": a.get("bg")}
+                break
+    return found
+
+
+def out_of_quota(session):
+    """The last main-thread assistant record of the session is a `rate_limit` API error."""
+    path = squadtranscript.find_transcript(session)
+    last = None
+    for o in squadtranscript.read_lines(path) if path else ():
+        if o.get("type") == "assistant" and not o.get("isSidechain"):
+            last = o
+    return bool(last and last.get("isApiErrorMessage") is True and last.get("error") == "rate_limit")
+
+
+def switch_held(home, now):
+    return any(h["file"].name == "switch.hold" for h in squadhold.holds(home, now))
+
+
+def sleep_skip(a, now):
+    """Why the found agent `a` is not asked to save notes, or None."""
+    if a["status"] != "idle":
+        return a["status"]
+    if a["bg"]:
+        return "background shell"
+    if switch_held(a["home"], now):
+        return "account switch hold"
+    if out_of_quota(a["session"]):
+        return "out of quota"
+    turn = last_turn(a["session"])
+    if turn is None:
+        return "no transcript"
+    return f"small context, ctx {turn[1] // 1000}k" if turn[1] <= cold_num("CTX", COLD_CTX) else None
+
+
+def write_sleep_holds(homes, owner, until):
+    for h in homes:
+        tmp = Path(h) / f"sleep.hold.{os.getpid()}.tmp"
+        with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(json.dumps({"until": until, "names": [], "owner": owner}) + "\n")
+        os.replace(tmp, Path(h) / "sleep.hold")
+
+
+def drop_sleep_holds(homes, owner):
+    """Removes the sleep.hold this watchdog wrote; another owner's stays."""
+    for h in homes:
+        if any(x["file"].name == "sleep.hold" and x["owner"] == owner for x in squadhold.holds(h, 0)):
+            (Path(h) / "sleep.hold").unlink(missing_ok=True)
+
+
+def sleep_pass(home, snap, st, events, now, send, respawn_fn, beat):
+    """The notes phase before a sleep (see the module docstring). `st` is changed in place; st["sleep_notes"] holds an open phase.
+    -> (suspend, silent): suspend = None, or (minutes the machine was quiet, found homes) when the computer is to sleep now;
+    silent: send nothing else in this pass."""
+    started = time.monotonic()
+    owner = str(home.resolve())
+
+    def clock():  # `now` plus what this pass has taken: a respawn blocks for up to COLD_RESPAWN_TIMEOUT_S
+        return now + time.monotonic() - started
+
+    def say(text):
+        log(home, now, "sleep: " + text)
+
+    phase = st.get("sleep_notes")
+    stale_after = max(SLEEP_STALE_S, 3 * env_num("SQUAD_WATCHDOG_INTERVAL", INTERVAL_S))
+    if phase is not None and not 0 <= now - phase["last"] <= stale_after:  # a gap (the computer slept?): never suspend on it
+        drop_sleep_holds(phase["homes"], owner)
+        del st["sleep_notes"]
+        phase = None
+        say("notes phase dropped (stale)")
+
+    if phase is None:
+        due = next((e for e in events if e[0] == "sleep"), None)
+        if due is None:
+            return None, False
+        minutes = due[1]
+        found = squad_agents(snap["list"])
+        homes = [str(h) for h in dict.fromkeys([home.resolve(), *(a["home"] for a in found.values())])]
+        if not found:
+            return (minutes, homes), True
+        def other_owner():
+            return next((x for h in homes for x in squadhold.holds(h, now) if x["file"].name == "sleep.hold" and x["owner"] != owner), None)
+
+        other = other_owner()
+        if other:
+            log(home, now, f"sleep due: {clean(str(other['file']), 4096)} belongs to {clean(other['owner'], 4096)}; nothing done")
+            return None, True
+        log(home, now, f"sleep due: nobody on this machine has worked for {minutes} min; large agents save their notes first")
+        ask = {}
+        for name, a in found.items():
+            why = sleep_skip(a, now)
+            if why:
+                say(f"skipped {clean(name, 60)} ({why})")
+            else:
+                ask[name] = a
+        if not ask:
+            return (minutes, homes), True
+        if other_owner():  # it started its phase while the transcripts were read
+            return None, True
+        phase = {"since": now - minutes * 60, "first": now, "last": now, "homes": homes, "asked": {}}
+        write_sleep_holds(homes, owner, now + SLEEP_HOLD_S)
+        for name, a in ask.items():
+            notes = clean(str(a["home"] / "roles" / f"{name}.notes.md"), 4096)
+            ok, why = send(name, f"SLEEP: {clean(name, 60)}, the computer sleeps soon. Write {notes} now (NOTE-1), one turn, "
+                                 "nothing else; you are restarted afterwards.")
+            if ok:
+                phase["asked"][name] = {"home": str(a["home"]), "session": a["session"],
+                                        "workspace": a["workspace"], "prompt_ts": now, "done": False}
+                say(f"prompted {clean(name, 60)}")
+            else:
+                say(f"prompt NOT sent {clean(name, 60)} ({why})")
+        if not phase["asked"]:
+            drop_sleep_holds(homes, owner)
+            return (minutes, homes), True
+        st["sleep_notes"] = phase
+        return None, True
+
+    listed, asked, busy = snap["list"], phase["asked"], st.get("bg_busy") or []
+    if not sleep_on(home):
+        why = "the switch is off"
+    elif not snap["ok"]:
+        return None, True
+    else:
+        def writing(n, i):  # still the prompted session, its notes pending: it may work
+            return n in asked and not asked[n]["done"] and i.get("session") in (None, asked[n]["session"])
+
+        why = next((f"{clean(n, 60)} works" for n, i in listed.items() if not writing(n, i) and (i["status"] == "working" or n in busy)),
+                   None) or next((f"{clean(n, 60)} has new work" for n, e in asked.items()
+                                  if not e["done"] and new_work(e["session"], e["prompt_ts"])), None)
+    if why:
+        drop_sleep_holds(phase["homes"], owner)
+        del st["sleep_notes"]
+        st["quiet_since"] = None
+        log(home, now, f"sleep aborted: {why}")
+        return None, False
+
+    write_sleep_holds(phase["homes"], owner, clock() + SLEEP_HOLD_S)
+    respawned = False
+    for name, e in asked.items():
+        if e["done"]:
+            continue
+        a = listed.get(name)
+        if a is None:
+            e["done"] = True
+            say(f"{clean(name, 60)} is gone")
+            continue
+        ehome = Path(e["home"])
+        try:
+            written = (ehome / "roles" / f"{name}.notes.md").stat().st_mtime > e["prompt_ts"]
+        except OSError:
+            written = False
+        if not written or a["status"] != "idle" or name in busy:
+            continue
+        e["done"] = True
+        row = next((r for r in active.roster_rows(ehome) if r["name"] == name), None)
+        if row is None or row["session"] != e["session"] or a.get("session") not in (None, e["session"]):
+            say(f"not respawned {clean(name, 60)} (its session changed)")
+            continue
+        if switch_held(ehome, clock()):
+            say(f"not respawned {clean(name, 60)} (account switch hold)")
+            continue
+        write_sleep_holds(phase["homes"], owner, clock() + SLEEP_HOLD_S)
+        beat()
+        env = respawn_env(ehome)
+        if e["workspace"]:
+            env["HERDR_WORKSPACE_ID"] = e["workspace"]  # else the new pane opens in this watchdog's workspace
+        ok, why = respawn_fn([(PLUGIN / "bin" / "squad-respawn").as_posix(), name, "--lazy"], env, COLD_RESPAWN_TIMEOUT_S)
+        respawned = True
+        say(f"respawned lazy {clean(name, 60)}" if ok else f"respawn lazy failed {clean(name, 60)}: {why}")
+
+    pending = [clean(n, 60) for n, e in asked.items() if not e["done"]]
+    phase["last"] = clock()
+    if respawned or (pending and now - phase["first"] < sleep_notes_s()):  # after a respawn: one more pass, with a fresh view
+        return None, True
+    if pending:
+        say(f"not saved: {', '.join(pending)}")
+    drop_sleep_holds(phase["homes"], owner)
+    del st["sleep_notes"]
+    return (int((now - phase["since"]) // 60), phase["homes"]), True
 
 
 def has_open_work(a, snap):
@@ -907,14 +1133,25 @@ def tick(home, manager, now=None, herdr_json=None, send=send, suspend_fn=None, t
     bg_max = bg_max_s()
     st, events = decide(read_state(home), snap, now, sleep_on(home), sleep_after_s(), bg_max, pod_gone_s())
     snap["busy"] = st.get("bg_busy") or []  # absent when herdr did not answer and the state file is new or from 0.9.5
+
+    def beat():
+        heartbeat(time.time())
+        write_state(home, st)
+
+    try:
+        sleeping, quiet = sleep_pass(home, snap, st, events, now, send, respawn, beat)
+    except Exception as e:  # never stops the idle/wake pass
+        log(home, now, f"sleep: pass failed: {type(e).__name__}: {e}")
+        sleeping, quiet = None, False
     held = active_holds(home, now)
     if bool(held) != bool(st.get("hold")):
         log(home, now, f"hold: started ({held[0]['file'].name}); no messages or respawns" if held else "hold: ended")
         st["hold"] = bool(held)
+    silent = bool(held) or quiet
     if snap["ok"] and wake_on(home):
         own = {"agents": [a for a in snap["agents"] if a["scope"] == home.name]} if is_goal_home(home) else snap
         st, wakes = wake_events(st, own, now)
-        for key, name, text in [] if held else wakes:  # tracked during a hold, sent after it
+        for key, name, text in [] if silent else wakes:  # tracked during a hold, sent after it
             target, why = route(home, manager, team_lead, snap, name)
             if is_blocked(snap, target, home):  # a prompt may be open in that pane: send nothing, keep the key free, retry later
                 log(home, now, f"wake {key} held: {target} is blocked")
@@ -935,7 +1172,7 @@ def tick(home, manager, now=None, herdr_json=None, send=send, suspend_fn=None, t
         elif kind == "bg_cap":
             log(home, now, f"bg cap: {ev[1]} counted as working for {ev[2]:g} min; idle check resumes")
         elif kind == "nudge":
-            if held:  # not marked: the nudge is still due after the hold
+            if silent:  # not marked: the nudge is still due after the hold
                 st["nudged"] = [m for m in st["nudged"] if m != ev[1]]
                 continue
             target, why = nudge_target(home, manager, team_lead, snap)
@@ -959,7 +1196,7 @@ def tick(home, manager, now=None, herdr_json=None, send=send, suspend_fn=None, t
         elif kind == "all_blocked":
             log(home, now, f"open goals are all blocked ({goals_blocked_text(snap)}); no idle nudge until one is in progress")
         elif kind == "blind":
-            if held:
+            if silent:
                 st["blind_logged"] = False
                 continue
             text = f"blind: {ev[1]} tickets, none with a status"
@@ -977,34 +1214,39 @@ def tick(home, manager, now=None, herdr_json=None, send=send, suspend_fn=None, t
             log(home, now, f"blind to {target}: " + ("sent: " if ok else f"NOT sent ({why}): ") + text)
         elif kind == "stop":
             log(home, now, f"every agent of {home.name} gone for {int(pod_gone_s() // 60)} min; watchdog stops")
-        elif kind == "sleep":
-            why = "all tickets passed" if ev[2] else "team idle with open tickets" if snap["tickets"] else "team idle"
-            log(home, now, f"sleep pc: {why}; nobody on this machine has worked for {ev[1]} min (the PO asked for sleep-when-idle); "
-                           "the switch goes off, then the computer suspends")
-            set_sleep(home, False)  # one shot: a wake-up does not sleep again
-            heartbeat(now)
-            write_state(home, st)  # before the suspend call, which returns only after the wake-up
-            ok, why = (suspend_fn or suspend)()
-            if not ok:
-                log(home, time.time(), f"suspend failed ({why})")
+    if sleeping:
+        minutes, homes = sleeping
+        why = "all tickets passed" if all_done(snap) else "team idle with open tickets" if snap["tickets"] else "team idle"
+        log(home, now, f"sleep pc: {why}; nobody on this machine has worked for {minutes} min (the PO asked for sleep-when-idle); "
+                       "the switch goes off, then the computer suspends")
+        set_sleep(home, False)  # one shot: a wake-up does not sleep again
+        for other in map(Path, homes):
+            try:
+                if other != home.resolve() and sleep_on(other):  # one sleep, not one per home
+                    set_sleep(other, False)
+            except OSError as e:
+                log(home, now, f"sleep: switch of {other} not turned off ({e})")
+        heartbeat(now)
+        write_state(home, st)  # before the suspend call, which returns only after the wake-up
+        ok, why = (suspend_fn or suspend)()
+        if not ok:
+            log(home, time.time(), f"suspend failed ({why})")
     held = held or active_holds(home, now)  # one may have appeared during the pass or the suspend
+    silent = silent or bool(held)
     if held:
         drop_pending(home)  # also when herdr does not answer or the cold pass is off
-    if snap["ok"] and snap.get("goal_home") and not held:
+    if snap["ok"] and snap.get("goal_home") and not silent:
         try:
             fallback_pass(home, manager, snap, now, send, st)
         except Exception as e:  # never stops the idle/wake pass
             log(home, now, f"fallback: pass failed: {type(e).__name__}: {e}")
-    if snap["ok"] and not held:
+    if snap["ok"] and not silent:
         try:
             unsent_pass(home, manager, team_lead, snap, now, send, st)
         except Exception as e:  # never stops the idle/wake pass
             log(home, now, f"unsent: pass failed: {type(e).__name__}: {e}")
-    if snap["ok"] and not held and os.environ.get("SQUAD_WATCHDOG_COLD") != "0":
+    if snap["ok"] and not silent and os.environ.get("SQUAD_WATCHDOG_COLD") != "0":
         try:
-            def beat():
-                heartbeat(time.time())
-                write_state(home, st)
             cold_cache_pass(home, manager, team_lead, snap, now, send, respawn, beat)
         except Exception as e:  # never stops the idle/wake pass
             log(home, now, f"cold-cache: pass failed: {type(e).__name__}: {e}")

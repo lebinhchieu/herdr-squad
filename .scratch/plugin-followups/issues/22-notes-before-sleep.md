@@ -54,7 +54,7 @@ In `bin/squad-watchdog`, a due sleep first runs a notes phase. The switch stays 
 - B1: replay with `tick --now` on two temp squads, stubbed `herdr`, `SQUAD_WATCHDOG_SLEEP_CMD` writing a marker file: quote the `watchdog.log` lines from "sleep due" to the suspend.
 - Every test and replay sets a suspend stub. No real suspend.
 
-Files: `bin/squad-watchdog`, `tests/test_squad_watchdog.py`.
+Files: `bin/squad-watchdog`, `tests/test_squad_watchdog.py`, `bin/squadboard_agents.py` (opt-in only: with `sel["ids"]`, `fetch` / `parse_herdr` rows also carry `workspace_id` and `session` = `agent_session.value`, each when a non-empty string; without it the rows are as today). Also run `tests/test_squadboard_agents.py` and `tests/test_squadboard_inbox.py`.
 SQ-10: also run `tests/test_windows_safe.py`, `tests/test_utf8_helpers.py`, `tests/test_instructions.py` and quote the result.
 
 ## Comments
