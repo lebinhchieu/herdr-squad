@@ -110,7 +110,7 @@ topic: files
 | `shared/contracts/<name>.md` | The `risk-owner` of both scopes (Tech Lead, else Manager) | Contract between scopes: API, event, status model |
 
 ## FILE-11 Drafts never go in the project root
-roles: tech-lead, ba, team-lead, manager, qa-whitebox, qa-blackbox, designer, architect, token-coach
+roles: tech-lead, ba, team-lead, manager, qa-whitebox, qa-blackbox, designer, architect
 topic: files
 
 Every role except the Developer drafts tickets, specs and ADR text in `$SCOPE_DIR/tasks/`, never in the project root (a Developer worktree counts as root). The scope's first Developer task commits them to the paths `project.md` names; a later draft rides the next one. `squad-path-guard` refuses Write and Edit there, not a Bash redirect; `squad-close --scope` lists stray untracked files.

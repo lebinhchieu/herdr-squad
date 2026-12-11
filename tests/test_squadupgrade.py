@@ -865,3 +865,75 @@ class Homes(unittest.TestCase):
         self.assertEqual(self.snapshot(), before)
         r = self.homes("--apply", g, "--yes", "--no-respawn", "--only", "g1")
         self.assertEqual(r.returncode, 0, r.stderr)
+
+
+class CoachSettings(Base):  # ticket 03: settings/token-coach.local.json is copied to process-coach.local.json
+    OLD, NEW = "token-coach.local.json", "process-coach.local.json"
+
+    def setup_squad(self, with_template=True):
+        sq = self.squad("add-free")
+        (sq / "plugin.pin").write_text(NEW_PIN + "\n")  # the pin is already current: the copy still runs
+        root = Path(self._tmp.name) / "plugin"
+        shutil.copytree(FIX / "add-free" / "new", root, dirs_exist_ok=True)
+        if with_template:
+            (root / "templates" / "squad" / "settings").mkdir(parents=True, exist_ok=True)
+            (root / "templates" / "squad" / "settings" / "process-coach.json").write_text("{}\n")
+        return sq, root
+
+    def go(self, mode, sq, root, *extra):
+        return run("upgrade", mode, "--squad-dir", str(sq), "--plugin-root", str(root), "--old-root",
+                   str(FIX / "add-free" / "old"), "--new-pin", NEW_PIN, "--today", "2026-12-10", *extra)
+
+    def snap(self, sq):
+        return {str(p.relative_to(sq)): p.read_bytes() for p in sq.rglob("*") if p.is_file()}
+
+    def test_copy_check_apply_and_second_apply(self):  # AC1, AC3
+        sq, root = self.setup_squad()
+        (sq / "settings").mkdir()
+        (sq / "settings" / self.OLD).write_bytes(b'{"a": 1}\r\n')
+        before = self.snap(sq)
+        r = self.go("--check", sq, root)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn(self.NEW, r.stdout)
+        r = self.go("--apply", sq, root)
+        self.assertEqual(r.returncode, 3)
+        self.assertEqual(self.snap(sq), before)  # check and a no-yes apply write nothing
+        r = self.go("--apply", sq, root, "--yes")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual((sq / "settings" / self.NEW).read_bytes(), b'{"a": 1}\r\n')
+        self.assertEqual((sq / "settings" / self.OLD).read_bytes(), b'{"a": 1}\r\n')
+        self.assertIn(self.NEW, (sq / "process-log.md").read_text())
+        after = self.snap(sq)
+        r = self.go("--apply", sq, root, "--yes")
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("nothing to do", r.stdout)
+        self.assertEqual(self.snap(sq), after)
+        # AC5: the overlay and squad skills are byte-identical to before
+        for k in before:
+            if k.startswith("skills/") or k == "process.local.md":
+                self.assertEqual(before[k], after[k], k)
+
+    def test_both_files_differ_is_a_notice_and_writes_nothing(self):  # AC2
+        sq, root = self.setup_squad()
+        (sq / "settings").mkdir()
+        (sq / "settings" / self.OLD).write_text('{"a": 1}\n')
+        (sq / "settings" / self.NEW).write_text('{"a": 2}\n')
+        before = self.snap(sq)
+        for mode in ("--check", "--apply"):
+            r = self.go(mode, sq, root, "--yes")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertIn(self.OLD, r.stdout)
+            self.assertIn(f"{self.NEW} wins", r.stdout)
+        self.assertEqual(self.snap(sq), before)
+
+    def test_no_old_file_or_no_target_template_is_unchanged(self):  # AC4
+        sq, root = self.setup_squad()
+        r = self.go("--apply", sq, root, "--yes")
+        self.assertNotIn("settings:", r.stdout)
+        self.assertFalse((sq / "settings").exists())
+        shutil.rmtree(Path(self._tmp.name) / "plugin")
+        sq, root = self.setup_squad(with_template=False)
+        (sq / "settings").mkdir()
+        (sq / "settings" / self.OLD).write_text("{}\n")
+        self.go("--apply", sq, root, "--yes")
+        self.assertFalse((sq / "settings" / self.NEW).exists())

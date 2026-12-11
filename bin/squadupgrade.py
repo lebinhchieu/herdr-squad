@@ -329,7 +329,7 @@ def _changelog_why(root, version):
     return out
 
 
-def format_check(plan, old_pin, new_pin, why_of=None):
+def format_check(plan, old_pin, new_pin, why_of=None, coach=None):
     why_of = why_of or {}
     n = lambda k: sum(1 for i in plan.items if i.kind == k)  # noqa: E731
     lines = [f"upgrade: plugin {' '.join(old_pin) if old_pin else '(no pin)'} -> {' '.join(new_pin)}"]
@@ -373,6 +373,7 @@ def format_check(plan, old_pin, new_pin, why_of=None):
                 lines.append(f"  {o.id} (line {o.line}): {old} -> {new or 'no direct translation: pick a duty or role key'}")
                 if new == "ba = yes" and _other_l_role(o):
                     lines.append(f"  {o.id} (line {o.line}): alternative: tech-lead = yes")
+    lines += coach_lines(coach)
     if plan.review:
         lines.append("review (not blocking):")
         lines += [f"  {r}" for r in plan.review]
@@ -595,6 +596,34 @@ def _write_log(squad_dir, rows, today):
     return table
 
 
+# ---- Coach settings copy (ticket 03) -----------------------------------------------------------------
+
+OLD_COACH, NEW_COACH = "token-coach.local.json", "process-coach.local.json"
+
+
+def coach_settings(squad_dir, plugin_root):
+    """The Coach settings state: None (nothing to do or say), "copy", "same" (both, equal bytes) or "differ".
+
+    Only when the target plugin ships settings/process-coach.json; only when the squad has the old file."""
+    if not os.path.isfile(os.path.join(plugin_root, "templates", "squad", "settings", "process-coach.json")):
+        return None
+    old, new = (Path(squad_dir) / "settings" / n for n in (OLD_COACH, NEW_COACH))
+    if not old.is_file():
+        return None
+    if not new.exists():
+        return "copy"
+    return "same" if old.read_bytes() == new.read_bytes() else "differ"
+
+
+def coach_lines(state):
+    if state == "copy":
+        return [f"settings: copy settings/{OLD_COACH} to settings/{NEW_COACH} (the old file stays; no overlay or skill line changes)"]
+    if state == "differ":
+        return [f"settings: settings/{OLD_COACH} and settings/{NEW_COACH} both exist and differ; neither is written; "
+                f"{NEW_COACH} wins. Through 0.12.x edit both files (old pins read {OLD_COACH})."]
+    return []
+
+
 # ---- commands --------------------------------------------------------------------------------------
 
 def prepare(a):
@@ -615,11 +644,12 @@ def prepare(a):
 
 
 def cmd_check(a):
-    _sd, old_pin, new_pin, _nr, _or, _pre, _ops, plan = prepare(a)
+    sd, old_pin, new_pin, _nr, _or, _pre, _ops, plan = prepare(a)
+    coach = coach_settings(sd, a.plugin_root)
     if plan.unhandled or plan.broken_skills:
-        sys.stdout.write(format_check(plan, old_pin, new_pin))
+        sys.stdout.write(format_check(plan, old_pin, new_pin, coach=coach))
         return 2
-    sys.stdout.write(format_check(plan, old_pin, new_pin, _changelog_why(a.plugin_root, new_pin[0])))
+    sys.stdout.write(format_check(plan, old_pin, new_pin, _changelog_why(a.plugin_root, new_pin[0]), coach=coach))
     return 3 if plan.flagged or plan.old_when or plan.flagged_skills else 0
 
 
@@ -632,6 +662,7 @@ def cmd_apply(a):
         sys.stdout.write(format_check(plan, old_pin, new_pin))
         print(f"NOT APPLIED: {len(plan.old_when)} operation(s) use the old `when:` language; nothing was written.")
         return 3
+    coach = coach_settings(squad_dir, a.plugin_root)
     resolves = parse_resolves(a.resolve, plan)
     missing = [n for n in [i.op.id for i in plan.flagged] + [s.name for s in plan.flagged_skills] if n not in resolves]
     if missing:
@@ -643,11 +674,13 @@ def cmd_apply(a):
     text = emit_overlay(pre, new_ops)
     writes, takes, skill_rows = rewrite_skills(plan, resolves)
     overlay_moves = old_pin != new_pin or bool(rows)
-    if not overlay_moves and not skill_rows:
+    if not overlay_moves and not skill_rows and coach != "copy":
         print(f"already on plugin {' '.join(new_pin)}; nothing to do.")
+        for line in coach_lines(coach):
+            print(line)
         return 0
     if not a.yes:
-        print(format_check(plan, old_pin, new_pin).rstrip("\n"))
+        print(format_check(plan, old_pin, new_pin, coach=coach).rstrip("\n"))
         print(f"\noverlay after: {len(new_ops)} operations; pin moves to {' '.join(new_pin)}")
         print("NOT APPLIED (add --yes after the PO confirms).")
         return 3
@@ -655,6 +688,10 @@ def cmd_apply(a):
     backups = [_backup_skill(squad_dir, s, today) for s in takes]  # every backup before the first change
     if overlay_moves:
         backups.insert(0, _backup(squad_dir, today))
+    if coach == "copy":
+        shutil.copyfile(Path(squad_dir) / "settings" / OLD_COACH, Path(squad_dir) / "settings" / NEW_COACH)
+        skill_rows = skill_rows + [(f"Copied settings/{OLD_COACH} to settings/{NEW_COACH}; the old file stays for "
+                                    "old pins (edit both through 0.12.x)", "squad-process upgrade --apply")]
     for path, new_text in writes:
         _atomic_write(Path(path), new_text)
     for s in takes:
@@ -670,6 +707,8 @@ def cmd_apply(a):
         print(f"backup: {backup}")
     print("log rows:\n" + "\n".join(table))
     print(f"applied: overlay {len(new_ops)} operations; plugin.pin = {new_pin[0]} {new_pin[1]}")
+    for line in coach_lines(coach):
+        print(line)
     return 0
 
 

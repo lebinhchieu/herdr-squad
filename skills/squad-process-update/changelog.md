@@ -1,3 +1,32 @@
+## v43 — 2026-12-11
+
+Plugin 0.12.0. Process skills: process text can reach a role as a Claude Code skill; the plugin ships the mechanism and no process skill yet. Token Coach is renamed Process Coach and now reviews the squad's rules and skills as well as its token spend.
+
+added:
+- Skill folders: `templates/squad/skills/` (the plugin set, pinned with the plugin) and `<squad>/skills/` (the squad's adds and overrides, live), one `sq-<name>/SKILL.md` each, targeted by `squad-roles` and `squad-when`. `squad-init` seeds `<squad>/skills/README.md`. why: a squad needs a place to add, override or drop process text without editing the plugin.
+- `squad-process skills <role>`: builds the effective set, selects the role's skills and copies them to one folder; `--dry-run` only lists them with their listing bytes. why: one seam does selection and copy, and the listing bytes are what a moved rule costs.
+- Rule header `skill: sq-<name>` (also in an overlay operation): the rule stays as the trigger and names the skill that holds its text. Only a rule that uses it changes its hash. why: a rule had no way to say which skill holds its text.
+- Skill lint in `squad-process lint` (and `--squad-dir` for the squad folder): folder name, description at most 300 bytes, `squad-*` keys, duplicate names, stale, clash and orphan copies, and the pointers between rules and skills. why: Claude Code ignores unknown keys, so a typo delivered nothing and said nothing.
+- `squad-process upgrade`: a Skills part. `--check` lists stale, clash and orphan squad copies, `--apply` takes `--resolve sq-<name>=<keep|take>` (`take` backs the copy up under `squad-backups/`), and `upstream` lists copies marked `squad-upstream: proposed`. why: a refused spawn needs a way back that the PO confirms.
+- Wider Coach mandate: at the retro the Process Coach reviews how the squad's rules and skills worked and its token spend, and proposes to create, edit or remove them; it changes nothing itself. Removals come first (a rule-reading table), then a history check of refused and removed ideas; a plugin gap seen a 2nd time becomes a ticket draft; accepted proposals are capped at 3 net and 1,000 B per scope; a small scope gets a short form; a metric met during a plugin change reads "unproven". why: a retro role that only adds rules grows the process and never checks whether a rule worked.
+- An overlay rule may end with `until: <ticket>` (a stopgap for a plugin gap); lint requires it to be the last attribute line and the composed rule drops it. why: a stopgap needs a recorded end.
+
+changed:
+- Role renamed: Token Coach is now Process Coach (`squad-spawn process-coach`). The old name `token-coach` still works through 0.12.x, with a notice, and is removed no earlier than 0.13.0. A spawn names the Coach as its plugin root knows it, so a squad pinned to an older plugin keeps `token-coach` (card, rules, settings, roster). why: the role now reviews the whole process, not only tokens.
+- Squad files keep `token-coach` in overlay `roles:` and `aware:` lines and skill `squad-roles` lines through 0.12.x; `squad-process lint` warns when one names `process-coach`. A migration at 0.13.0 or later rewrites those lines before the alias goes. why: older pins read the same live files and know only the old name.
+- `squad-process upgrade` copies `settings/token-coach.local.json` to `settings/process-coach.local.json` (`--check` lists it, `--apply --yes` copies and logs it, also when the pin is current) and rewrites no overlay or skill line. The old file stays for older pins. Through 0.12.x an edit to the Coach settings goes into both files (new pins read the new one, old pins the old one); with both present `process-coach.local.json` wins and nothing is written. why: a squad's Coach permissions must follow the rename without breaking an open scope on an old pin.
+- The first prompt of a spawned or respawned role says "read no other rule file" (before: "read no other process file") and tells it to read the data files its rules or task name (scope, goal, plan, tickets, base failures, changelog). why: the old wording could be read as forbidding those files.
+- `squad-spawn`, first prompt: a failed `agent start` with the agent found goes on and sends the prompt; with no agent it exits 1 and says the first prompt was not sent. An agent blocked on a dialog gets no typed prompt and no Enter (`started` false, a warning, a marker with `notyped`); `squad-watchdog` then tells the spawner to use `herdr agent read` and `herdr agent prompt`, never `send-keys`. why: a prompt could be lost without anyone knowing, or typed into a dialog.
+- The skill name clash warning no longer says which copy wins: which one loads under the bare name is unknown until checked live. why: it stated something never checked.
+- Rules CLOSE-1, CLOSE-4, FILE-11, ITER-6, 6b, 6c, 7 to 10, 13 to 15, 18, SAFE-5, SIZE-21a, SPAWN-2b, SPAWN-9, START-3, START-5 and START-17 changed (the rename and the mandate), so an overlay operation on one of them is flagged at the next upgrade. why: the operation was written against the old text.
+- The resume sentence in the Manager rules (START line 1) is shorter: the pick list and `--list` are described in the README and the `squad-start` skill. why: the Manager rules stay within their byte bar.
+- Spawn delivery: `squad-spawn` puts the role's skills into `roles/<agent>.skills/` and passes `--add-dir`, also with `SQUAD_SPAWN_USER_CONFIG=1` when at least one skill is delivered; respawn does the same. A name that also exists in the project's or user's skills is warned about. why: a spawned role loads skills only from folders it is given.
+- `squad-spawn` refuses (exit 2) on a stale, clash or orphan squad copy, or one with bad frontmatter or unreadable files, before any worktree, label or herdr call. `squad-respawn` refuses the same way after its `herdr agent get`; it renames the live agent back, so the agent and its folder stay as they were. why: an outdated override would hand a role old process text.
+
+No migration for skills: an existing squad without `<squad>/skills/` has no squad skills. A pin older than process skills delivers none.
+
+Deploy (Chieu): merge; `claude plugin update` to 0.12.0; `squad-process homes --check` and re-pin squads; per squad `/squad:squad-process-update` (copies the Coach settings file, flags stale overlay operations); `squad-watchdog stop` for live watchdogs. Checks after: `squad-spawn process-coach x --scope <s> --dry-run` on one squad on the new pin and one on an old pin (the old one shows `token-coach` only once that pin's runtime is built; before that it shows `process-coach`). Rollback: revert the merge, `claude plugin update`, restore the overlay from `squad-backups/`, write the old `<version> <sha>` back into `<squad>/plugin.pin` (the upgrade's `process-log.md` row names it), then `squad-process homes --check` and `--apply` to move open homes back; `token-coach.local.json` is still there.
+
 ## v42 — unreleased
 
 Plugin 0.11.10. Goal squads-ux: resume is easier to start, `/squads` opens faster and `/squad` lists the session's own squad. No rule changes.
@@ -13,23 +42,6 @@ changed:
 - `ui` state of the pane: new `squad` field, `shape` key `squads-ui-2` (an older stored state is declined).
 
 Deploy (Chieu): merge; `claude plugin update` to 0.11.10; reload the plugin so `/squad` registers. No `/squad:squad-process-update` run is needed and no re-pin. Rollback: revert the merge.
-
-## v41 — unreleased
-
-Process skills: process text can reach a role as a Claude Code skill. The plugin ships the mechanism and no process skill yet.
-
-added:
-- Skill folders: `templates/squad/skills/` (the plugin set, pinned with the plugin) and `<squad>/skills/` (the squad's adds and overrides, live), one `sq-<name>/SKILL.md` each, targeted by `squad-roles` and `squad-when`. `squad-init` seeds `<squad>/skills/README.md`. why: a squad needs a place to add, override or drop process text without editing the plugin.
-- `squad-process skills <role>`: builds the effective set, selects the role's skills and copies them to one folder; `--dry-run` only lists them with their listing bytes. why: one seam does selection and copy, and the listing bytes are what a moved rule costs.
-- Rule header `skill: sq-<name>` (also in an overlay operation): the rule stays as the trigger and names the skill that holds its text. Only a rule that uses it changes its hash. why: a rule had no way to say which skill holds its text.
-- Skill lint in `squad-process lint` (and `--squad-dir` for the squad folder): folder name, description at most 300 bytes, `squad-*` keys, duplicate names, stale, clash and orphan copies, and the pointers between rules and skills. why: Claude Code ignores unknown keys, so a typo delivered nothing and said nothing.
-- `squad-process upgrade`: a Skills part. `--check` lists stale, clash and orphan squad copies, `--apply` takes `--resolve sq-<name>=<keep|take>` (`take` backs the copy up under `squad-backups/`), and `upstream` lists copies marked `squad-upstream: proposed`. why: a refused spawn needs a way back that the PO confirms.
-
-changed:
-- Spawn delivery: `squad-spawn` puts the role's skills into `roles/<agent>.skills/` and passes `--add-dir`, also with `SQUAD_SPAWN_USER_CONFIG=1` when at least one skill is delivered; respawn does the same. A name that also exists in the project's or user's skills is warned about. why: a spawned role loads skills only from folders it is given.
-- `squad-spawn` refuses (exit 2) on a stale, clash or orphan squad copy, or one with bad frontmatter or unreadable files, before any worktree, label or herdr call. `squad-respawn` refuses the same way after its `herdr agent get`; it renames the live agent back, so the agent and its folder stay as they were. why: an outdated override would hand a role old process text.
-
-No migration: an existing squad without `<squad>/skills/` has no squad skills. A pin older than process skills delivers none.
 
 ## v40 — 2026-12-06
 

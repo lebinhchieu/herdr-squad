@@ -24,7 +24,7 @@ def my_rules():
 
 
 def present_roles(team):
-    return {"manager", "dev", "token-coach", "team-lead"} | {r for r in sr.ROLES if sr.ROLE_KEY.get(r, r) in team}
+    return {"manager", "dev", "process-coach", "team-lead"} | {r for r in sr.ROLES if sr.ROLE_KEY.get(r, r) in team}
 
 
 class TeamRules(unittest.TestCase):
@@ -117,7 +117,7 @@ ROLE_NET = {
     "ba": "SIZE-5b START-11 PROMO-3a WHO-2c WHO-7 REV-8 FILE-1",
     "designer": "SIZE-9 START-12 MSG-16b MSG-17 LC-23 SAFE-8 WHO-4",
     "dev": "START-10 MSG-11b LC-3a LC-18 LC-20b REV-13b REV-14a EVID-2a EVID-2b COST-5 SAFE-1a SAFE-11 SUITE-2a",
-    "token-coach": "START-17 ITER-7 ITER-8 ITER-9 ITER-13 ITER-14",
+    "process-coach": "START-17 ITER-7 ITER-8 ITER-9 ITER-13 ITER-14",
     "architect": "SIZE-9a START-20 WHO-2e MSG-20b",
 }
 HAS_DUTIES_LINE = ("manager", "team-lead", "tech-lead")

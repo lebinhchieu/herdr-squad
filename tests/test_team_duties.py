@@ -73,7 +73,7 @@ class ParseTeam(unittest.TestCase):
     def test_errors_carry_the_where(self):
         for value, needle in (("ba, ba", "twice"), ("ba, wizard", "unknown team token 'wizard'"),
                               ("manager, ba", "always on the team"), ("dev", "always on the team"),
-                              ("token-coach", "always on the team")):
+                              ("process-coach", "always on the team")):
             with self.subTest(value=value):
                 with self.assertRaises(ValueError) as cm:
                     sr.parse_team(value, "scope.md:7")

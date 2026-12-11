@@ -9,7 +9,7 @@ The human who makes the requests, confirms each scope's team, and alone decides 
 _Avoid_: user, owner, client
 
 **Manager**:
-The role that runs one scope (a lone task) or one goal (several scopes): proposes the team, owns the plan (which tasks, their order, the iteration goal) and settles disputes. The Manager spawns the Team Lead and, at the close, the Token Coach; the Team Lead spawns, respawns and retires the rest of the pod and keeps it unblocked (ADR 0032). It starts fresh for each request and never does another role's work. The one running a goal is the **goal Manager**.
+The role that runs one scope (a lone task) or one goal (several scopes): proposes the team, owns the plan (which tasks, their order, the iteration goal) and settles disputes. The Manager spawns the Team Lead and, at the close, the Process Coach; the Team Lead spawns, respawns and retires the rest of the pod and keeps it unblocked (ADR 0032). It starts fresh for each request and never does another role's work. The one running a goal is the **goal Manager**.
 _Avoid_: orchestrator, lead
 
 **BA**:
@@ -17,7 +17,7 @@ The role that owns the business need and the business AC of one scope. Optional:
 _Avoid_: analyst, product owner
 
 **Team Lead**:
-The **Coordinator** of the pod, always on the team: spawns, respawns and retires every pod role on `team:` and the Developers (never the Manager, the Token Coach or another Team Lead, ADR 0032), assigns tasks per the Manager's plan, tracks STATUS messages and the ledger, checks on the pod, routes its questions, and is the pod's **single point of contact**. Never reorders the plan (ADR 0030).
+The **Coordinator** of the pod, always on the team: spawns, respawns and retires every pod role on `team:` and the Developers (never the Manager, the Process Coach or another Team Lead, ADR 0032), assigns tasks per the Manager's plan, tracks STATUS messages and the ledger, checks on the pod, routes its questions, and is the pod's **single point of contact**. Never reorders the plan (ADR 0030).
 _Avoid_: project manager, scrum master
 
 **Coordinator**:
@@ -58,9 +58,9 @@ _Avoid_: system designer, tech lead (the Tech Lead owns per-task design, quality
 The role that builds one task in its own worktree until the checkers pass it.
 _Avoid_: engineer, coder
 
-**Token Coach**:
-The role started when a scope with a QA, or a goal, closes, that finds wasted tokens and proposes changes to the process rules. It never changes anything itself.
-_Avoid_: cost bot, optimizer
+**Process Coach**:
+The role started when a scope with a QA, or a goal, closes, that reviews how the squad's rules and skills worked and what the work cost in tokens, and proposes to create, edit or remove them, removals first. It never changes anything itself; the Manager applies what is accepted.
+_Avoid_: cost bot, optimizer, Token Coach (the old name, still read through 0.12.x)
 
 **Role**:
 A job definition, for example BA or Developer.
@@ -105,19 +105,23 @@ An agreement between two scopes of one goal, such as an API, an event or a statu
 _Avoid_: interface, spec
 
 **Rule**:
-One `## <ID> <title>` block in `templates/squad/process/*.md` with `roles:`, `aware:`, `when:` and `topic:` lines: a single instruction one role follows.
+One `## <ID> <title>` block in `templates/squad/process/*.md` with `roles:`, `aware:`, `when:` and `topic:` lines: a single instruction one role follows. A `skill:` line names the **Process skill** that holds its longer text; the rule stays attached as the trigger.
 _Avoid_: clause, section, paragraph of the process
 
 **Rule ID**:
 The stable name of a rule (for example `REV-22`). Never reused, never renamed in place; a changed rule keeps its ID and gets a new hash.
 _Avoid_: rule number, key
 
+**Process skill**:
+Process text a role invokes when it needs it, instead of reading it on every request: one `sq-<name>/SKILL.md` folder. It comes from the plugin (pinned with it) or from the squad's `skills/` folder, which adds, overrides or drops one, and reaches only the roles it targets. The plugin ships none yet.
+_Avoid_: slash command (the plugin's `skills/` are the PO's commands)
+
 **Overlay**:
-A squad's `process.local.md`: `replace`, `add` and `remove` operations on rule IDs, each pinned to a hash of the plugin text it changes, with a `why:` and an `upstream:` status.
+A squad's `process.local.md`: `replace`, `add` and `remove` operations on rule IDs, each pinned to a hash of the plugin text it changes, with a `why:` and an `upstream:` status. A stopgap for a plugin gap may end with an `until: <ticket>` line, always the last attribute line.
 _Avoid_: local copy, fork, patch
 
 **Composed rules**:
-The file `roles/<agent>.rules.md` that `squad-process compose` writes at spawn and respawn: the rules whose `roles` or `aware` name the role and whose `when` matches the scope, plus `core.md`. The agent reads this and nothing else of the process.
+The file `roles/<agent>.rules.md` that `squad-process compose` writes at spawn and respawn: the rules whose `roles` or `aware` name the role and whose `when` matches the scope, plus `core.md`. The agent reads this, the **Process skills** delivered to it, and no other rule file.
 _Avoid_: process view, role copy
 
 **Plugin pin**:
@@ -226,7 +230,7 @@ The end of an iteration, where the Manager shows the PO what is done, open escal
 _Avoid_: demo, review
 
 **Retro**:
-The step after build and verify where the Manager collects friction. The Token Coach proposes savings when an M or L scope or a goal closes.
+The step after build and verify where the Manager collects friction. The Process Coach proposes rule and skill changes and token savings when an M or L scope or a goal closes.
 _Avoid_: retrospective meeting
 
 **Task**:
@@ -290,7 +294,7 @@ A gate the Manager passes without asking Chieu: closing a passed scope with no o
 _Avoid_: auto-approve
 
 **Phase rule**:
-A Manager-only rule tagged `phase: merge|close|coach`. It is not attached to the Manager: the tool that starts the phase prints it (`squad-merge-check`, `squad-close`, `squad-spawn token-coach`), and `squad-process phase <name> --home D` prints it by hand. The rule index lists only its ID.
+A Manager-only rule tagged `phase: merge|close|coach`. It is not attached to the Manager: the tool that starts the phase prints it (`squad-merge-check`, `squad-close`, `squad-spawn process-coach`), and `squad-process phase <name> --home D` prints it by hand. The rule index lists only its ID.
 
 **Review pack**:
 `squad-review-pack NN` writes `evidence/<NN>/pack.md` (full) and `pack-blackbox.md` (business AC only) for one `HANDIN`.

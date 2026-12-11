@@ -18,6 +18,9 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import squadio  # noqa: E402
 
+ROLE_ALIASES = {"token-coach": "process-coach"}  # same table as squadrules.ROLE_ALIASES (this module imports no rules)
+_OTHER_NAME = {**ROLE_ALIASES, **{v: k for k, v in ROLE_ALIASES.items()}}
+
 UNION_KEYS = {("permissions", "allow"), ("permissions", "deny"), ("permissions", "ask")}
 
 
@@ -66,7 +69,11 @@ def effective(role, squad_dir, template_root, project_dir=None):  # project_dir:
     """The merged settings dict, or None when the squad has no overlay for the role."""
     local_path = os.path.join(squad_dir, "settings", f"{role}.local.json")
     if not os.path.isfile(local_path):
-        return None
+        # The Coach has two names through 0.12.x (ADR 0041): its own file wins, else the other name's.
+        other = os.path.join(squad_dir, "settings", f"{_OTHER_NAME.get(role, role)}.local.json")
+        if not os.path.isfile(other):
+            return None
+        local_path = other
     tpl_path = os.path.join(template_root, "templates", "squad", "settings", f"{role}.json")
     if not os.path.isfile(tpl_path):
         raise SettingsError(1, f"no settings template for {role} at {tpl_path}")
