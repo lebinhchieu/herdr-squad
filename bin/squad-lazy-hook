@@ -3,15 +3,52 @@
 
 Marker <home>/roles/<name>.lazy holds the new session's id (squad-spawn --lazy). When the hook input's
 session_id equals it: print the instruction once and delete the marker. Anything else: prints nothing.
-<home> is SCOPE_DIR, else GOAL_DIR, else SQUAD_DIR. Every role. Never blocks the prompt, always exits 0."""
+<home> is SCOPE_DIR, else GOAL_DIR, else SQUAD_DIR. Every role. Never blocks the prompt, always exits 0.
+The text also lists the messages sent to the agent while it was down (see missed_messages)."""
 import json
 import os
 import sys
+from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import squadio  # noqa: E402
 import squadsession  # noqa: E402
+
+
+SLACK_S = 300   # a message logged this long before the notes' mtime is still listed (a HANDIN seconds before the notes)
+MAX_MISSED = 10
+TEXT_CHARS = 200
+
+
+def _ts(value):
+    """ISO-8601 `ts` of a messages.jsonl record -> epoch seconds."""
+    return datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
+
+
+def missed_messages(homes, name, notes):
+    """The 10 newest records `to` this agent (a trailing ` [ref]` ignored) newer than notes' mtime - 300 s, oldest first,
+    one line each: ts, from, first 200 characters of text. Any read error: no lines."""
+    try:
+        since = notes.stat().st_mtime - SLACK_S
+        found = []
+        for home in homes:
+            try:
+                lines = (home / "messages.jsonl").read_text(encoding="utf-8").splitlines()
+            except OSError:
+                continue
+            for line in lines:
+                try:
+                    rec = json.loads(line)
+                    if str(rec["to"]).split(" [", 1)[0].strip() != name or _ts(rec["ts"]) <= since:
+                        continue
+                    text = " ".join(str(rec.get("text", "")).split())[:TEXT_CHARS]
+                    found.append((_ts(rec["ts"]), "%s %s: %s" % (rec["ts"], rec.get("from", "?"), text)))
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    continue
+        return [line for _, line in sorted(found, key=lambda f: f[0])[-MAX_MISSED:]]
+    except Exception:
+        return []
 
 
 def main():
@@ -40,10 +77,21 @@ def main():
         marker.unlink()
     except OSError:
         pass
+    notes = roles / (name + ".notes.md")
     text = ("You were respawned and your session is new. Before answering, read your notes %s and continue from them. "
             "Your process rules are attached to this session (%s); read no other rule file. "
-            "Read the data files (scope, goal, plan, tickets, base failures, changelog) your rules or task name. "
-            "Then answer this message." % (roles / (name + ".notes.md"), roles / (name + ".rules.md")))
+            "Read the data files (scope, goal, plan, tickets, base failures, changelog) your rules or task name."
+            % (notes, roles / (name + ".rules.md")))
+    try:
+        homes = [Path(home).resolve()]
+        if env.get("GOAL_DIR") and Path(env["GOAL_DIR"]).resolve() not in homes:
+            homes.append(Path(env["GOAL_DIR"]).resolve())
+        missed = missed_messages(homes, name, notes)
+    except Exception:
+        missed = []
+    if missed:
+        text += " Messages to you since just before your notes were saved, oldest first:\n" + "\n".join(missed)
+    text += "\nThen answer this message."
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": text}}))
 
 
