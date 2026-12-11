@@ -605,6 +605,8 @@ class WakeTest(Base):
         self.rows = []
         self.scope = self.e.tmp / "scope"
         self.scope.mkdir()
+        # the wake tests move panes with cswitch; roster() turns the team move on
+        self.e.env["CSWITCH_RESPAWN"] = "off"
 
     def stub_cswitch_w(self):
         p = self.H / "bin" / "cswitch"
@@ -660,31 +662,88 @@ class WakeTest(Base):
         p = self.H / "wake-pending" / pane
         return p.read_text(encoding="utf-8").split(None, 2) if p.exists() else None
 
-    # notes path: a squad agent with a roster row is asked to write notes and respawn, not resumed
+    # the team move: squad panes save notes and hold, then respawn (a roster row) or are resumed, together
 
     def roster(self, *names):
+        self.e.env.pop("CSWITCH_RESPAWN", None)
         rows = "".join(f"| {n} | dev |\n" for n in names)
         (self.scope / "roster.md").write_text("| Agent | Role |\n| --- | --- |\n" + rows, encoding="utf-8")
+
+    def notes(self, mod, name):
+        """The agent saves its notes after the hold ask."""
+        asked = mod.MOVES["w1"]["members"][name]["asked"]
+        p = self.scope / "roles" / f"{name}.notes.md"
+        p.parent.mkdir(exist_ok=True)
+        p.write_text("notes\n", encoding="utf-8")
+        os.utime(p, (asked + 1, asked + 1))
+
+    def hold(self):
+        p = self.scope / "switch.hold"
+        return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
+
+    def asks(self):
+        """Prompts of the move (hold asks and goes): [(pane, text)]."""
+        return [(p, t) for p, t in self.prompts() if t.startswith("ACCOUNT SWITCH")]
+
+    def toasts(self):
+        return [c for c in self.e.herdr_calls() if c[:2] == ["notification", "show"]]
+
+    def test_team_holds_until_all_are_ready_then_goes_in_two_waves(self):
+        self.roster("dev-a", "dev-b")
+        self.squad("dev-a", "p1", status="idle")
+        self.squad("dev-b", "p2", status="working")
+        mod = self.tick()
+        got = dict(self.asks())
+        self.assertEqual([p for p, _ in self.asks()], ["p1", "p2"])
+        self.assertIn("save notes now, then hold", got["p1"])
+        self.assertIn("the team is waiting for you: finish the current step, then save notes and hold", got["p2"])
+        for pane, name in (("p1", "dev-a"), ("p2", "dev-b")):
+            for part in ("from account c2 to c3", "If you already run on c3", "The team waits for: dev-b.",
+                         f"{self.scope}/roles/{name}.notes.md", "wait for the go"):
+                self.assertIn(part, got[pane])
+            self.assertNotIn("squad-respawn", got[pane])
+        first = self.hold()
+        self.assertEqual(first["names"], ["dev-a", "dev-b"])
+        self.assertAlmostEqual(first["until"], time.time() + 900, delta=60)
+        self.assertEqual(mod.pause(300), 60)
+        self.notes(mod, "dev-a")
+        self.tick(mod=mod)  # dev-b still works: no go, no cswitch
+        self.assertEqual((len(self.asks()), self.switch_calls()), (2, []))
+        self.assertGreater(self.hold()["until"], first["until"])
+        self.notes(mod, "dev-b")
+        self.e.set_status("p2", "idle")
+        self.tick(2, mod=mod)  # wave 1: the one that was idle; wave 2 waits for it to move
+        self.assertEqual([p for p, _ in self.asks()], ["p1", "p2", "p1"])
+        go = self.asks()[-1][1]
+        for part in ("ACCOUNT SWITCH: go", "`squad-respawn dev-a`", "`squad-respawn dev-a --lazy`", "10 minute timeout"):
+            self.assertIn(part, go)
+        self.assertEqual(self.hold()["names"], ["dev-b"])
+        self.squad("dev-a", "p9", acct="3", sid="sid-new-a")
+        self.tick(mod=mod)
+        self.assertIn("respawned: dev-a now on pane p9", self.log())
+        self.assertEqual([p for p, _ in self.asks()][3:], ["p2"])
+        self.assertEqual(self.hold()["names"], [])  # still held: dev-b has not moved yet
+        self.squad("dev-b", "p8", acct="3", sid="sid-new-b")
+        self.tick(mod=mod)
+        self.assertIsNone(self.hold())
+        self.assertEqual((self.switch_calls(), mod.pause(300)), ([], 300))
 
     def test_asked_agent_respawns_and_the_batch_is_woken_after_it(self):
         self.roster("dev-a", "dev-b")
         old = self.squad("dev-a", "p1", CUT_OFF, status="working")
         self.squad("dev-b", "p2", IDLE, acct="3")
         mod = self.tick()
-        (pane, text), = self.prompts()
-        self.assertEqual(pane, "p1")
-        for part in ("from account c2 to c3", "If you already run on c3", f"{self.scope}/roles/dev-a.notes.md",
-                     "`squad-respawn dev-a`", "`squad-respawn dev-a --lazy`", "no background shell",
-                     "10 minute timeout"):
-            self.assertIn(part, text)
-        self.assertEqual(mod.pause(300), 60)
+        self.assertEqual([p for p, _ in self.prompts()], ["p1"])
         self.e.set_transcript("sid-dev-b", send(time.time() + 2, "t1", "dev-a", error=True))
         self.tick(mod=mod)  # still open: not asked again, nobody woken
         self.assertEqual(len(self.prompts()), 1)
+        self.notes(mod, "dev-a")
+        self.e.set_status("p1", "idle")
+        self.tick(mod=mod)
         self.squad("dev-a", "p9", IDLE, acct="3", sid="sid-new")
         self.tick(mod=mod)  # the old pane is still listed
         self.assertIn("respawned: dev-a now on pane p9", self.log())
-        self.assertEqual([p for p, _ in self.prompts()], ["p1", "p2"])
+        self.assertEqual([p for p, _ in self.prompts()], ["p1", "p1", "p2"])
         self.assertEqual(self.switch_calls(), [])
         self.assertEqual(mod.pause(300), 300)
         # a failed respawn leaves only the old pane: it is moved, not left pinned
@@ -696,19 +755,27 @@ class WakeTest(Base):
         old.kill()
         old.wait()
 
-    def test_busy_pane_is_not_asked_and_at_most_two_move_at_once(self):
-        self.roster("dev-a", "dev-b", "dev-c", "dev-d", "dev-e")
+    def test_a_blocked_member_is_waited_for_and_asked_when_it_clears(self):
+        self.roster("dev-a", "dev-b", "dev-c")
         self.squad("dev-a", "p1", status="blocked")
         self.squad("dev-b", "p2")
         self.e.set_bg("p2")
-        for i, name in enumerate(("dev-c", "dev-d", "dev-e"), 3):
-            self.squad(name, f"p{i}")
-        self.tick()
-        self.assertEqual([p for p, _ in self.prompts()], ["p3", "p4"])
-        self.assertEqual(self.switch_calls(), [])
-        for pane, name in (("p1", "dev-a"), ("p2", "dev-b")):
-            self.assertRegex(self.log(), rf"autoswitch: backoff: {name}\({pane}\) not asked: busy")
-        self.assertIn("deferred: ask dev-e(p5)", self.log())
+        self.squad("dev-c", "p3")
+        mod = self.tick()
+        self.assertEqual([p for p, _ in self.asks()], ["p2", "p3"])  # never a prompt into a dialog
+        self.assertIn("finish the current step", dict(self.asks())["p2"])  # background work counts as working
+        self.assertIn("The team waits for: dev-a, dev-b.", dict(self.asks())["p3"])
+        self.e.set_bg("p2", None)
+        self.notes(mod, "dev-b")
+        self.notes(mod, "dev-c")
+        self.e.env["CSWITCH_NOTES_WAIT"] = "0"
+        self.tick(3, mod=mod)
+        self.assertEqual((len(self.asks()), self.switch_calls()), (2, []))
+        self.assertEqual(len(self.toasts()), 1)
+        self.assertIn("dev-a(p1) is blocked", self.log())
+        self.e.set_status("p1", "idle")
+        self.tick(mod=mod)
+        self.assertEqual([p for p, _ in self.asks()], ["p2", "p3", "p1"])
 
     def test_unasked_agents_are_resumed_and_a_dry_run_asks_nobody(self):
         self.roster("dev-a", "coach", "coach-old")
@@ -717,52 +784,72 @@ class WakeTest(Base):
         self.squad("coach-old", "p4", role="token-coach")
         self.squad("stranger", "p3")  # no roster row
         self.tick(dry=True)
-        self.assertIn("[dry-run] would ask dev-a(p1) to write notes and respawn, c2 -> c3", self.log())
-        self.assertIn("[dry-run] would cswitch coach(p2)", self.log())
-        self.assertIn("[dry-run] would cswitch coach-old(p4)", self.log())
-        self.assertEqual((self.prompts(), self.switch_calls()), ([], []))
+        self.assertIn("[dry-run] would ask dev-a(p1) to save notes and hold, c2 -> c3", self.log())
+        self.assertIn("[dry-run] would ask coach(p2)", self.log())
+        self.assertEqual((self.prompts(), self.switch_calls(), self.hold()), ([], [], None))
         self.e.env["CSWITCH_RESPAWN"] = "off"
         self.tick()
         self.assertEqual(sorted(self.switch_calls()), ["3 p1", "3 p2", "3 p3", "3 p4"])  # `off`: dev-a is resumed too
-        self.assertEqual(self.prompts(), [])
+        self.assertEqual((self.prompts(), self.hold()), ([], None))
+
+    def test_coach_and_an_agent_without_notes_are_resumed_at_the_go(self):
+        self.roster("dev-a", "coach")
+        self.squad("coach", "p1", role="process-coach")
+        self.squad("dev-a", "p2")
+        mod = self.tick()
+        self.assertEqual([p for p, _ in self.asks()], ["p1", "p2"])
+        self.notes(mod, "coach")
+        self.tick(mod=mod)
+        self.assertEqual(self.switch_calls(), [])  # dev-a is idle without notes, inside the wait
+        self.e.env["CSWITCH_NOTES_WAIT"] = "0"
+        self.tick(mod=mod)
+        self.assertEqual(sorted(self.switch_calls()), ["3 p1", "3 p2"])
+        self.assertEqual(len(self.asks()), 2)  # no go prompt to either
+        self.assertNotIn("squad-respawn", " ".join(t for _, t in self.asks()))
+        self.assertIsNone(self.hold())
 
     def test_ask_timeout_resumes_a_pane_that_stopped_working_and_never_asks_twice(self):
         self.roster("dev-a")
-        self.squad("dev-a", "p1", status="working")
+        self.squad("dev-a", "p1")
         self.mode("p1", "skip")
         mod = self.tick()
+        self.notes(mod, "dev-a")
+        self.tick(mod=mod)  # go
+        self.e.set_status("p1", "working")
         self.e.env["CSWITCH_NOTES_WAIT"] = "0"
         self.tick(mod=mod)  # timed out but still working: keep waiting
         self.assertEqual(self.switch_calls(), [])
         self.e.set_status("p1", "idle")
         self.tick(4, mod=mod)  # resumed, skipped, backed off, resumed again
         self.assertEqual(self.switch_calls(), ["3 p1", "3 p1"])
-        self.assertEqual(len(self.prompts()), 1)
+        self.assertEqual(len(self.asks()), 2)
 
-    def test_a_full_account_is_resumed_at_once_when_not_working(self):
+    def test_a_full_account_is_resumed_at_once_with_no_hold(self):
         self.roster("dev-a", "dev-b")
         self.squad("dev-a", "p1", status="working")
         mod = self.tick()
+        self.assertEqual(self.hold()["names"], ["dev-a"])
         self.usage_file("2", 100, 50)
         self.squad("dev-b", "p2")  # full before it was asked
         self.tick(mod=mod)
-        self.assertEqual(self.switch_calls(), ["3 p2"])  # dev-a is mid-turn
-        self.e.set_status("p1", "idle")
-        self.tick(mod=mod)
-        self.assertEqual(self.switch_calls(), ["3 p2", "3 p1"])
-        self.assertEqual([p for p, _ in self.prompts() if _.startswith("ACCOUNT SWITCH")], ["p1"])
+        self.assertEqual(sorted(self.switch_calls()), ["3 p1", "3 p2"])
+        self.assertIsNone(self.hold())
+        self.assertEqual([p for p, _ in self.asks()], ["p1"])
 
     def test_respawn_that_lands_off_default_is_resumed_with_a_hint(self):
         self.roster("dev-a")
         old = self.squad("dev-a", "p1")
         mod = self.tick()
+        self.notes(mod, "dev-a")
+        self.tick(mod=mod)
         old.kill()
         old.wait()
         self.squad("dev-a", "p9", sid="sid-new")  # still c2: the shell rc line is missing
         self.tick(mod=mod)
         self.assertEqual(self.switch_calls(), ["3 p9"])
         self.assertIn("Check that your shell rc sets CLAUDE_CONFIG_DIR from cdefault", self.log())
-        self.assertEqual(len([t for _, t in self.prompts() if t.startswith("ACCOUNT SWITCH")]), 1)
+        self.assertEqual(len(self.asks()), 2)
+        self.assertIsNone(self.hold())
 
     def test_cut_off_pane_is_woken_once_and_an_idle_pane_is_only_moved(self):
         self.squad("dev-a", "p1", CUT_OFF)

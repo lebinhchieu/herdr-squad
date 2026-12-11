@@ -12,10 +12,13 @@ SWITCH_WAIT_MS (2 min) for its pane to go idle (env CSWITCH_WAIT_MS on the call)
 (a subagent) is then skipped and frees its slot. A manual cswitch keeps its own 10 min wait. Run it in its own herdr tab.
 Usage: cautoswitch --interval 300 in a dedicated tab; it retries off-default panes every tick.
 
-A squad agent with a roster row (not Windows, not a Process Coach, CSWITCH_RESPAWN != off) is not resumed: it is asked
-to write its notes and run `squad-respawn` itself, so the new session starts without a cold cache. While an ask is open
-the loop sleeps at most 60 s. A pane whose account is at 100%, an ask not honoured within CSWITCH_NOTES_WAIT (600 s) and
-a respawn that lands off default again are resumed with cswitch as before.
+Not on Windows and with CSWITCH_RESPAWN != off, the squad panes of a workspace move together (a "move"): each is asked
+to save its notes and hold, and `<home>/switch.hold` ({"until", "names"}, rewritten each tick) keeps the watchdog and
+squad-spawn off them. When all are ready, those that were not working at the ask get the go first, then the rest. An agent
+with a roster row then runs `squad-respawn` itself, so the new session starts without a cold cache; a Process Coach, a pane
+without a roster row and an agent idle without notes for CSWITCH_NOTES_WAIT (600 s) are resumed with cswitch. A blocked
+member is waited for (one herdr notification). While a move is open the loop sleeps at most 60 s. A member on an account at
+100%, a go not honoured within CSWITCH_NOTES_WAIT and a respawn that lands off default again are resumed as before.
 """
 import argparse, datetime, json, os, subprocess, sys, time, urllib.request
 from pathlib import Path
@@ -48,13 +51,17 @@ INFLIGHT = {}  # pane -> (byte offset of cswitch.log when its cswitch started, n
 # The notes path is keyed by SQUAD_NAME: a respawn changes the pane id.
 SQUAD_ENV = {}  # pane -> (home dir of its scope, goal or squad; SQUAD_ROLE), filled by squad_panes()
 LOOP_GUARD = 3600  # s: a respawned name off default again within this, for the same target, is resumed, not asked
-ASKS = {}  # name -> (pane, workspace, asked account, time of the ask, panes the name had then)
+HOLD_TTL = 900  # s a switch.hold stays active after the last tick that wrote it
+# workspace -> {"target": acct, "started": all were ready once, "members": {name: member}}
+# member: pane, home, asked (time of the hold ask), busy (working at the ask), idle_at, resume, notified, go (time), before
+MOVES = {}
+HOLDS = set()  # homes this process wrote switch.hold in
 FELL_BACK = set()  # names resumed instead of respawned: not asked again while they stay off default
 RESPAWNED = {}  # name -> (time the new pane was seen, asked account)
 OLD_PANES = {}  # pane a respawned name left behind, while still listed -> name: never cswitched
 FRESH = {}  # pane of a respawned session -> workspace: no wake mark, it has nothing cut off
 FIRST_ASK = {}  # workspace -> time of its first ask whose batch is not back yet
-HELD = {}  # workspace -> last time an open ask held its wake step: its markers do not age meanwhile
+HELD = {}  # workspace -> last time an open move held its wake step: its markers do not age meanwhile
 
 
 def log(msg):
@@ -184,10 +191,13 @@ def squad_panes():
     return out
 
 
-def takes_notes(pane, name):
-    """True when the agent can respawn itself: else it is resumed with cswitch."""
-    if os.name == "nt" or os.environ.get("CSWITCH_RESPAWN") == "off":
-        return False
+def team_on():
+    """Squad panes move together and respawn themselves; else every pane is resumed with cswitch."""
+    return os.name != "nt" and os.environ.get("CSWITCH_RESPAWN") != "off"
+
+
+def can_respawn(pane, name):
+    """True when the agent can respawn itself: else it is resumed with cswitch at the go."""
     home, role = SQUAD_ENV.get(pane, (None, None))
     # the Coach's settings do not allow squad-respawn: it would sit blocked (`token-coach`: pins before 0.12.0)
     if not home or role in ("process-coach", "token-coach"):
@@ -210,14 +220,22 @@ def agent_state(pane):
         return None, ""
 
 
-def ask_text(name, old, new, home):
-    return (f"ACCOUNT SWITCH: this workspace moved from account c{old} to c{new}. If you already run on c{new} "
-            "(`CLAUDE_CONFIG_DIR` unset = c1, `~/.claude-N` = cN), ignore this. Otherwise, start nothing else: "
-            "(1) Once no background shell, monitor or subagent of yours is running, write "
-            f"{home}/roles/{name}.notes.md (NOTE-1), including any message you still owe or failed to send. "
-            f"(2) Run `squad-respawn {name}` if you were in the middle of work when this arrived, or "
-            f"`squad-respawn {name} --lazy` if you were idle or waiting for someone. "
-            "Give the Bash call a 10 minute timeout.")
+def hold_text(name, old, new, home, busy, waiting):
+    what = ("the team is waiting for you: finish the current step, then save notes and hold" if busy
+            else "save notes now, then hold")
+    return (f"ACCOUNT SWITCH: this workspace moves from account c{old} to c{new}, the whole team together. If you "
+            f"already run on c{new} (`CLAUDE_CONFIG_DIR` unset = c1, `~/.claude-N` = cN), ignore this. The team waits "
+            f"for: {', '.join(waiting) or 'nobody'}. Start nothing new; {what}. Once no background shell, monitor or "
+            f"subagent of yours is running, write {home}/roles/{name}.notes.md (NOTE-1), including any message you "
+            "still owe or failed to send. Then end the turn and wait for the go (a message that starts "
+            "`ACCOUNT SWITCH: go`). Until then answer only what a still-working teammate needs and note the rest.")
+
+
+def go_text(name, new, home):
+    return (f"ACCOUNT SWITCH: go. The team is ready for account c{new}. Update {home}/roles/{name}.notes.md if "
+            f"anything changed, then run `squad-respawn {name}` if the first ACCOUNT SWITCH message found you "
+            f"mid-task, or `squad-respawn {name} --lazy` if you were idle or waiting for someone. Give the Bash call "
+            "a 10 minute timeout.")
 
 
 def ask(pane, text):
@@ -234,8 +252,97 @@ def full(u):
     return u is not None and (u[0] >= 100 or u[1] >= 100)
 
 
-def check_asks(panes, target, use):
-    """One look at every open ask. A name that has to be resumed after all moves to FELL_BACK: tick() cswitches it."""
+def notify(title, body):
+    """A herdr toast for the user; a failure is only a lost notice."""
+    try:
+        subprocess.run(["herdr", "notification", "show", title, "--body", body], capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def fall_back(name, why):
+    FELL_BACK.add(name)
+    log(why)
+
+
+def looped(name, target):
+    """True when the name respawned for this target within LOOP_GUARD and is off it again: resumed, not asked."""
+    seen_at, asked = RESPAWNED.get(name, (0, None))
+    return asked == target and time.time() - seen_at < LOOP_GUARD
+
+
+def write_holds():
+    """switch.hold of every home with a member of a move (names = those not given the go); removed when none is left."""
+    homes = {}
+    for move in MOVES.values():
+        for name, m in move["members"].items():
+            names = homes.setdefault(m["home"], [])
+            if m["go"] is None:
+                names.append(name)
+    for home, names in homes.items():
+        try:
+            with open(f"{home}/switch.hold.tmp", "w", encoding="utf-8", newline="\n") as f:
+                json.dump({"until": time.time() + HOLD_TTL, "names": sorted(names)}, f)
+            os.replace(f"{home}/switch.hold.tmp", f"{home}/switch.hold")
+            HOLDS.add(home)
+        except OSError as e:
+            log(f"switch.hold not written in {home}: {e}")
+    for home in HOLDS - set(homes):
+        try:
+            os.remove(f"{home}/switch.hold")
+        except OSError:
+            pass
+        HOLDS.discard(home)
+
+
+def ready(name, m, st, bg, now, wait):
+    """Asked, idle or done, no background work, notes newer than the ask. Idle without notes past the wait: ready too,
+    and marked for resume."""
+    if m["asked"] is None or st not in ("idle", "done") or bg:
+        return False
+    try:
+        if os.path.getmtime(f"{m['home']}/roles/{name}.notes.md") > m["asked"]:
+            return True
+    except OSError:
+        pass
+    if not m["resume"] and now > m["asked"]:  # counted from the first tick after the ask that sees it idle
+        m["idle_at"] = m["idle_at"] or now
+        if now - m["idle_at"] >= wait:
+            m["resume"] = True
+            log(f"{name}({m['pane']}) is idle without notes after {wait:.0f}s; it will be resumed")
+    return m["resume"]
+
+
+def settle_gone(panes, name, m, t, use, now, wait):
+    """One look at a member given the go. True when it is done: moved, gone, or fallen back to a resume."""
+    old = m["pane"]
+    here = {p for p, v in panes.items() if v[0] == name}
+    # moved: the name is on a pane it did not have, or on a second pane that runs the target account
+    new = sorted(p for p in here - {old} if p not in m["before"] or panes[p][1] == t)
+    if new:
+        RESPAWNED[name] = (now, t)
+        if old in here:
+            OLD_PANES[old] = name
+        FRESH.update({p: panes[p][2] for p in new})
+        log(f"respawned: {name} now on pane {new[0]} (c{panes[new[0]][1]})")
+        return True
+    if old not in here:  # the old pane closed and the new one is not up yet
+        if now - m["go"] < wait:
+            return False
+        log(f"dropped {name}({old}) from the move: no pane of that name after {wait:.0f}s")
+        return True
+    acct = panes[old][1]
+    if acct == t:
+        return True
+    if (now - m["go"] >= wait or full(use(acct))) and agent_state(old)[0] != "working":
+        fall_back(name, f"no respawn from {name}({old}) after {now - m['go']:.0f}s; resuming it")
+        return True
+    return False
+
+
+def team_step(panes, target, use, dry):
+    """One look at the team move of every workspace. Returns the names the per-pane resume loop must leave alone;
+    a name that has to be resumed is in FELL_BACK and in no move."""
     now = time.time()
     wait = float(os.environ.get("CSWITCH_NOTES_WAIT", "600"))
     for pane, name in list(OLD_PANES.items()):
@@ -245,29 +352,89 @@ def check_asks(panes, target, use):
     for name, acct, ws in panes.values():
         if acct == target[ws]:
             FELL_BACK.discard(name)
-    for name, (old, _, asked, t, before) in list(ASKS.items()):
-        here = {p for p, v in panes.items() if v[0] == name}
-        # moved: the name is on a pane it did not have, or on a second pane that runs the asked account
-        new = sorted(p for p in here - {old} if p not in before or panes[p][1] == asked)
-        if new:
-            del ASKS[name]
-            RESPAWNED[name] = (now, asked)
-            if old in here:
-                OLD_PANES[old] = name
-            FRESH.update({p: panes[p][2] for p in new})
-            log(f"respawned: {name} now on pane {new[0]} (c{panes[new[0]][1]})")
-        elif old not in here:  # the old pane closed and the new one is not up yet
-            if now - t >= wait:
-                del ASKS[name]
-                log(f"dropped the ask of {name}({old}): no pane of that name after {wait:.0f}s")
-        else:
-            _, acct, ws = panes[old]
-            if acct == target[ws]:
-                del ASKS[name]
-            elif (now - t >= wait or full(use(acct))) and agent_state(old)[0] != "working":
-                del ASKS[name]
-                FELL_BACK.add(name)
-                log(f"no respawn from {name}({old}) after {now - t:.0f}s; resuming it")
+    if not team_on():
+        return set()
+    would = set()
+    for ws in sorted(set(target) | set(MOVES)):  # a move can outlast its panes: all are between /exit and relaunch
+        t = target.get(ws) or MOVES[ws]["target"]
+        if ws in MOVES and MOVES[ws]["target"] != t:
+            del MOVES[ws]  # the default changed again: ask anew
+        move = MOVES.get(ws) or {"target": t, "started": False, "members": {}}
+        members = move["members"]
+        if not dry:
+            for name, m in list(members.items()):
+                if m["go"] is not None and settle_gone(panes, name, m, t, use, now, wait):
+                    del members[name]
+        # a pane without a home has nowhere to save notes or to hold: it is resumed as before
+        off = {name: p for p, (name, acct, w) in panes.items()
+               if w == ws and acct != t and OLD_PANES.get(p) != name and name not in FELL_BACK
+               and SQUAD_ENV[p][0] and not looped(name, t)}
+        if dry:
+            if not any(full(use(panes[p][1])) for p in off.values()):
+                for name, p in off.items():
+                    log(f"[dry-run] would ask {name}({p}) to save notes and hold, c{panes[p][1]} -> c{t}")
+                    would.add(name)
+            continue
+        for name, m in list(members.items()):
+            if m["go"] is None and off.get(name) != m["pane"]:
+                del members[name]  # its pane closed or moved; a new pane id is asked again
+        for name, p in off.items():
+            if name not in members and not pending(p):
+                members[name] = {"pane": p, "home": SQUAD_ENV[p][0], "asked": None, "busy": None, "idle_at": None,
+                                 "resume": False, "notified": False, "go": None, "before": set()}
+        accts = [panes[m["pane"]][1] for m in members.values() if m["go"] is None]
+        spent = next((a for a in accts if full(use(a))), None)
+        if spent:  # nobody can take the notes turn: no hold, resume the team
+            for name, m in list(members.items()):
+                if m["go"] is None:
+                    del members[name]
+                    fall_back(name, f"c{spent} is full; no hold for {name}({m['pane']}), resuming it")
+        if not members:
+            MOVES.pop(ws, None)
+            continue
+        MOVES[ws] = move
+        write_holds()  # before any prompt: the watchdog must see the hold first
+        states = {name: agent_state(m["pane"]) for name, m in members.items() if m["go"] is None}
+        waiting = sorted(n for n, (st, bg) in states.items() if st in ("working", "blocked") or bg)
+        for name, (st, bg) in states.items():
+            m = members[name]
+            if st == "blocked" and not m["notified"]:
+                m["notified"] = True
+                log(f"{name}({m['pane']}) is blocked; the team of {ws} waits for it")
+                notify("Account switch waits", f"{name} is blocked; the team of workspace {ws} waits for it")
+            if m["asked"] is None and st in ("idle", "done", "working"):  # never into a dialog
+                busy = st == "working" or bool(bg)
+                if ask(m["pane"], hold_text(name, panes[m["pane"]][1], t, m["home"], busy, waiting)):
+                    m["asked"], m["busy"] = now, busy
+                    FIRST_ASK.setdefault(ws, now)
+                    log(f"asked: {name}({m['pane']}) on c{panes[m['pane']][1]} to save notes and hold for c{t}")
+                else:
+                    log(f"not asked: {name}({m['pane']}) herdr agent prompt failed")
+        ok = {name for name, (st, bg) in states.items() if ready(name, members[name], st, bg, now, wait)}
+        move["started"] = move["started"] or len(ok) == len(members)
+        if move["started"]:
+            first = any(m["busy"] is False for m in members.values())  # wave 1 not yet done
+            wave = [n for n in ok if not (first and members[n]["busy"])]
+            for name in wave:
+                members[name]["go"] = now
+                members[name]["before"] = {p for p, v in panes.items() if v[0] == name}
+            write_holds()  # the wave leaves `names` before squad-respawn can run
+            for name in sorted(wave):
+                m = members[name]
+                if m["resume"] or not can_respawn(m["pane"], name):
+                    del members[name]
+                    fall_back(name, f"go: resuming {name}({m['pane']})")
+                elif ask(m["pane"], go_text(name, t, m["home"])):
+                    log(f"go: {name}({m['pane']}) to respawn on c{t}")
+                else:
+                    m["go"] = None
+                    log(f"no go: {name}({m['pane']}) herdr agent prompt failed")
+        if not members:
+            del MOVES[ws]
+    if dry:
+        return would
+    write_holds()
+    return {name for move in MOVES.values() for name in move["members"]}
 
 
 def back_off(pane, name, why):
@@ -276,22 +443,6 @@ def back_off(pane, name, why):
     delay = min(2 ** min(fails, 10), BACKOFF_CAP)
     BACKOFF[pane] = [fails, TICKNO + delay]
     log(f"backoff: {name}({pane}) {why}; miss {fails}, next try in {delay} ticks (tick {TICKNO + delay})")
-
-
-def ask_respawn(panes, pane, new):
-    """Ask the pane's agent to write notes and respawn on account `new`; back off when it cannot be asked."""
-    name, old, ws = panes[pane]
-    st, bg = agent_state(pane)
-    if st is None or st == "blocked" or bg:  # closing the pane would kill that work
-        back_off(pane, name, f"not asked: busy ({bg or st or 'state unknown'})")
-    elif not ask(pane, ask_text(name, old, new, SQUAD_ENV[pane][0])):
-        back_off(pane, name, "not asked: herdr agent prompt failed")
-    else:
-        now = time.time()
-        ASKS[name] = (pane, ws, new, now, {p for p, v in panes.items() if v[0] == name})
-        FIRST_ASK.setdefault(ws, now)
-        BACKOFF.pop(pane, None)
-        log(f"asked: {name}({pane}) on c{old} to write notes and respawn on c{new}")
 
 
 def workspace_default(ws):
@@ -427,8 +578,8 @@ def wake_step(panes, target, back):
     """After the per-pane loop: expire old markers, then wake each marked pane that is back on its workspace's
     default, once its workspace has no cswitch in flight. `back` = panes known to be on target.
     A pane that failed or is still running keeps its marker and is not woken (the others are not held up)."""
-    for a in ASKS.values():
-        HELD[a[1]] = time.time()
+    for ws in MOVES:
+        HELD[ws] = time.time()
     for pane, (epoch, name, _) in markers().items():
         held = HELD.get(panes.get(pane, ("", "", None))[2], 0)
         if time.time() - max(epoch, held) > MARKER_MAX_AGE:
@@ -437,8 +588,8 @@ def wake_step(panes, target, back):
     gap = float(os.environ.get("CSWITCH_WAKE_GAP", "3"))
     for ws in target:
         wp = {p for p, v in panes.items() if v[2] == ws}
-        if any(pending(p) for p in wp) or any(a[1] == ws for a in ASKS.values()):
-            continue  # a cswitch (15 min) or a respawn of this workspace is still open: wake next tick
+        if any(pending(p) for p in wp) or ws in MOVES:
+            continue  # a cswitch (15 min) or the team move of this workspace is still open: wake next tick
         # a SendMessage can fail while a name is being replaced: the batch starts at the first ask, if earlier
         t0 = min((t for t in (batch_start(wp), FIRST_ASK.get(ws)) if t is not None), default=None)
         if t0 is not None:
@@ -496,30 +647,20 @@ def tick(threshold, dry):
     # (see pending()) and the loop moves on, with MAX_INFLIGHT switches running at most.
     if not dry:
         collect()
-        check_asks(panes, target, use)
+    held = team_step(panes, target, use, dry)
     for pane, (name, acct, ws) in panes.items():
-        if acct == target[ws] or name in ASKS or OLD_PANES.get(pane) == name:
+        if acct == target[ws] or name in held or OLD_PANES.get(pane) == name:
             continue
-        notes = name not in FELL_BACK and takes_notes(pane, name)
-        looped = False
-        if notes:
-            seen_at, asked = RESPAWNED.get(name, (0, None))
-            looped = asked == target[ws] and time.time() - seen_at < LOOP_GUARD
-            notes = not looped and not full(use(acct))
         if dry:
-            what = f"ask {name}({pane}) to write notes and respawn," if notes else f"cswitch {name}({pane})"
-            log(f"[dry-run] would {what} c{acct} -> c{target[ws]}")
+            log(f"[dry-run] would cswitch {name}({pane}) c{acct} -> c{target[ws]}")
             continue
         if pending(pane) or BACKOFF.get(pane, [0, 0])[1] > TICKNO:
             continue
-        # an open ask counts as a move; a pane between /exit and relaunch has no claude process
-        if len(ASKS) + sum(pending(p) for p in set(panes) | set(INFLIGHT)) >= MAX_INFLIGHT:
-            log(f"deferred: {'ask' if notes else 'cswitch'} {name}({pane}); {MAX_INFLIGHT} switches already in flight")
+        # a pane between /exit and relaunch has no claude process
+        if sum(pending(p) for p in set(panes) | set(INFLIGHT)) >= MAX_INFLIGHT:
+            log(f"deferred: cswitch {name}({pane}); {MAX_INFLIGHT} switches already in flight")
             continue
-        if notes:
-            ask_respawn(panes, pane, target[ws])
-            continue
-        if looped:
+        if name not in FELL_BACK and looped(name, target[ws]):
             log(f"{name}({pane}) is on c{acct} again within 1h of its respawn for c{target[ws]}; resuming it. "
                 "Check that your shell rc sets CLAUDE_CONFIG_DIR from cdefault")
         FELL_BACK.add(name)
@@ -545,8 +686,8 @@ def tick(threshold, dry):
 
 
 def pause(interval):
-    """s until the next tick: at most 60 while an ask is open, so its end is seen soon."""
-    return min(interval, 60) if ASKS else interval
+    """s until the next tick: at most 60 while a move is open, so its next step is seen soon."""
+    return min(interval, 60) if MOVES else interval
 
 
 def main():
