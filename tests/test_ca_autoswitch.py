@@ -718,6 +718,10 @@ class WakeTest(Base):
         for part in ("ACCOUNT SWITCH: go", "`squad-respawn dev-a`", "`squad-respawn dev-a --lazy`", "10 minute timeout"):
             self.assertIn(part, go)
         self.assertEqual(self.hold()["names"], ["dev-b"])
+        # the reader of the hold lets squad-respawn through for the member given the go, and nobody else yet
+        spawn = lambda n: subprocess.run([sys.executable, str(SRC.parents[1] / "bin" / "squadhold.py"), n, str(self.scope)],
+                                         env=dict(self.e.env, SQUAD_RESPAWN="1"), capture_output=True).returncode
+        self.assertEqual((spawn("dev-a"), spawn("dev-b")), (0, 2))
         self.squad("dev-a", "p9", acct="3", sid="sid-new-a")
         self.tick(mod=mod)
         self.assertIn("respawned: dev-a now on pane p9", self.log())

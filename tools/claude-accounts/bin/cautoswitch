@@ -20,8 +20,8 @@ without a roster row and an agent idle without notes for CSWITCH_NOTES_WAIT (600
 member is waited for (one herdr notification). A member on an account at 100%, a go not honoured within
 CSWITCH_NOTES_WAIT and a respawn that lands off default again are resumed as before; switch.hold stays until a resumed
 member is on the default (at most CSWITCH_NOTES_WAIT). A member that was asked to hold and is on the default without
-having respawned gets one `ACCOUNT SWITCH: go ... no respawn` once the workspace's move is closed. While anyone is still
-owed a step the loop sleeps at most 60 s. --once starts no team move: nothing would send the go.
+having respawned gets one `ACCOUNT SWITCH: go ... no respawn` once the workspace's move is closed. While a move is open,
+a resume included, the loop sleeps at most 60 s. --once starts no team move: nothing would send the go.
 """
 import argparse, datetime, json, os, subprocess, sys, time, urllib.request
 from pathlib import Path
@@ -332,7 +332,8 @@ def release(panes, target, now, wait):
     """Give the go to every session that was told to hold and will not respawn: once, when its workspace has no open
     move, it is on the default and it is not at a dialog. Also drops the finished entries of RESUMING."""
     for name, r in list(RESUMING.items()):
-        if now - r["since"] >= wait or any(v[0] == name and v[1] == target[v[2]] for v in panes.values()):
+        arrived = any(v[0] == name and v[1] == target[v[2]] and not pending(p) for p, v in panes.items())
+        if arrived or now - r["since"] >= wait:
             del RESUMING[name]
     open_ws = set(MOVES) | {r["ws"] for r in RESUMING.values()}
     for name, a in list(ASKED.items()):
@@ -731,8 +732,8 @@ def tick(threshold, dry):
 
 
 def pause(interval):
-    """s until the next tick: at most 60 while a move is open or a go is owed, so the next step is seen soon."""
-    return min(interval, 60) if MOVES or RESUMING or ASKED else interval
+    """s until the next tick: at most 60 while a move is open (a resume included), so its next step is seen soon."""
+    return min(interval, 60) if MOVES or RESUMING else interval
 
 
 def main():

@@ -101,7 +101,7 @@ A resume replays the whole session on the new account with a cold cache, and eac
 - **Release:** a member that was told to hold and does not respawn (resumed with `cswitch`, or on the default again because it flipped back) gets one prompt starting `ACCOUNT SWITCH: go`: carry on with what you held, no respawn. Sent once the workspace has no open move, to a pane on the default that is not blocked or unknown (else a later tick). A resumed pane with cut-off work can get both this and the wake prompt.
 - **`--once`** starts no team move (nothing would send the go): such members are logged `not moved` and left where they are. A member on a full account is still resumed.
 - A default that changes mid-move asks the members again; one already given its go is left to respawn.
-- While a move is open the workspace gets no wake step; while a move is open or a go is owed the loop sleeps at most 60 s.
+- While a move is open the workspace gets no wake step; while a move is open, a resume included, the loop sleeps at most 60 s.
 - **Required shell rc line:** a respawned pane gets the herdr server's environment, so `~/.bashrc` must set `CLAUDE_CONFIG_DIR` from the workspace default (`cdefault` prints it; account 1 = unset). `install.sh` never edits `.bashrc`. Without it the new session lands on the wrong account, is resumed, and `cswitch.log` says to check the line. The line in use:
 
   ```bash
