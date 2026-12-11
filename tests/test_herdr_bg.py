@@ -122,15 +122,17 @@ class HerdrBgTest(unittest.TestCase):
                          "pane report-metadata w1:p1 --source herdr-bg --token bg=⏵ 1 monitor --ttl-ms 3600000")
 
     def test_g_timeout_ms_string_equals_number(self):  # AC2
-        self.fire(self.monitor_payload(timeout_ms=300000))
-        self.fire(self.monitor_payload("m2", timeout_ms="300000"))
+        self.fire(self.monitor_payload(timeout_ms=60000))
+        self.fire(self.monitor_payload("m2", timeout_ms="60000"))
         a, b = self.rows()
-        self.assertAlmostEqual(int(a[4]) - int(a[2]), int(b[4]) - int(b[2]), delta=2)
-        self.assertEqual(len(b), 5)
+        self.assertEqual((len(a), len(b)), (5, 5))
+        for row in (a, b):
+            self.assertAlmostEqual(int(row[4]) - int(row[2]), 60, delta=3)
 
     def test_h_missing_or_bad_timeout_defaults_to_five_minutes(self):
         for i, kw in enumerate(({}, {"timeout_ms": "soon"}, {"timeout_ms": -5})):
             self.fire(self.monitor_payload(f"m{i}", **kw))
+        self.assertEqual(len(self.rows()), 3)
         for row in self.rows():
             self.assertAlmostEqual(int(row[4]) - int(row[2]), 300, delta=3)
 
@@ -154,6 +156,7 @@ class HerdrBgTest(unittest.TestCase):
 
     def test_k_taskstop_removes_a_monitor(self):  # AC5
         self.fire(self.monitor_payload())
+        self.assertEqual(len(self.rows()), 1)
         self.fire({"session_id": "s1", "tool_name": "TaskStop", "tool_input": {"task_id": "m1"}})
         self.assertIn("--clear-token bg", self.calls()[-1])
         self.assertEqual(self.rows(), [])

@@ -4,7 +4,7 @@
 #   herdr-bg list   popup body: full list for the focused agent pane
 # Liveness of a shell comes from Claude's own tasks/<id>.output files; see reconcile().
 # A Monitor has no such file, so its row carries an expiry (5th column, epoch s): start +
-# tool_input.timeout_ms (default 5 min), or start + TTL_MS when persistent. It is kept
+# tool_input.timeout_ms (default 5 min, at most TTL_MS), or start + TTL_MS when persistent. It is kept
 # until then or until TaskStop. Known limit: a Monitor whose source ends earlier keeps the
 # token until the expiry (at most 5 min by default, 1 h persistent); no hook event tells
 # the end. The watchdog's SQUAD_WATCHDOG_BG_MAX still caps what counts as work.
@@ -21,6 +21,8 @@ TASKS_GLOB="${HERDR_BG_TASKS_GLOB:-/tmp/claude-$(id -u)/*/%s/tasks}"
 SOURCE=herdr-bg
 # Long: only hook events refresh the token, and a dev server can outlive an hour of idle.
 TTL_MS=3600000
+
+TAB=$'\t'
 
 state_file() { printf '%s/%s.tsv' "$STATE_DIR" "$1"; }
 
@@ -42,7 +44,7 @@ reconcile() {
   tmp=$(mktemp)
   while IFS=$'\t' read -r id rest; do
     [ -n "$id" ] || continue
-    if [ "${rest%%$'\t'*}" = monitor ]; then
+    if [ "${rest%%"$TAB"*}" = monitor ]; then
       exp=${rest##*$'\t'}
       tabs=${rest//[^$'\t']/}
       # id, kind, start, label, expiry: three tabs in rest; the label may be empty.
@@ -121,7 +123,7 @@ hook() {
   if [ -n "$id" ]; then
     label=${label//$'\t'/ }
     label=${label//$'\n'/ }
-    printf '%s\t%s\t%s\t%s%s\n' "$id" "$kind" "$(date +%s)" "$label" "${expiry:+$'\t'$expiry}" >>"$file"
+    printf '%s\t%s\t%s\t%s%s\n' "$id" "$kind" "$(date +%s)" "$label" "${expiry:+$TAB$expiry}" >>"$file"
   fi
 
   reconcile "$sid"
