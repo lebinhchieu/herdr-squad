@@ -1044,6 +1044,16 @@ class ColdCacheTest(unittest.TestCase):
         with open(path, "a", encoding="utf-8") as fh:
             fh.write(json.dumps(rec) + "\n")
 
+    def record(self, sid, at_min, text, origin="peer", queued=False):
+        """A user record of the main transcript, or a `queued_command` attachment; `origin` None for a tool result."""
+        org = {"origin": {"kind": origin}} if origin else {}
+        if queued:
+            rec = {"type": "attachment", "attachment": {"type": "queued_command", "prompt": text, **org}}
+        else:
+            rec = {"type": "user", "message": {"role": "user", "content": text}, **org}
+        with open(self.proj / f"{sid}.jsonl", "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"timestamp": W.iso(T0 + at_min * MIN), **rec}) + "\n")
+
     def agents(self, **spec):
         rows = []
         for n, v in spec.items():
@@ -1103,6 +1113,64 @@ class ColdCacheTest(unittest.TestCase):
         self.assertEqual((env["SCOPE_DIR"], env["SQUAD_DIR"]), (str(self.home), str(self.home.parent.parent)))
         self.assertIn("cold-cache: respawned lazy t-dev-s1", self.log())
         self.assertFalse((self.home / "watchdog.cold.json").read_text(encoding="utf-8").count("t-dev-s1"))
+
+    def entry(self, name="t-dev-s1"):
+        return json.loads((self.home / "watchdog.cold.json").read_text(encoding="utf-8")).get(name, {})
+
+    def assert_dropped(self, why):
+        self.assertEqual(self.calls, [])
+        self.assertIsNone(self.entry().get("prompt_ts"))
+        self.assertIn(f"cold-cache: stale prompt dropped t-dev-s1 ({why})", self.log())
+        self.assertNotIn("pass failed", self.log())
+
+    # ticket 18 AC1
+    def test_a_prompt_for_another_session_is_dropped(self):
+        self.turn("sid-dev", 0)
+        self.busy()
+        self.tick(56)
+        (self.home / "roster.md").write_text(self.ROSTER.replace("sid-dev", "sid-new"), encoding="utf-8")
+        self.turn("sid-new", 80)
+        self.notes("t-dev-s1", 83)
+        self.tick(84)
+        self.assert_dropped("new session")
+
+    # ticket 18 AC2
+    def test_the_prompt_itself_and_the_notes_turn_are_not_new_work(self):
+        self.turn("sid-dev", 0)
+        self.busy()
+        self.tick(56)
+        self.record("sid-dev", 57, "COLD CACHE: t-dev-s1, your prompt cache expires", origin="human")
+        self.turn("sid-dev", 57)
+        self.record("sid-dev", 58, [{"type": "tool_result", "tool_use_id": "u", "content": "ok"}], origin=None)
+        self.notes("t-dev-s1", 58)
+        self.tick(59)
+        self.assertEqual([a[0][1:] for a in self.calls], [["t-dev-s1", "--lazy"]])
+        self.assertNotIn("stale prompt dropped", self.log())
+
+    # ticket 18 AC3
+    def test_a_pending_entry_without_a_session_is_dropped(self):
+        self.turn("sid-dev", 50)
+        self.busy()
+        (self.home / "watchdog.cold.json").write_text(json.dumps({"t-dev-s1": {
+            "spell": T0, "prompts": 1, "prompt_ts": T0 + 40 * MIN, "gave_up_ts": None, "logged": []}}), encoding="utf-8")
+        self.notes("t-dev-s1", 51)
+        self.tick(52)
+        self.assert_dropped("new session")
+
+    # ticket 18 AC4, AC5
+    def test_new_work_in_the_same_session_drops_the_prompt(self):
+        for queued, body in ((False, "please also fix the docs"), (True, [{"type": "text", "text": "wake up"}])):
+            with self.subTest(queued=queued):
+                for f in (self.proj / "sid-dev.jsonl", self.home / "watchdog.cold.json", self.home / "watchdog.log"):
+                    f.unlink(missing_ok=True)
+                self.turn("sid-dev", 0)
+                self.busy()
+                self.tick(56)
+                self.record("sid-dev", 57, body, queued=queued)
+                self.turn("sid-dev", 58)
+                self.notes("t-dev-s1", 58)
+                self.tick(59)
+                self.assert_dropped("new work")
 
     def test_a_failed_respawn_is_logged_and_not_retried(self):
         self.turn("sid-dev", 0)

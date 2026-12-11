@@ -79,7 +79,8 @@ own roster that herdr reports idle: at COLD_IDLE_MIN (55) minutes since the last
 and open work (a Manager and a Team Lead need none), the agent is told to write its notes; once the notes file is newer than
 that prompt the watchdog runs `squad-respawn <name> --lazy` (never `--force`). No notes after COLD_RETRY_S (120) seconds: up to
 COLD_PROMPTS (2) prompts, then it gives up for that spell. A blocked pane, a background shell and a small context are logged,
-never touched. State: <home>/watchdog.cold.json; log lines start `cold-cache:`.
+never touched. A pending prompt is dropped as stale (`stale prompt dropped`) when the roster's session is no longer the one
+prompted (the entry's `session`), or that session got another prompt since; notes written then are no answer. State: <home>/watchdog.cold.json; log lines start `cold-cache:`.
 Env: SQUAD_WATCHDOG_INTERVAL (seconds between passes, default 60), SQUAD_WATCHDOG_SLEEP_AFTER, SQUAD_WATCHDOG_SLEEP_CMD,
 SQUAD_WATCHDOG_BG_MAX (minutes a background shell counts as working, default 60, 0 = off), SQUAD_DIR / SCOPE_DIR / GOAL_DIR (default --home).
 Cold cache env: SQUAD_WATCHDOG_COLD=0 (off), SQUAD_WATCHDOG_COLD_IDLE_MIN (55), SQUAD_WATCHDOG_COLD_CTX (50000),
@@ -726,6 +727,33 @@ def last_turn(session):
     return (int(rows[-1]["ts"].timestamp()), rows[-1]["ctx"]) if rows else None
 
 
+def new_work(session, since):
+    """Did the main thread of `session` get, after `since`, a prompt that is not the cold-cache one? Only a record with an
+    `origin.kind` counts (a typed, peer, task or plugin message): a tool result, a system reminder and a skill body have none."""
+    path = squadtranscript.find_transcript(session) if session else None
+    for o in squadtranscript.read_lines(path) if path else ():
+        att, msg = o.get("attachment"), o.get("message")
+        if o.get("isSidechain"):
+            continue
+        if o.get("type") == "user" and isinstance(msg, dict):
+            origin, body = o.get("origin"), msg.get("content")
+        elif o.get("type") == "attachment" and isinstance(att, dict) and att.get("type") == "queued_command":
+            origin, body = att.get("origin"), att.get("prompt")
+        else:
+            continue
+        if not (isinstance(origin, dict) and origin.get("kind")):
+            continue
+        if isinstance(body, list):
+            body = "".join(str(b.get("text", "")) for b in body if isinstance(b, dict) and b.get("type") == "text")
+        try:
+            ts = squadtranscript.parse_ts(o["timestamp"]).timestamp()
+        except (KeyError, TypeError, ValueError, AttributeError):
+            continue
+        if ts > since and not str(body or "").startswith("COLD CACHE: "):
+            return True
+    return False
+
+
 def has_open_work(a, snap):
     """Manager and Team Lead: always. A Developer: the ticket of its Owns when it names one, else any open ticket of the scope.
     Every other role: any open ticket."""
@@ -760,6 +788,14 @@ def cold_cache_pass(home, manager, team_lead, snap, now, send, respawn_fn, beat=
         e = cold.setdefault(name, {"spell": None, "prompts": 0, "prompt_ts": None, "gave_up_ts": None, "logged": []})
         e["logged"] = [f for f in e.get("logged") or [] if not (f == "blocked" and state != "blocked") and not (f == "bg" and name not in snap["bg"])]
         pending = e["prompt_ts"] is not None and e["gave_up_ts"] is None
+        if pending:  # the notes only answer the prompt if the same session has had no other work since
+            stale = ("new session" if e.get("session") != sessions[name]
+                     else "new work" if new_work(sessions[name], e["prompt_ts"]) else None)
+            if stale:
+                say(f"stale prompt dropped {name} ({stale})")
+                e.update(prompts=0, prompt_ts=None)
+                e.pop("session", None)
+                pending = False
         turn = None if pending else last_turn(sessions[name])
         if not pending:
             if turn is None:
@@ -820,7 +856,7 @@ def cold_cache_pass(home, manager, team_lead, snap, now, send, respawn_fn, beat=
         ok, why = send(name, f"COLD CACHE: {clean(name, 60)}, your prompt cache expires in about 5 minutes. Write roles/{clean(name, 60)}.notes.md now "
                              "(NOTE-1), one turn, nothing else; the watchdog restarts you afterwards.")
         if ok:
-            e["prompts"], e["prompt_ts"] = e["prompts"] + 1, now
+            e["prompts"], e["prompt_ts"], e["session"] = e["prompts"] + 1, now, sessions[name]
             say(f"prompted {name} ({e['prompts']}/{int(max_prompts)}, ctx {ctx // 1000}k, idle {int((now - e['spell']) // 60)} min)")
         else:
             say(f"prompt NOT sent {name} ({why})")
