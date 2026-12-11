@@ -865,6 +865,58 @@ class SpawnScopedTest(unittest.TestCase):
         self.assertNotIn("t-tech-sc1", (self.squad / "scopes" / "sc2" / "roster.md").read_text(encoding="utf-8"))
 
 
+class SpawnHoldTest(unittest.TestCase):
+    """Ticket 20: an active switch or sleep hold refuses a spawn, except the respawn of a name it does not list."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.squad = scoped_squad(self.root)
+        self.env = clean_env()
+        self.env.update(HERDR_ENV="1", SQUAD_DIR=str(self.squad))
+
+    def hold(self, scope, *names):
+        (self.squad / "scopes" / scope / "switch.hold").write_text(
+            json.dumps({"until": time.time() + 600, "names": list(names)}), encoding="utf-8")
+
+    def spawn(self, *args):
+        return winlaunch.run_script(SCRIPT, ["tech-lead", "t-tech-sc1", "--scope", "sc1", *args], env=self.env,
+                                    text=True, encoding="utf-8", capture_output=True, timeout=30)
+
+    def test_a_held_home_refuses_before_any_herdr_call_or_write(self):  # AC5
+        bin_dir, calls = self.root / "bin", self.root / "h.log"
+        bin_dir.mkdir()
+        (bin_dir / "herdr").write_text(f'#!/usr/bin/env bash\necho "$@" >> {calls}\n', encoding="utf-8", newline="\n")
+        (bin_dir / "herdr").chmod(0o755)
+        self.env["PATH"] = f"{bin_dir}:{os.environ['PATH']}"
+        self.hold("sc1")
+        home = self.squad / "scopes" / "sc1"
+        before = sorted(p.name for p in home.iterdir()), (home / "roster.md").read_text(encoding="utf-8")
+        r = self.spawn()
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn(f"account switch or sleep hold ({home}/switch.hold): spawn t-tech-sc1 after it ends", r.stderr)
+        self.assertFalse(calls.exists())
+        self.assertEqual((sorted(p.name for p in home.iterdir()), (home / "roster.md").read_text(encoding="utf-8")), before)
+
+    def test_a_respawn_passes_unless_a_hold_lists_the_name(self):  # AC6
+        self.env["SQUAD_RESPAWN"] = "1"
+        self.hold("sc1", "t-dev-sc1")
+        r = self.spawn("--dry-run")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.hold("sc1", "t-tech-sc1")
+        r = self.spawn("--dry-run")
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("account switch or sleep hold", r.stderr)
+
+    def test_a_hold_in_the_callers_scope_refuses(self):  # AC7
+        self.hold("sc2")
+        self.env["SCOPE_DIR"] = str(self.squad / "scopes" / "sc2")
+        r = self.spawn("--dry-run")
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("scopes/sc2/switch.hold", r.stderr)
+
+
 class SpawnWatchdogTest(unittest.TestCase):
     """The home's watchdog starts at the first non-Manager spawn (watchdog-blocked 02). The fake herdr only logs `tab create`."""
 
