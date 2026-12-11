@@ -7,7 +7,7 @@ Sha a875a716 (base 974e80f3). CLI change, so no screenshots.
 | AC | Evidence (`tests/test_squad_usage.py`) |
 |---|---|
 | AC1 | `test_set_session_waits_for_the_roster_lock`: roster unchanged and the call still running while the lock exists; id written within 5 s of the start once it is removed; mode 0640 kept |
-| AC2 | `test_set_session_breaks_a_lock_nobody_removes`: exit 0 within the 10 s timeout, id written |
+| AC2 | `test_set_session_breaks_a_lock_nobody_removes`: exit 0 within the 10 s timeout, id written; one timed CLI call took 5.1 s |
 | AC3 | the AC1, AC2, AC4 and AC5 tests: the folder holds only `roster.md` |
 | AC4 | `test_set_session_retries_a_replace_a_reader_blocks`: `os.replace` raises once, called twice, id written |
 | AC5 | `test_set_session_keeps_every_row_of_calls_waiting_on_a_left_behind_lock`: 40 runs in a row, all OK |
@@ -29,8 +29,8 @@ No left-behind lock, 20 calls at once, 5 runs:
 
 One-off checks:
 
-- Lock that is a file, or a non-empty folder: exit 0 after 5 s, id written, the lock is left in place.
-- Left-behind lock and left-behind `roster.md.lock.break`: exit 0 after 10.1 s, id written, only `roster.md` left.
+- Lock that is a file, or a non-empty folder: exit 0 after 5 s, id written. The lock stays, as the ticket's Change says: one that cannot be removed is gone around (AC3 does not apply).
+- Double fault, outside AC2 (left-behind lock and also a left-behind `roster.md.lock.break`): exit 0 after 10.1 s, id written, only `roster.md` left.
 - `os.replace` always raising `PermissionError` (on ceb2a85b; `replace_roster` is unchanged since): raises after 5.0 s, roster unchanged, no temp file or lock.
 - Live data (REV-5a): `--set-session` on a copy of this scope's `roster.md` changed only the one Session cell; mode 644 kept.
 - Against base 974e80f3, the AC1, AC2 and AC4 tests fail.
