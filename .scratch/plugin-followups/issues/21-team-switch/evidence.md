@@ -4,7 +4,7 @@
 
 All checks use the stubs of `tests/ca_stubs.py` (temp `HOME`, stub `herdr`, `claude`, `pgrep`, `cswitch`). No real `cautoswitch`, `cswitch`, `squad-respawn` or herdr prompt ran.
 
-Code sha `53ce1c57`: `c7eea25b` with 20's passed sha merged. `git merge-base --is-ancestor 6f46ded1 HEAD` exits 0.
+Code sha `af1426ab`; it holds the merge of 20's passed sha (`53ce1c57`). `test_ca_autoswitch` and B1 were run again on `af1426ab`, the other files on `53ce1c57` (only `cautoswitch`, its test and HANDOFF changed since). `git merge-base --is-ancestor 6f46ded1 HEAD` exits 0.
 
 | Run (`PYTHONDONTWRITEBYTECODE=1`, one file at a time) | Result |
 |---|---|
@@ -21,7 +21,7 @@ Per AC: see `## Checks`.
 
 ### B1: one move, driven tick by tick
 
-`until` is shown relative to the time it was read; `<home>` is the temp scope. dev-a was idle, dev-b working, coach a Process Coach. Re-driven on `c7eea25b`.
+`until` is shown relative to the time it was read; `<home>` is the temp scope. dev-a was idle, dev-b working, coach a Process Coach. Re-driven on `af1426ab`; the two `squadhold.py` lines run 20's reader on the hold written at tick 3.
 
 ```text
 # tick 1: default c3, three panes on c2
@@ -33,6 +33,8 @@ prompt p3: ACCOUNT SWITCH: this workspace moves from account c2 to c3, the whole
 switch.hold: {"until": now+900, "names": ["coach", "dev-a", "dev-b"]}
 # tick 3: dev-b saved notes, idle: go wave 1
 switch.hold: {"until": now+900, "names": ["dev-b"]}
+# SQUAD_RESPAWN=1 python3 bin/squadhold.py dev-a <home>  -> exit 0
+# SQUAD_RESPAWN=1 python3 bin/squadhold.py dev-b <home>  -> exit 2
 prompt p1: ACCOUNT SWITCH: go. The team is ready for account c3. Update <home>/roles/dev-a.notes.md if anything changed, then run `squad-respawn dev-a` if the first ACCOUNT SWITCH message found you mid-task, or `squad-respawn dev-a --lazy` if you were idle or waiting for someone. Give the Bash call a 10 minute timeout.
 # tick 4: dev-a on a new pane: go wave 2
 switch.hold: {"until": now+900, "names": []}
@@ -83,7 +85,16 @@ Fresh-context review subagent (sonnet, effort high) over `6858a2f1..b2fdeac3`; t
 | 3 | `switch.hold` was removed before the `cswitch` resumes had run | A resumed member keeps the move open until it is on the default, at most `CSWITCH_NOTES_WAIT` |
 | 4 | `--once` sent hold asks and exited, so no go ever came | `--once` starts no team move (logs `not moved`); bounded, no loop. HANDOFF probe updated |
 
-The fixes (release, flip after a go, hold until resumed, `--once`) were written after that subagent run; no second subagent reviewed them.
+A second fresh-context review (sonnet, effort high) over `b2fdeac3..32237724`, `tools/claude-accounts` and the test file only, for the code written after the first:
+
+| # | Finding | Outcome |
+|---|---|---|
+| 1 | The hold for a resumed member ends after `CSWITCH_NOTES_WAIT` even if its `cswitch` keeps skipping; the others are then released while it is still off the default | Kept on purpose: a stuck pane must not hold the team (and every spawn of its home) for ever. Stated in HANDOFF |
+| 2 | `--once` could still ask one pane when another, on a full account, had a `cswitch` pending | Fixed in `af1426ab` |
+| 3 | A member that landed on a newer default was recorded as asked for the old go's account | Fixed in `af1426ab` |
+| - | Default flips back after a go: the release can follow the respawn go | Not harmful: either way it ends on the default |
+
+The fixes of 2 and 3 are one line each and have no test of their own.
 
 - A pane with `SQUAD_NAME` but no home is not a member (Tech Lead ruling): it is resumed as before.
 - `autoswitch-respawn` 06 row 2 (open asks hold both `MAX_INFLIGHT` slots, so a full account's resume waits): not reachable, hold asks and respawns take no slot. Rows 1 and 3 untouched.
