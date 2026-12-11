@@ -522,6 +522,9 @@ echo "$2 ${CSWITCH_WAIT_MS:-unset}" >> "$HOME/cswitch.waits"
 if [ "$(cat "$HOME/mode.$2" 2>/dev/null)" = skip ]; then
   echo "$(date -Is) $2 skipped: busy (blocked, -)" | tee -a "$HOME/.claude-accounts/cswitch.log"; exit 75
 fi
+if [ "$(cat "$HOME/mode.$2" 2>/dev/null)" = dialog ]; then
+  echo "$(date -Is) $2 skipped: busy (blocked, -) at /exit" | tee -a "$HOME/.claude-accounts/cswitch.log"; exit 75
+fi
 echo "$(date -Is) $2 stub -> account $1: stub" >> "$HOME/.claude-accounts/cswitch.log"
 [ "${CSWITCH_WAKE:-on}" = off ] || "$HOME/.claude-accounts/bin/cwake" --mark "$2" --clauses 13
 case "$(cat "$HOME/mode.$2" 2>/dev/null || echo done)" in
@@ -871,7 +874,7 @@ class WakeTest(Base):
         self.e.env["CSWITCH_NOTES_WAIT"] = "0"
         self.tick(mod=mod)  # timed out but still working: keep waiting
         self.assertEqual(self.switch_calls(), [])
-        self.e.set_status("p1", "idle")
+        self.e.set_status("p1", "blocked")  # as the stub's skip line says: only the backoff retries
         self.tick(4, mod=mod)  # resumed, skipped, backed off, resumed again
         self.assertEqual(self.switch_calls(), ["3 p1", "3 p1"])
         self.assertEqual(len(self.asks()), 2)
@@ -1049,6 +1052,7 @@ class WakeTest(Base):
         self.tick(mod=mod, fake_clock=True)
         self.assertEqual(self.switch_calls().count("3 p1"), 1)
         # the watcher's timeout skip arrives after the window: the next tick turns it into a backoff, no retry
+        self.e.set_status("p1", "working")
         with open(self.H / "cswitch.log", "a", encoding="utf-8") as f:
             f.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S')} p1 skipped: busy (working, -)\n")
         self.tick(mod=mod, fake_clock=True)
@@ -1069,6 +1073,8 @@ class WakeTest(Base):
         self.assertEqual(mod.SWITCH_WAIT_MS, 120000)
         self.assertIn("deferred: cswitch dev-3(p3); 2 switches already in flight", self.log())
         # after 2 min (not 10) the watchers log their skip; no real wait in the test
+        for p in ("p1", "p2"):
+            self.e.set_status(p, "working")
         with open(self.H / "cswitch.log", "a", encoding="utf-8") as f:
             for p in ("p1", "p2"):
                 f.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S')} {p} skipped: busy (working, -)\n")
@@ -1076,16 +1082,17 @@ class WakeTest(Base):
         self.tick(mod=mod, fake_clock=True)
         self.assertEqual(self.switch_calls(), ["3 p1", "3 p2", "3 p3"])  # AC2: p3 got a slot
         self.assertRegex(self.log(), re.compile(r" p3 stub done$", re.M))
-        # AC3: p1 and p2 are in backoff (miss 1, 2 ticks), then retried and moved once idle
+        # AC3: p1 and p2 are in backoff (miss 1, 2 ticks), then retried and moved as soon as they are idle
         self.assertIn("backoff: dev-1(p1) skipped: busy (working, -); miss 1, next try in 2 ticks (tick 4)", self.log())
-        self.mode("p1", "done")
-        self.mode("p2", "done")
-        self.tick(mod=mod, fake_clock=True)  # tick 3: still waiting
-        self.assertEqual(self.switch_calls().count("3 p1"), 1)
-        self.tick(mod=mod, fake_clock=True)  # tick 4: due
+        self.assertEqual(mod.pause(300), 60)  # a busy pane waits: look again soon
+        for p in ("p1", "p2"):
+            self.mode(p, "done")
+            self.e.set_status(p, "idle")
+        self.tick(mod=mod, fake_clock=True)  # tick 3, before the backoff is over (tick 4)
         self.assertEqual(self.switch_calls().count("3 p1"), 2)
         self.assertRegex(self.log(), re.compile(r" p1 stub done$", re.M))
         self.assertNotIn("p1", mod.BACKOFF)
+        self.assertEqual(mod.pause(300), 300)
 
     def test_at_most_two_switches_in_flight(self):
         for i in (1, 2, 3):
@@ -1098,6 +1105,7 @@ class WakeTest(Base):
     def test_skip_backoff_doubles_to_the_cap_and_done_resets_it(self):
         self.squad("dev-a", "p1", IDLE)
         self.mode("p1", "skip")
+        self.e.set_status("p1", "blocked")  # still busy: only the backoff retries it
         mod = self.tick()
         tries = lambda: self.switch_calls().count("3 p1")
         self.assertEqual((tries(), mod.BACKOFF["p1"]), (1, [1, 3]))  # tick 1: next try in 2 ticks
@@ -1117,6 +1125,13 @@ class WakeTest(Base):
         self.tick(mod=mod)
         self.assertEqual(tries(), 6)
         self.assertNotIn("p1", mod.BACKOFF)
+
+    def test_a_skip_at_the_exit_dialog_keeps_the_backoff_even_when_idle(self):
+        self.squad("dev-a", "p1", IDLE)  # herdr shows idle: it cannot see the work behind the dialog
+        self.mode("p1", "dialog")
+        mod = self.tick(2)
+        self.assertEqual(self.switch_calls(), ["3 p1"])
+        self.assertEqual(mod.pause(300), 300)
 
     def test_unreadable_transcript_is_not_pending_and_logs_one_line(self):
         self.squad("dev-a", "p1", None)  # no transcript file for the session

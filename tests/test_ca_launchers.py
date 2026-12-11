@@ -538,6 +538,7 @@ class CswitchTest(Base):
         self.e.set_pane()
         self.e.set_agents()
         self.e.set_workspaces_real()
+        self.e.set_transcript(sid, [])  # the session was talked to: it resumes
         decoy = self.e.spawn_decoy(PANE)  # `claude daemon run` of the same pane, first in pgrep's list
         launch = ["--agent", "x", "--settings", "s", "--model", "m", "--session-id", "S", "--resume", "R",
                   "-r", "R2", "-c", "--continue", "--session-id=S2", "--resume=R3"]
@@ -586,6 +587,15 @@ class CswitchTest(Base):
         self.assertEqual(new[0]["argv"], want[1:])
         self.assertEqual(new[0]["HERDR_PANE_ID"], PANE)
         self.assertEqual(self.e.ws_file("w26"), "2\n")  # c2 inside herdr records the workspace default
+
+    def test_a_session_without_a_transcript_restarts_under_its_id(self):
+        sid = json.loads((FIX / "pane-get-claude.real.json").read_text(encoding="utf-8"))[
+            "result"]["pane"]["agent_session"]["value"]  # a lazy respawn: nothing was said, no <sid>.jsonl
+        self.e.set_agents()
+        self._switch_and_wait("plugin-tech-ca-repo")
+        cmd = shlex.split(self.herdr_calls("pane", "run")[0][3])
+        self.assertEqual(cmd[-2:], ["--session-id", sid])
+        self.assertNotIn("--resume", cmd)
 
     def _switch_and_wait(self, expect_name, others=()):
         """cswitch 2 in PANE with one stub claude per pane in `others` registered first; returns the log text."""
@@ -646,9 +656,9 @@ class CswitchBusyTest(Base):
         return self.e.popen([str(self.e.acct / "bin" / "cswitch"), "2"], session=True, env=env,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
 
-    def log_skip(self, what):
+    def log_skip(self, what, tail=""):
         log = self.e.acct / "cswitch.log"
-        pat = re.compile(self.SKIP % re.escape(what), re.M)
+        pat = re.compile(self.SKIP[:-1] % re.escape(what) + re.escape(tail) + "$", re.M)
         self.e.wait_for(lambda: log.exists() and pat.search(log.read_text(encoding="utf-8")),
                         "no skip line in cswitch.log: " + (log.read_text(encoding="utf-8") if log.exists() else "<no log>"))
 
@@ -694,7 +704,7 @@ class CswitchBusyTest(Base):
         self.e.set_flag("exit.dialog")
         r = self.start("done")
         r.communicate(timeout=30)
-        self.log_skip("done, -")
+        self.log_skip("done, -", " at /exit")
         self.assertEqual(self.herdr_calls("agent", "prompt"), [["agent", "prompt", PANE, "/exit"]])
         self.assertEqual(self.herdr_calls("pane", "send-keys"), [["pane", "send-keys", PANE, "Escape"]])  # never 1 or 2
         self.assertEqual(self.herdr_calls("pane", "run"), [])

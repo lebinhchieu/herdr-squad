@@ -28,7 +28,7 @@ probe() {
 }
 busy() { probe && { [ -n "$bg" ] || [ "$st" = blocked ]; }; }
 # The one result line; exit 75 (EX_TEMPFAIL) tells cautoswitch to back off, not to retry at once.
-skip() { st=; bg=; probe; echo "$(date -Is) $pane skipped: busy (${st:-?}, ${bg:--})"; exit 75; }
+skip() { st=; bg=; probe; echo "$(date -Is) $pane skipped: busy (${st:-?}, ${bg:--})${1:-}"; exit 75; }
 if busy; then
   line=$(skip)  # skip exits 75 in the subshell
   echo "$line" >>"$ACCT_HOME/cswitch.log"; echo "$line"; exit 75
@@ -75,7 +75,7 @@ fi
 
 # Detached: when called from the agent being switched, its own exit must not kill this.
 nohup bash -c '
-  pane=$0 cmd=$1 name=$2
+  pane=$0 cmd=$1 name=$2 sid=$4
   eval "$3"  # probe, busy, skip
   # idle or done only, so /exit never lands in a permission dialog. A timeout (blocked, or a subagent keeps it working) is a skip.
   herdr agent wait "$pane" --until idle --until done --timeout "${CSWITCH_WAIT_MS:-600000}" >/dev/null || skip
@@ -93,12 +93,15 @@ nohup bash -c '
     # "Background work is running": Escape = "Stay". Never 1 or 2 (they stop the work or detach the session).
     if herdr pane read "$pane" --source visible --lines 14 2>/dev/null | grep -q "Background work is running"; then
       herdr pane send-keys "$pane" Escape >/dev/null
-      skip
+      skip " at /exit"  # cautoswitch keeps its backoff: herdr cannot see this work
     fi
     sleep 0.5
   done
   alive && { echo "$(date -Is) $pane FAILED: claude did not exit"; exit 1; }
   sleep 1
+  # A session that was never told anything (a lazy respawn) has no transcript: --resume answers "No conversation found"
+  # and the pane stays a bare shell. Start it under the same id instead. Looked up only now: the wait can give it one.
+  ls "$HOME"/.claude*/projects/*/"$sid".jsonl >/dev/null 2>&1 || cmd="${cmd% --resume *} --session-id $sid"
   ok=""
   for try in 1 2; do
     herdr pane run "$pane" "$cmd"
@@ -117,6 +120,6 @@ nohup bash -c '
     herdr agent rename "$pane" "$name" >/dev/null
   fi
   echo "$(date -Is) $pane ${name:-?} done"
-' "$pane" "$cmd" "$name" "$(declare -f probe busy skip)" >>"$ACCT_HOME/cswitch.log" 2>&1 &
+' "$pane" "$cmd" "$name" "$(declare -f probe busy skip)" "$sid" >>"$ACCT_HOME/cswitch.log" 2>&1 &
 echo "$(date -Is) $pane ${name:-?} -> account $acct: $cmd" >>"$ACCT_HOME/cswitch.log"
 echo "will resume session $sid on account $acct in pane $pane once idle"
