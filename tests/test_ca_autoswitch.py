@@ -801,12 +801,60 @@ class WakeTest(Base):
         self.notes(mod, "coach")
         self.tick(mod=mod)
         self.assertEqual(self.switch_calls(), [])  # dev-a is idle without notes, inside the wait
-        self.e.env["CSWITCH_NOTES_WAIT"] = "0"
+        mod.MOVES["w1"]["members"]["dev-a"]["idle_at"] = time.time() - 700
         self.tick(mod=mod)
         self.assertEqual(sorted(self.switch_calls()), ["3 p1", "3 p2"])
         self.assertEqual(len(self.asks()), 2)  # no go prompt to either
+        self.assertEqual((self.hold()["names"], mod.pause(300)), ([], 60))  # held until both are on c3
+        self.tick(2, mod=mod)  # the stub cswitch relaunched both on c3: one release each
+        self.assertEqual([p for p, _ in self.asks()][2:], ["p1", "p2"])
+        for _, text in self.asks()[2:]:
+            self.assertIn("ACCOUNT SWITCH: go. You are on account c3: carry on with what you held", text)
         self.assertNotIn("squad-respawn", " ".join(t for _, t in self.asks()))
-        self.assertIsNone(self.hold())
+        self.assertEqual((self.hold(), mod.pause(300)), (None, 300))
+
+    def test_a_member_dropped_by_a_flip_back_is_released_once_and_never_into_a_dialog(self):
+        self.roster("dev-a", "dev-b")
+        self.squad("dev-a", "p1")
+        self.squad("dev-b", "p2", status="blocked")
+        mod = self.tick()
+        self.e.set_status("p1", "blocked")
+        (self.H / "workspace-default" / "w1").write_text("2\n", encoding="utf-8")
+        self.tick(mod=mod)
+        self.assertEqual((len(self.asks()), self.hold()), (1, None))
+        self.e.set_status("p1", "idle")
+        self.tick(2, mod=mod)
+        self.assertEqual([p for p, _ in self.asks()], ["p1", "p1"])  # dev-b was never told to hold
+        self.assertIn("You are on account c2", self.asks()[-1][1])
+
+    def test_a_default_that_changes_after_a_go_leaves_that_member_to_respawn(self):
+        self.roster("dev-a", "dev-b")
+        old = self.squad("dev-a", "p1")
+        self.squad("dev-b", "p2", status="working")
+        mod = self.tick()
+        self.notes(mod, "dev-a")
+        self.notes(mod, "dev-b")
+        self.e.set_status("p2", "idle")
+        self.tick(mod=mod)  # go to dev-a, which was idle; dev-b's turn comes after
+        for n in ("dev-a", "dev-b"):
+            (self.scope / "roles" / f"{n}.notes.md").unlink()
+        (self.H / "workspace-default" / "w1").write_text("1\n", encoding="utf-8")
+        self.tick(mod=mod)
+        self.assertEqual(self.hold()["names"], ["dev-b"])  # dev-a stays out: its squad-respawn may still run
+        old.kill()
+        old.wait()
+        self.squad("dev-a", "p9", acct="3", sid="sid-new-a")  # it followed the old go
+        self.tick(mod=mod)
+        self.assertEqual(self.hold()["names"], ["dev-a", "dev-b"])
+        self.assertEqual([p for p, _ in self.asks()], ["p1", "p2", "p1", "p2", "p9"])
+        self.assertEqual(self.switch_calls(), [])
+
+    def test_once_starts_no_team_move(self):
+        self.roster("dev-a")
+        self.squad("dev-a", "p1")
+        self.auto()
+        self.assertEqual((self.asks(), self.hold(), self.switch_calls()), ([], None, []))
+        self.assertIn("not moved: dev-a(p1); --once starts no team move", self.log())
 
     def test_ask_timeout_resumes_a_pane_that_stopped_working_and_never_asks_twice(self):
         self.roster("dev-a")

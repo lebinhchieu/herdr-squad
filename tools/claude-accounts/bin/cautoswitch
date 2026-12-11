@@ -17,8 +17,11 @@ to save its notes and hold, and `<home>/switch.hold` ({"until", "names"}, rewrit
 squad-spawn off them. When all are ready, those that were not working at the ask get the go first, then the rest. An agent
 with a roster row then runs `squad-respawn` itself, so the new session starts without a cold cache; a Process Coach, a pane
 without a roster row and an agent idle without notes for CSWITCH_NOTES_WAIT (600 s) are resumed with cswitch. A blocked
-member is waited for (one herdr notification). While a move is open the loop sleeps at most 60 s. A member on an account at
-100%, a go not honoured within CSWITCH_NOTES_WAIT and a respawn that lands off default again are resumed as before.
+member is waited for (one herdr notification). A member on an account at 100%, a go not honoured within
+CSWITCH_NOTES_WAIT and a respawn that lands off default again are resumed as before; switch.hold stays until a resumed
+member is on the default (at most CSWITCH_NOTES_WAIT). A member that was asked to hold and is on the default without
+having respawned gets one `ACCOUNT SWITCH: go ... no respawn` once the workspace's move is closed. While anyone is still
+owed a step the loop sleeps at most 60 s. --once starts no team move: nothing would send the go.
 """
 import argparse, datetime, json, os, subprocess, sys, time, urllib.request
 from pathlib import Path
@@ -53,8 +56,12 @@ SQUAD_ENV = {}  # pane -> (home dir of its scope, goal or squad; SQUAD_ROLE), fi
 LOOP_GUARD = 3600  # s: a respawned name off default again within this, for the same target, is resumed, not asked
 HOLD_TTL = 900  # s a switch.hold stays active after the last tick that wrote it
 # workspace -> {"target": acct, "started": all were ready once, "members": {name: member}}
-# member: pane, home, asked (time of the hold ask), busy (working at the ask), idle_at, resume, notified, go (time), before
+# member: pane, home, asked (time of the hold ask), busy (working at the ask), idle_at, resume, notified, go (time),
+# to (the account of that go), before
 MOVES = {}
+ASKED = {}  # name -> {pane, seen} of a session told to hold: it is owed a go until it respawns
+RESUMING = {}  # name -> {ws, home or None, since} of a fallen back member not yet on the default: its move stays open
+ONCE = False  # --once: one tick, so no team move is started
 HOLDS = set()  # homes this process wrote switch.hold in
 FELL_BACK = set()  # names resumed instead of respawned: not asked again while they stay off default
 RESPAWNED = {}  # name -> (time the new pane was seen, asked account)
@@ -260,8 +267,10 @@ def notify(title, body):
         pass
 
 
-def fall_back(name, why):
+def fall_back(name, ws, why, home=None):
+    """Leave the move for a cswitch resume. With a home its switch.hold stays until the name is on the default."""
     FELL_BACK.add(name)
+    RESUMING[name] = {"ws": ws, "home": home, "since": time.time()}
     log(why)
 
 
@@ -272,8 +281,9 @@ def looped(name, target):
 
 
 def write_holds():
-    """switch.hold of every home with a member of a move (names = those not given the go); removed when none is left."""
-    homes = {}
+    """switch.hold of every home with a member of a move or being resumed (names = those not given the go); removed when
+    none is left."""
+    homes = {r["home"]: [] for r in RESUMING.values() if r["home"]}
     for move in MOVES.values():
         for name, m in move["members"].items():
             names = homes.setdefault(m["home"], [])
@@ -313,6 +323,33 @@ def ready(name, m, st, bg, now, wait):
     return m["resume"]
 
 
+def release_text(new):
+    return (f"ACCOUNT SWITCH: go. You are on account c{new}: carry on with what you held, including any message you "
+            "noted. No respawn.")
+
+
+def release(panes, target, now, wait):
+    """Give the go to every session that was told to hold and will not respawn: once, when its workspace has no open
+    move, it is on the default and it is not at a dialog. Also drops the finished entries of RESUMING."""
+    for name, r in list(RESUMING.items()):
+        if now - r["since"] >= wait or any(v[0] == name and v[1] == target[v[2]] for v in panes.values()):
+            del RESUMING[name]
+    open_ws = set(MOVES) | {r["ws"] for r in RESUMING.values()}
+    for name, a in list(ASKED.items()):
+        v = panes.get(a["pane"])
+        if not v or v[0] != name:  # between /exit and relaunch, or closed
+            if now - a["seen"] >= wait:
+                del ASKED[name]
+            continue
+        a["seen"] = now
+        _, acct, ws = v
+        if ws in open_ws or acct != target[ws] or pending(a["pane"]):
+            continue
+        if agent_state(a["pane"])[0] in ("idle", "done", "working") and ask(a["pane"], release_text(acct)):
+            del ASKED[name]
+            log(f"released: {name}({a['pane']}) carries on on c{acct} without a respawn")
+
+
 def settle_gone(panes, name, m, t, use, now, wait):
     """One look at a member given the go. True when it is done: moved, gone, or fallen back to a resume."""
     old = m["pane"]
@@ -320,7 +357,8 @@ def settle_gone(panes, name, m, t, use, now, wait):
     # moved: the name is on a pane it did not have, or on a second pane that runs the target account
     new = sorted(p for p in here - {old} if p not in m["before"] or panes[p][1] == t)
     if new:
-        RESPAWNED[name] = (now, t)
+        RESPAWNED[name] = (now, m["to"])  # a follower of an older go is asked again, not "looped"
+        ASKED.pop(name, None)
         if old in here:
             OLD_PANES[old] = name
         FRESH.update({p: panes[p][2] for p in new})
@@ -335,7 +373,8 @@ def settle_gone(panes, name, m, t, use, now, wait):
     if acct == t:
         return True
     if (now - m["go"] >= wait or full(use(acct))) and agent_state(old)[0] != "working":
-        fall_back(name, f"no respawn from {name}({old}) after {now - m['go']:.0f}s; resuming it")
+        fall_back(name, panes[old][2], f"no respawn from {name}({old}) after {now - m['go']:.0f}s; resuming it",
+                  m["home"])
         return True
     return False
 
@@ -357,9 +396,10 @@ def team_step(panes, target, use, dry):
     would = set()
     for ws in sorted(set(target) | set(MOVES)):  # a move can outlast its panes: all are between /exit and relaunch
         t = target.get(ws) or MOVES[ws]["target"]
-        if ws in MOVES and MOVES[ws]["target"] != t:
-            del MOVES[ws]  # the default changed again: ask anew
         move = MOVES.get(ws) or {"target": t, "started": False, "members": {}}
+        if move["target"] != t:  # the default changed again: ask anew, but a member given its go may be respawning
+            move = {"target": t, "started": False,
+                    "members": {n: m for n, m in move["members"].items() if m["go"] is not None}}
         members = move["members"]
         if not dry:
             for name, m in list(members.items()):
@@ -369,26 +409,29 @@ def team_step(panes, target, use, dry):
         off = {name: p for p, (name, acct, w) in panes.items()
                if w == ws and acct != t and OLD_PANES.get(p) != name and name not in FELL_BACK
                and SQUAD_ENV[p][0] and not looped(name, t)}
-        if dry:
-            if not any(full(use(panes[p][1])) for p in off.values()):
+        if dry or ONCE:
+            spent = any(full(use(panes[p][1])) for p in off.values())
+            if not spent:
                 for name, p in off.items():
-                    log(f"[dry-run] would ask {name}({p}) to save notes and hold, c{panes[p][1]} -> c{t}")
+                    log(f"[dry-run] would ask {name}({p}) to save notes and hold, c{panes[p][1]} -> c{t}" if dry else
+                        f"not moved: {name}({p}); --once starts no team move, run cautoswitch without it")
                     would.add(name)
-            continue
+            if dry or not spent:
+                continue
         for name, m in list(members.items()):
             if m["go"] is None and off.get(name) != m["pane"]:
                 del members[name]  # its pane closed or moved; a new pane id is asked again
         for name, p in off.items():
             if name not in members and not pending(p):
                 members[name] = {"pane": p, "home": SQUAD_ENV[p][0], "asked": None, "busy": None, "idle_at": None,
-                                 "resume": False, "notified": False, "go": None, "before": set()}
+                                 "resume": False, "notified": False, "go": None, "to": None, "before": set()}
         accts = [panes[m["pane"]][1] for m in members.values() if m["go"] is None]
         spent = next((a for a in accts if full(use(a))), None)
         if spent:  # nobody can take the notes turn: no hold, resume the team
             for name, m in list(members.items()):
                 if m["go"] is None:
                     del members[name]
-                    fall_back(name, f"c{spent} is full; no hold for {name}({m['pane']}), resuming it")
+                    fall_back(name, ws, f"c{spent} is full; no hold for {name}({m['pane']}), resuming it")
         if not members:
             MOVES.pop(ws, None)
             continue
@@ -406,6 +449,7 @@ def team_step(panes, target, use, dry):
                 busy = st == "working" or bool(bg)
                 if ask(m["pane"], hold_text(name, panes[m["pane"]][1], t, m["home"], busy, waiting)):
                     m["asked"], m["busy"] = now, busy
+                    ASKED[name] = {"pane": m["pane"], "seen": now}
                     FIRST_ASK.setdefault(ws, now)
                     log(f"asked: {name}({m['pane']}) on c{panes[m['pane']][1]} to save notes and hold for c{t}")
                 else:
@@ -416,14 +460,14 @@ def team_step(panes, target, use, dry):
             first = any(m["busy"] is False for m in members.values())  # wave 1 not yet done
             wave = [n for n in ok if not (first and members[n]["busy"])]
             for name in wave:
-                members[name]["go"] = now
+                members[name]["go"], members[name]["to"] = now, t
                 members[name]["before"] = {p for p, v in panes.items() if v[0] == name}
             write_holds()  # the wave leaves `names` before squad-respawn can run
             for name in sorted(wave):
                 m = members[name]
                 if m["resume"] or not can_respawn(m["pane"], name):
                     del members[name]
-                    fall_back(name, f"go: resuming {name}({m['pane']})")
+                    fall_back(name, ws, f"go: resuming {name}({m['pane']})", m["home"])
                 elif ask(m["pane"], go_text(name, t, m["home"])):
                     log(f"go: {name}({m['pane']}) to respawn on c{t}")
                 else:
@@ -433,8 +477,9 @@ def team_step(panes, target, use, dry):
             del MOVES[ws]
     if dry:
         return would
+    release(panes, target, now, wait)
     write_holds()
-    return {name for move in MOVES.values() for name in move["members"]}
+    return would | {name for move in MOVES.values() for name in move["members"]}
 
 
 def back_off(pane, name, why):
@@ -686,17 +731,19 @@ def tick(threshold, dry):
 
 
 def pause(interval):
-    """s until the next tick: at most 60 while a move is open, so its next step is seen soon."""
-    return min(interval, 60) if MOVES else interval
+    """s until the next tick: at most 60 while a move is open or a go is owed, so the next step is seen soon."""
+    return min(interval, 60) if MOVES or RESUMING or ASKED else interval
 
 
 def main():
+    global ONCE
     ap = argparse.ArgumentParser()
     ap.add_argument("--threshold", type=float, default=90)
     ap.add_argument("--interval", type=int, default=300)
     ap.add_argument("--once", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
+    ONCE = a.once
     if os.environ.get("HERDR_ENV") != "1":
         sys.exit("not inside Herdr")
     while True:

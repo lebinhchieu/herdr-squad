@@ -41,6 +41,7 @@ Applies when not Windows and `CSWITCH_RESPAWN` is not `off`; else behaviour of t
   - a member not moved `CSWITCH_NOTES_WAIT` after its go and not working: `cswitch` resume.
 - **Old account at its limit** (a member's account is full): no hold; remove `switch.hold`, resume every member as today.
 - **End:** every member moved or resumed: remove `switch.hold` (or the move's names from it).
+- **Release:** an asked member that is resumed with `cswitch` (also after its go), or is on the default again without having respawned, gets one prompt starting `ACCOUNT SWITCH: go`: carry on with what you held, no respawn. Send it when the workspace has no open move and the member is on the workspace default; never while it is blocked or unknown (try again later).
 - No wake step for the workspace while a move is open; `pause()` is at most 60 s then.
 
 ## AC
@@ -53,6 +54,7 @@ Applies when not Windows and `CSWITCH_RESPAWN` is not `off`; else behaviour of t
 - AC7: a member idle without notes past the wait is resumed at go.
 - AC8: `CSWITCH_RESPAWN=off`: no hold prompt, no `switch.hold`.
 - AC9: a later tick of an open move writes a larger `until`.
+- AC10: an asked member resumed with `cswitch`, or dropped because the default flipped back, gets exactly one release prompt, after the move is closed and while it is on the default; it never says `squad-respawn`; a member never asked gets none.
 
 ## Behaviour
 - B1: drive one move with the stubs in `tests/ca_stubs.py` (temp `HOME`, stub `herdr`): quote the prompts in order, the `switch.hold` content between ticks and the `cswitch.log` lines. Never run the real `cautoswitch` or restart the running one.
