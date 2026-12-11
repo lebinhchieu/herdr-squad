@@ -699,6 +699,13 @@ class LauncherTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("would run: ", r.stdout)
 
+    @unittest.skipUnless(os.name == "nt", "PowerShell and cmd cannot run a script with no extension; only Windows uses the .cmd")
+    def test_the_cmd_launcher_runs_squad_start_and_keeps_a_quoted_text_whole(self):
+        r = subprocess.run([str(SCRIPT) + ".cmd", "fix a & b", "--dry-run"], env=self.env,
+                           capture_output=True, encoding="utf-8", timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("fix-b", r.stdout)  # the name is made from the whole text; a text split at `&` gives `fix`
+
     def test_a_c_locale_with_an_emoji_label_runs_clean_and_writes_utf8_lf(self):
         self.env.update(PYTHONUTF8="0", LC_ALL="C", PYTHONIOENCODING="cp1252")
         r = self.start("Fix 🦀 café", "--name", "one")

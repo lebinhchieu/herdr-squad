@@ -2,6 +2,7 @@
 cp1252 and "\\n" is turned into "\\r\\n" on write. The rules are checked on the AST, so strings and comments
 never match; a failure names the file and line."""
 import ast
+import os
 import subprocess
 import sys
 import tempfile
@@ -13,6 +14,9 @@ from squadtest import BIN
 from test_crlf_squad_files import ROSTER
 # The exact call the two instructions name; the test below runs it, so the text cannot drift from what works.
 CALL = 'open(path, "w", encoding="utf-8", newline="\\n")'
+# Claude Code runs these itself; nobody types them, so they get no .cmd launcher.
+HOOKS = {"squad-" + n for n in ("away-hook", "handin-gate", "lazy-hook", "log-message", "manager-guard",
+                                "merge-record", "notify", "path-guard", "usage-hook")}
 SUBPROCESS_CALLS = {"run", "Popen", "check_output", "check_call", "call"}
 WRITE_CHARS = set("wax+")
 
@@ -123,6 +127,20 @@ class BinIsWindowsSafe(unittest.TestCase):
         for n in ("squad-label", "squad-usage", "squad-notify", "squad-start", "squad-inbox",
                   "squad-process", "processlint.py", "squadinbox.py", "squadio.py"):
             self.assertIn(n, names)
+
+    def test_every_command_has_a_cmd_launcher_for_powershell(self):
+        commands = [p for p in BIN.glob("squad-*") if not p.suffix and p.name not in HOOKS]
+        for p in commands:
+            with self.subTest(command=p.name):
+                bash = "bash" in p.read_text(encoding="utf-8").split("\n", 1)[0]
+                want = f'"%~dp0squadbash.py" {p.name}' if bash else f'"%~dp0{p.name}"'
+                self.assertEqual((BIN / f"{p.name}.cmd").read_text(encoding="utf-8"), f"@python3 {want} %*\n")
+
+    @unittest.skipUnless(os.name == "nt", "the .cmd launchers are only used on Windows")
+    def test_the_launcher_of_a_bash_script_runs_it_and_returns_its_exit_code(self):
+        r = subprocess.run([str(BIN / "squad-retire.cmd"), "--help"], capture_output=True, text=True, encoding="utf-8", timeout=30)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("Usage: squad-retire", r.stdout)
 
     def test_write_calls_in_usage_and_notify_carry_newline_lf(self):
         for n in ("squad-usage",):

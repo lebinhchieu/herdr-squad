@@ -2,7 +2,7 @@
 
 Status: accepted (win-compat)
 
-**Decision:** the plugin supports native Windows: Git Bash plus `python3`. Prerequisites: Git's `bash` (not the WSL launcher), `python3`, `jq`, `git`, herdr. WSL and PowerShell are not targets. No new Python floor: the README's floor stays `python3`.
+**Decision:** the plugin supports native Windows: Git Bash plus `python3`. Prerequisites: Git's `bash` (not the WSL launcher), `python3`, `jq`, `git`, herdr. WSL is not a target. The scripts run in Git Bash; from PowerShell they only start, through `.cmd` launchers (see below). No new Python floor: the README's floor stays `python3`.
 
 **Why:** 0.3.1 failed on Windows: no `fcntl`, cp1252 decoding, shebang scripts run by `CreateProcess`.
 
@@ -32,6 +32,10 @@ Status: accepted (win-compat)
 - **D6 inbox mod runs `python3`:** `hooks/po-inbox/actions.ts` runs `['python3', <root>/bin/squad-inbox, ...]` for all four calls (`list`, `delivered`, `answer`, `read`). A script with no extension cannot be spawned by argv on Windows (`ENOENT` under Node). An argv test pins the arrays. Whether the Claude Code host resolves `python3` on Windows is checked by the PO's pane check, not by a test.
 - **D7 `python3` stays:** `squad-spawn` and `squad-close` keep calling `python3`; `squad-close`'s inline snippet runs `python3 -X utf8 -c`. A machine with only `python` fails the checklist's `python3 --version` step: a prerequisite, not a code change.
 - **D8 `jq` is a prerequisite:** `squad-respawn`, `squad-retire` and `squad-log-message` check `command -v jq` first. The first two stop with one line naming `jq` and how to install it; the hook logs nothing, prints one stderr line and exits 0.
+
+## Later change: starting commands from PowerShell
+
+Each command in `bin/` has a `.cmd` launcher, so Chieu can type it in a PowerShell herdr tab. Without it Windows shows its "Open with" dialog, because the script has no extension. A Python command's launcher calls `python3`. A bash command's launcher goes through `bin/squadbash.py`, which picks Git's bash (D5's rule). Hook scripts have none: Claude Code runs them itself. `tests/test_windows_safe.py` fails when a command has no launcher.
 
 ## Also true after this scope
 

@@ -70,6 +70,7 @@ A lone scope sees nothing of other scopes. The scopes of a goal share only `goal
 ## Requirements
 
 - Claude Code ≥ 2.1.224 (cross-session messaging), herdr, `jq`, `git`, `python3`.
+- On Windows also Git for Windows. In PowerShell the `bin/` commands start through their `.cmd` launchers.
 - Start everything from a herdr pane (`HERDR_ENV=1`).
 - **Trust the project folder once** in Claude Code. Worktrees live under `<project>/.worktrees/<squad>/`, so they inherit that trust; a worktree outside a trusted folder stops at the trust prompt.
 
