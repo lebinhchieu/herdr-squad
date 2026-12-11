@@ -1,11 +1,14 @@
 """squad-usage: fixture transcripts in, table / --check rule / roster edit out."""
 import json
 import os
+import runpy
 import subprocess
 import tempfile
+import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 import winlaunch
 
 from squadtest import BIN
@@ -196,6 +199,66 @@ class UsageTest(UsageBase):
         self.assertEqual(lines[4], "| manager | Manager | all | x | live | sid-m |")
         self.assertEqual(lines[5], "| dev-1 | Dev | s |  | live | sid-d2 |")
         self.assertEqual(len(lines), 6)
+
+    def locked_roster(self):
+        roster = self.squad / "roster.md"
+        roster.write_text("| Agent | Session |\n|---|---|\n| dev-1 | old |\n", encoding="utf-8")
+        (self.squad / "roster.md.lock").mkdir()
+        self.env["SQUAD_DIR"] = str(self.squad)
+        return roster
+
+    def test_set_session_waits_for_the_roster_lock(self):
+        roster = self.locked_roster()
+        roster.chmod(0o640)
+        before, start = roster.read_bytes(), time.monotonic()
+        p = subprocess.Popen(winlaunch.command(SCRIPT, "--set-session", "dev-1", "new"), env=winlaunch.env_for(self.env))
+        self.addCleanup(p.kill)
+        time.sleep(1)
+        self.assertIsNone(p.poll())
+        self.assertEqual(roster.read_bytes(), before)
+        (self.squad / "roster.md.lock").rmdir()
+        self.assertEqual(p.wait(timeout=10), 0)
+        self.assertLess(time.monotonic() - start, 5)  # written on release, not by breaking the lock
+        self.assertIn("| dev-1 | new |", roster.read_text(encoding="utf-8"))
+        self.assertEqual(os.listdir(self.squad), ["roster.md"])  # no lock, no temp file
+        if os.name != "nt":
+            self.assertEqual(roster.stat().st_mode & 0o777, 0o640)
+
+    def test_set_session_breaks_a_lock_nobody_removes(self):
+        roster = self.locked_roster()
+        r = self.run_cli("--set-session", "dev-1", "new")  # run_cli times out at 10 s
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("| dev-1 | new |", roster.read_text(encoding="utf-8"))
+        self.assertEqual(os.listdir(self.squad), ["roster.md"])
+
+    def test_set_session_keeps_every_row_of_calls_waiting_on_a_left_behind_lock(self):
+        roster = self.locked_roster()
+        calls = [subprocess.Popen(winlaunch.command(SCRIPT, "--set-session", f"a{i}", f"s{i}"),
+                                  env=winlaunch.env_for(self.env)) for i in range(12)]
+        for p in calls:
+            self.addCleanup(p.kill)
+        self.assertEqual([p.wait(timeout=30) for p in calls], [0] * 12)
+        rows = [[c.strip() for c in l.split("|")[1:3]] for l in roster.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(sorted(r for r in rows if r[0].startswith("a")), sorted([f"a{i}", f"s{i}"] for i in range(12)))
+        self.assertEqual(os.listdir(self.squad), ["roster.md"])
+
+    def test_set_session_retries_a_replace_a_reader_blocks(self):
+        roster = self.locked_roster()
+        (self.squad / "roster.md.lock").rmdir()
+        set_session = runpy.run_path(str(SCRIPT))["set_session"]
+        real, calls = os.replace, []
+
+        def blocked_once(src, dst):
+            calls.append(src)
+            if len(calls) == 1:
+                raise PermissionError("held by a reader")
+            real(src, dst)
+
+        with mock.patch("os.replace", blocked_once):
+            set_session(roster, "dev-1", "new")
+        self.assertEqual(len(calls), 2)
+        self.assertIn("| dev-1 | new |", roster.read_text(encoding="utf-8"))
+        self.assertEqual(os.listdir(self.squad), ["roster.md"])
 
 
 class OrphanFreshTest(UsageBase):

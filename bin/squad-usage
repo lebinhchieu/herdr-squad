@@ -24,9 +24,11 @@ usage-events.jsonl that has one; its earlier sessions are then listed too.
 Env: SCOPE_DIR, else GOAL_DIR, else SQUAD_DIR: the folder holding roster.md. CLAUDE_CONFIG_DIR (default ~/.claude).
 """
 import argparse
+import contextlib
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
@@ -41,6 +43,7 @@ ACTION_TOOLS = ("Edit", "Write", "NotebookEdit", "SendMessage")  # a call that e
 ACTION_BASH = ("squad-spawn", "squad-inbox", "squad-start", "squad-close", "squad-retire", "squad-respawn",
                "squad-label", "squad-team")
 ACTION_GIT = ("commit", "merge")
+ROSTER_WAIT = 5              # seconds to wait for the roster lock, and for a reader to let go of roster.md
 
 
 def is_action(b):
@@ -169,7 +172,98 @@ def roster_get(roster, name):
             return cell("Role"), cell("Scope"), cell("Session")
 
 
+def mtime_ns(path):
+    try:
+        return os.stat(path).st_mtime_ns
+    except OSError:
+        return None
+
+
+def remove_stale_lock(lock, stamp):
+    """Remove the lock that still carries `stamp`, behind a second mkdir so one waiter does it at a time: of two at once,
+    the later removes the fresh lock of the earlier. False when another waiter is at it; OSError when the lock cannot be
+    removed."""
+    guard = f"{lock}.break"
+    try:
+        os.mkdir(guard)
+    except (FileExistsError, PermissionError):  # PermissionError: Windows, while the last waiter removes it
+        return False
+    try:
+        if mtime_ns(lock) == stamp:
+            with contextlib.suppress(FileNotFoundError):
+                os.rmdir(lock)
+    finally:
+        with contextlib.suppress(OSError):
+            os.rmdir(guard)
+    return True
+
+
+@contextlib.contextmanager
+def roster_lock(roster):
+    """The directory `<roster>.lock`, made with mkdir so it works on every platform. A waiter removes a lock only after
+    it sat unchanged for ROSTER_WAIT (its holder was killed), then takes it. It goes on without one only when the lock
+    cannot be removed or made."""
+    lock, held = f"{roster}.lock", False
+    seen, end = None, time.monotonic() + ROSTER_WAIT
+    while not held:
+        try:
+            os.mkdir(lock)
+            held = True
+        except OSError:
+            stamp = mtime_ns(lock)
+            if stamp != seen:  # another holder: its ROSTER_WAIT starts now
+                seen, end = stamp, time.monotonic() + ROSTER_WAIT
+                continue
+            late = time.monotonic() - end
+            if late >= 0:
+                if stamp is None:  # no lock there for ROSTER_WAIT and still no mkdir: it cannot be made
+                    break
+                try:
+                    if remove_stale_lock(lock, stamp):
+                        continue
+                except OSError:  # not a directory, not empty, no permission
+                    break
+                if late >= 2 * ROSTER_WAIT:
+                    break
+                if late >= ROSTER_WAIT:  # the guard of a waiter killed while removing
+                    with contextlib.suppress(OSError):
+                        os.rmdir(f"{lock}.break")
+            time.sleep(0.02)
+    try:
+        yield
+    finally:
+        if held:
+            with contextlib.suppress(OSError):
+                os.rmdir(lock)
+
+
+def replace_roster(roster, text):
+    """Write a temp file beside the roster and move it over, keeping the mode: a reader never sees a half-written one."""
+    tmp = roster.with_name(f".{roster.name}.{os.getpid()}.tmp")
+    try:
+        with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+        with contextlib.suppress(OSError):
+            os.chmod(tmp, os.stat(roster).st_mode & 0o777)
+        end = time.monotonic() + ROSTER_WAIT
+        while True:
+            try:
+                os.replace(tmp, roster)
+                return
+            except PermissionError:  # Windows: a reader holds roster.md open
+                if time.monotonic() >= end:
+                    raise
+                time.sleep(0.05)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 def set_session(roster, name, session, role="", scope=""):
+    with roster_lock(roster):
+        _set_session(roster, name, session, role, scope)
+
+
+def _set_session(roster, name, session, role, scope):
     lines = roster.read_text(encoding="utf-8").splitlines() if roster.exists() else []
     out, header_seen, width, done = [], False, 0, False
     for l in lines:
@@ -195,8 +289,7 @@ def set_session(roster, name, session, role="", scope=""):
         row = [name, role, scope, "", "live"] + [""] * (width - 5)
         row[si] = session
         out.append("| " + " | ".join(row) + " |")
-    with open(roster, "w", encoding="utf-8", newline="\n") as f:
-        f.write("\n".join(out) + "\n")
+    replace_roster(roster, "\n".join(out) + "\n")
 
 
 def fmt_k(n):
