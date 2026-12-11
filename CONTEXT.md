@@ -196,6 +196,12 @@ _Avoid_: vacation mode, offline mode
 The opt-in switch of the **Watchdog** (`squad-watchdog sleep on|off`, off by default). While on, the computer suspends once when no agent on the machine has worked for N minutes (default 5), for any reason and whatever the tickets say; the log names the reason. It switches itself off after one sleep.
 _Avoid_: sleep-when-done
 
+**Hold**:
+A short, expiring state of a **Home** in which no agent is prompted, respawned or spawned, because the team is about to switch account or the computer is about to sleep.
+
+**Team move**:
+The switch of every squad agent of a herdr workspace to the new account together.
+
 **Watchdog**:
 `bin/squad-watchdog`, one per **Home**. It logs idle spells, nudges the scope's Team Lead (the Manager as fallback; a goal home only watches its Manager's cold cache, plus one 20-minute fallback nudge to a silent scope's Team Lead: ADR 0037), and runs **Sleep-when-idle**. Inside herdr it runs alone in its own tab labelled `watchdog`; when the tab cannot be opened it falls back to a detached process.
 _Avoid_: monitor, supervisor
@@ -496,6 +502,7 @@ Every time figure in a report. **Estimated, list price**: every dollar figure. L
 - Each duty has one **Duty owner** on the **Team**.
 - A **Home** belongs to one **Goal** or **Scope**.
 - A **Home** has at most one **Watchdog** running; the PO's "I am away" turns on **Away mode** and **Sleep-when-idle** together.
+- A **Team move** puts the **Home**s of the moving agents under a **Hold** until every member has switched; **Sleep-when-idle** uses the same **Hold** while agents save notes (ADR 0043).
 - An **Inbox** shows the open **Escalations** of its **Home** (answer items) and its own read items; the PO's answer is written into the escalation's Answer cell.
 - Rendering never drops or changes the Manager's or the PO's text: unknown markup shows as plain text and every word stays reachable.
 - The **Squads pane** lists every **Squad**, **Goal** and **Scope** once, each with a **Next step**, and offers the **Commands table** entries that fit the picked row; the **Dashboard** is where one **Choice** is read in full.

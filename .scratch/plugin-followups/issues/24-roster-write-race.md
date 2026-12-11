@@ -1,6 +1,6 @@
 # 24 Two agents starting at once can lose a roster entry
 
-Status: ready-for-agent
+Status: done
 Blocked by: 19
 Aim: Keep every roster entry when agents start together
 Estimate: 1h

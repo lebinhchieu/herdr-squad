@@ -1,6 +1,6 @@
 # 18 The watchdog restarts an agent that is busy again
 
-Status: ready-for-agent
+Status: done
 Blocked by: none
 Aim: Stop the watchdog from acting on an old notes request
 Estimate: 1h

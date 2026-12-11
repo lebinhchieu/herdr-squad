@@ -1,6 +1,6 @@
 # 22 Save notes before the computer sleeps
 
-Status: ready-for-agent
+Status: done
 Blocked by: 19, 21
 Aim: Save notes before the computer sleeps
 Estimate: 2h 30m

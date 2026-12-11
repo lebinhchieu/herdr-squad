@@ -1,6 +1,6 @@
 # 19 squad-usage doubles the context after an advisor call
 
-Status: ready-for-agent
+Status: done
 Blocked by: none
 Aim: Show the real context size after an advisor call
 Estimate: 45m

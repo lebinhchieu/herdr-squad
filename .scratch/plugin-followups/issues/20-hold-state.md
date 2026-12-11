@@ -1,6 +1,6 @@
 # 20 A held agent is left alone
 
-Status: ready-for-agent
+Status: done
 Blocked by: 18
 Aim: Leave agents waiting for a switch alone
 Estimate: 1h 30m

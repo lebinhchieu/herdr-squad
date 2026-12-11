@@ -1,6 +1,6 @@
 # 21 An account switch moves a team together
 
-Status: ready-for-agent
+Status: done
 Blocked by: 20
 Aim: Move a whole team between accounts
 Estimate: 3h

@@ -1,6 +1,6 @@
 # 03 A lazily woken role misses messages sent while it was down
 
-Status: ready-for-agent
+Status: done
 Blocked by: 22, 24
 Aim: Show missed messages after a lazy restart
 Estimate: 1h
