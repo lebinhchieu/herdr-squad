@@ -358,7 +358,8 @@ def settle_gone(panes, name, m, t, use, now, wait):
     # moved: the name is on a pane it did not have, or on a second pane that runs the target account
     new = sorted(p for p in here - {old} if p not in m["before"] or panes[p][1] == t)
     if new:
-        RESPAWNED[name] = (now, m["to"])  # a follower of an older go is asked again, not "looped"
+        # a follower of an older go is asked again on the new default, not "looped"
+        RESPAWNED[name] = (now, t if panes[new[0]][1] == t else m["to"])
         ASKED.pop(name, None)
         if old in here:
             OLD_PANES[old] = name
@@ -411,7 +412,7 @@ def team_step(panes, target, use, dry):
                if w == ws and acct != t and OLD_PANES.get(p) != name and name not in FELL_BACK
                and SQUAD_ENV[p][0] and not looped(name, t)}
         if dry or ONCE:
-            spent = any(full(use(panes[p][1])) for p in off.values())
+            spent = any(full(use(panes[p][1])) for p in off.values() if not pending(p))  # as the members below
             if not spent:
                 for name, p in off.items():
                     log(f"[dry-run] would ask {name}({p}) to save notes and hold, c{panes[p][1]} -> c{t}" if dry else
