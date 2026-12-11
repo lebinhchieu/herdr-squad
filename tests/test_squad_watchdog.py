@@ -50,6 +50,25 @@ class WatchdogTest(unittest.TestCase):
     def log(self):
         return (self.home / "watchdog.log").read_text(encoding="utf-8")
 
+    def hold(self, until_min):
+        (self.home / "switch.hold").write_text(json.dumps({"until": T0 + until_min * MIN, "names": []}), encoding="utf-8")
+
+    # ticket 20 AC3
+    def test_a_hold_keeps_back_nudges_and_wakes_and_they_go_out_after_it(self):
+        self.tickets(t03="ready")
+        self.agents(t_mgr_s1="idle", t_dev_s1="idle", t_qa_s1="blocked")
+        self.tick(0)
+        self.hold(60)
+        self.tick(1)
+        self.tick(16)
+        self.assertEqual(self.sent, [])
+        self.assertEqual(self.log().count("hold: started (switch.hold)"), 1)
+        (self.home / "switch.hold").unlink()
+        self.tick(17)
+        self.assertTrue(any(t.startswith("WATCHDOG: ") for _, t in self.sent), self.sent)
+        self.assertTrue(any(t.startswith("WAKE blocked t-qa-s1") for _, t in self.sent), self.sent)
+        self.assertEqual(self.log().count("hold: ended"), 1)
+
     # AC1
     def test_an_idle_start_is_logged_with_every_agents_state_and_the_waiting_tickets(self):
         self.tickets(t03="ready", t04="done")
@@ -1092,6 +1111,77 @@ class ColdCacheTest(unittest.TestCase):
         self.assertEqual([m for m, _ in self.prompts()], ["t-dev-s1"])
         self.assertIn("COLD CACHE: t-dev-s1, your prompt cache expires in about 5 minutes. Write roles/t-dev-s1.notes.md now (NOTE-1)", self.prompts()[0][1])
         self.assertIn("cold-cache: prompted t-dev-s1 (1/2, ctx 120k, idle 56 min)", self.log())
+
+    def hold(self, home=None, **body):
+        body = {"until": T0 + 300 * MIN, "names": [], **body}
+        ((home or self.home) / "switch.hold").write_text(json.dumps(body), encoding="utf-8")
+
+    # ticket 20 AC1
+    def test_a_held_home_gets_no_cold_prompt_respawn_or_notice(self):
+        for sid in ("sid-dev", "sid-mgr"):
+            self.turn(sid, 0)
+        (self.home / "tasks" / "03.md").write_text("# T\n\nStatus: passed\n", encoding="utf-8")  # else: "nothing open" for the dev
+        self.agents(t_mgr_s1="idle", t_tl_s1="idle", t_dev_s1="idle")
+        self.hold()
+        self.tick(56)
+        self.assertEqual((self.sent, self.calls), ([], []))
+        self.assertIn("hold: started", self.log())
+
+    # ticket 20 AC2
+    def test_notes_saved_during_a_hold_do_not_answer_an_older_prompt(self):
+        self.turn("sid-dev", 0)
+        self.busy()
+        self.tick(56)
+        self.hold()
+        self.tick(57)
+        self.assertIsNone(self.entry().get("prompt_ts"))
+        self.notes("t-dev-s1", 57)
+        self.tick(58)
+        (self.home / "switch.hold").unlink()
+        self.tick(59)
+        self.assertEqual(self.calls, [])
+        self.assertIn("hold: ended", self.log())
+        self.assertNotIn("pass failed", self.log())
+
+    # ticket 20 AC4
+    def test_a_hold_that_is_missing_past_or_not_json_changes_nothing(self):
+        for body in (None, json.dumps({"until": T0 + 55 * MIN}), json.dumps({"until": "later"}), "{nope"):
+            with self.subTest(body=body):
+                for name in ("switch.hold", "watchdog.cold.json", "watchdog.state.json"):
+                    (self.home / name).unlink(missing_ok=True)
+                (self.proj / "sid-dev.jsonl").unlink(missing_ok=True)
+                if body is not None:
+                    (self.home / "switch.hold").write_text(body, encoding="utf-8")
+                self.sent.clear()
+                self.turn("sid-dev", 0)
+                self.busy()
+                self.tick(56)
+                self.assertEqual([m for m, _ in self.prompts()], ["t-dev-s1"])
+
+    def test_a_hold_written_during_a_respawn_stops_the_rest_of_the_pass(self):
+        self.turn("sid-mgr", 0)
+        self.agents(t_mgr_s1="idle", t_tl_s1="working", t_dev_s1="working")
+        self.tick(56)
+        self.notes("t-mgr-s1", 57)
+        self.turn("sid-dev", 0)
+        self.agents(t_mgr_s1="idle", t_tl_s1="working", t_dev_s1="idle")  # the Developer, later in the roster, is due a prompt
+        self.sent.clear()
+        W.tick(self.home, "t-mgr-s1", now=T0 + 58 * MIN, herdr_json=str(self.herdr), send=lambda m, t: (self.sent.append((m, t)) or (True, "")),
+               respawn=lambda *a: (self.hold() or (True, "")))
+        self.assertIn("respawned lazy t-mgr-s1", self.log())
+        self.assertEqual(self.prompts(), [])
+
+    def test_a_hold_in_a_scope_of_the_goal_silences_the_goal_home(self):
+        goal = self.home.parent.parent / "goals" / "g1"
+        (goal / "roles").mkdir(parents=True)
+        (goal / "goal.md").write_text("# g1\n", encoding="utf-8")
+        (goal / "roster.md").write_text(self.ROSTER.replace("s1", "g1"), encoding="utf-8")
+        (self.home / "scope.md").write_text("# s1\ngoal: g1\n", encoding="utf-8")
+        self.turn("sid-mgr", 0)
+        self.agents(t_mgr_g1="idle")
+        self.hold()  # the scope's own home
+        self.tick(56, goal, "t-mgr-g1")
+        self.assertEqual(self.prompts(), [])
 
     # AC4
     def test_notes_newer_than_the_prompt_respawn_lazy_with_a_clean_environment(self):

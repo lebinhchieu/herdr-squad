@@ -80,7 +80,11 @@ and open work (a Manager and a Team Lead need none), the agent is told to write 
 that prompt the watchdog runs `squad-respawn <name> --lazy` (never `--force`). No notes after COLD_RETRY_S (120) seconds: up to
 COLD_PROMPTS (2) prompts, then it gives up for that spell. A blocked pane, a background shell and a small context are logged,
 never touched. A pending prompt is dropped as stale (`stale prompt dropped`) when the roster's session is no longer the one
-prompted (the entry's `session`), or that session got another prompt since; notes written then are no answer. State: <home>/watchdog.cold.json; log lines start `cold-cache:`.
+prompted (the entry's `session`), or that session got another prompt since; notes written then are no answer.
+Hold: while <home>/switch.hold or sleep.hold is active (squadhold.py; a goal home: in any of its scopes too), the team waits
+on purpose. No cold-cache prompt, respawn or notice (pending prompts are dropped), no nudge, WAKE, fallback, blind or unsent
+message; nothing is marked sent, so what is still due goes out afterwards. Sleep-when-idle is unchanged. Log lines start
+`hold: `. State: <home>/watchdog.cold.json; log lines start `cold-cache:`.
 Env: SQUAD_WATCHDOG_INTERVAL (seconds between passes, default 60), SQUAD_WATCHDOG_SLEEP_AFTER, SQUAD_WATCHDOG_SLEEP_CMD,
 SQUAD_WATCHDOG_BG_MAX (minutes a background shell counts as working, default 60, 0 = off), SQUAD_DIR / SCOPE_DIR / GOAL_DIR (default --home).
 Cold cache env: SQUAD_WATCHDOG_COLD=0 (off), SQUAD_WATCHDOG_COLD_IDLE_MIN (55), SQUAD_WATCHDOG_COLD_CTX (50000),
@@ -105,6 +109,7 @@ import squadledger  # noqa: E402
 import squadboard_active as active  # noqa: E402
 import squadboard_agents as agents_mod  # noqa: E402
 import squadreport  # noqa: E402
+import squadhold  # noqa: E402
 import squadtask  # noqa: E402
 import squadtranscript  # noqa: E402
 import squadtickets  # noqa: E402
@@ -754,6 +759,22 @@ def new_work(session, since):
     return False
 
 
+def active_holds(home, now):
+    """The active holds of `home`; a goal home: of its scopes too."""
+    return [h for _, scope_home in scope_homes(home) for h in squadhold.holds(scope_home, now)]
+
+
+def drop_pending(home):
+    """A hold: every pending cold-cache prompt is forgotten, so notes saved for the switch or sleep are not read as its answer."""
+    cold = read_cold(home)
+    pending = [e for e in cold.values() if isinstance(e, dict) and e.get("prompt_ts") is not None and e.get("gave_up_ts") is None]
+    for e in pending:
+        e.update(prompts=0, prompt_ts=None)
+        e.pop("session", None)
+    if pending:
+        write_cold(home, cold)
+
+
 def has_open_work(a, snap):
     """Manager and Team Lead: always. A Developer: the ticket of its Owns when it names one, else any open ticket of the scope.
     Every other role: any open ticket."""
@@ -785,6 +806,8 @@ def cold_cache_pass(home, manager, team_lead, snap, now, send, respawn_fn, beat=
         name, state = a["name"], a["state"]
         if name not in sessions or state in ("working", "gone", "retired", "unknown"):
             continue
+        if active_holds(home, now):  # asked per agent: a respawn blocks long enough for a switch to start
+            break
         e = cold.setdefault(name, {"spell": None, "prompts": 0, "prompt_ts": None, "gave_up_ts": None, "logged": []})
         e["logged"] = [f for f in e.get("logged") or [] if not (f == "blocked" and state != "blocked") and not (f == "bg" and name not in snap["bg"])]
         pending = e["prompt_ts"] is not None and e["gave_up_ts"] is None
@@ -884,10 +907,14 @@ def tick(home, manager, now=None, herdr_json=None, send=send, suspend_fn=None, t
     bg_max = bg_max_s()
     st, events = decide(read_state(home), snap, now, sleep_on(home), sleep_after_s(), bg_max, pod_gone_s())
     snap["busy"] = st.get("bg_busy") or []  # absent when herdr did not answer and the state file is new or from 0.9.5
+    held = active_holds(home, now)
+    if bool(held) != bool(st.get("hold")):
+        log(home, now, f"hold: started ({held[0]['file'].name}); no messages or respawns" if held else "hold: ended")
+        st["hold"] = bool(held)
     if snap["ok"] and wake_on(home):
         own = {"agents": [a for a in snap["agents"] if a["scope"] == home.name]} if is_goal_home(home) else snap
         st, wakes = wake_events(st, own, now)
-        for key, name, text in wakes:
+        for key, name, text in [] if held else wakes:  # tracked during a hold, sent after it
             target, why = route(home, manager, team_lead, snap, name)
             if is_blocked(snap, target, home):  # a prompt may be open in that pane: send nothing, keep the key free, retry later
                 log(home, now, f"wake {key} held: {target} is blocked")
@@ -908,6 +935,9 @@ def tick(home, manager, now=None, herdr_json=None, send=send, suspend_fn=None, t
         elif kind == "bg_cap":
             log(home, now, f"bg cap: {ev[1]} counted as working for {ev[2]:g} min; idle check resumes")
         elif kind == "nudge":
+            if held:  # not marked: the nudge is still due after the hold
+                st["nudged"] = [m for m in st["nudged"] if m != ev[1]]
+                continue
             target, why = nudge_target(home, manager, team_lead, snap)
             if target is None:  # a goal home: no idle nudge, nothing to log
                 continue
@@ -929,6 +959,9 @@ def tick(home, manager, now=None, herdr_json=None, send=send, suspend_fn=None, t
         elif kind == "all_blocked":
             log(home, now, f"open goals are all blocked ({goals_blocked_text(snap)}); no idle nudge until one is in progress")
         elif kind == "blind":
+            if held:
+                st["blind_logged"] = False
+                continue
             text = f"blind: {ev[1]} tickets, none with a status"
             log(home, now, text)
             target, why = nudge_target(home, manager, team_lead, snap)
@@ -954,17 +987,20 @@ def tick(home, manager, now=None, herdr_json=None, send=send, suspend_fn=None, t
             ok, why = (suspend_fn or suspend)()
             if not ok:
                 log(home, time.time(), f"suspend failed ({why})")
-    if snap["ok"] and snap.get("goal_home"):
+    held = held or active_holds(home, now)  # one may have appeared during the pass or the suspend
+    if held:
+        drop_pending(home)  # also when herdr does not answer or the cold pass is off
+    if snap["ok"] and snap.get("goal_home") and not held:
         try:
             fallback_pass(home, manager, snap, now, send, st)
         except Exception as e:  # never stops the idle/wake pass
             log(home, now, f"fallback: pass failed: {type(e).__name__}: {e}")
-    if snap["ok"]:
+    if snap["ok"] and not held:
         try:
             unsent_pass(home, manager, team_lead, snap, now, send, st)
         except Exception as e:  # never stops the idle/wake pass
             log(home, now, f"unsent: pass failed: {type(e).__name__}: {e}")
-    if snap["ok"] and os.environ.get("SQUAD_WATCHDOG_COLD") != "0":
+    if snap["ok"] and not held and os.environ.get("SQUAD_WATCHDOG_COLD") != "0":
         try:
             def beat():
                 heartbeat(time.time())
