@@ -759,6 +759,11 @@ def new_work(session, since):
     return False
 
 
+def active_holds(home, now):
+    """The active holds of `home`; a goal home: of its scopes too."""
+    return [h for _, scope_home in scope_homes(home) for h in squadhold.holds(scope_home, now)]
+
+
 def drop_pending(home):
     """A hold: every pending cold-cache prompt is forgotten, so notes saved for the switch or sleep are not read as its answer."""
     cold = read_cold(home)
@@ -801,6 +806,8 @@ def cold_cache_pass(home, manager, team_lead, snap, now, send, respawn_fn, beat=
         name, state = a["name"], a["state"]
         if name not in sessions or state in ("working", "gone", "retired", "unknown"):
             continue
+        if active_holds(home, now):  # asked per agent: a respawn blocks long enough for a switch to start
+            break
         e = cold.setdefault(name, {"spell": None, "prompts": 0, "prompt_ts": None, "gave_up_ts": None, "logged": []})
         e["logged"] = [f for f in e.get("logged") or [] if not (f == "blocked" and state != "blocked") and not (f == "bg" and name not in snap["bg"])]
         pending = e["prompt_ts"] is not None and e["gave_up_ts"] is None
@@ -900,7 +907,7 @@ def tick(home, manager, now=None, herdr_json=None, send=send, suspend_fn=None, t
     bg_max = bg_max_s()
     st, events = decide(read_state(home), snap, now, sleep_on(home), sleep_after_s(), bg_max, pod_gone_s())
     snap["busy"] = st.get("bg_busy") or []  # absent when herdr did not answer and the state file is new or from 0.9.5
-    held = [h for _, scope_home in scope_homes(home) for h in squadhold.holds(scope_home, now)]
+    held = active_holds(home, now)
     if bool(held) != bool(st.get("hold")):
         log(home, now, f"hold: started ({held[0]['file'].name}); no messages or respawns" if held else "hold: ended")
         st["hold"] = bool(held)
@@ -980,6 +987,7 @@ def tick(home, manager, now=None, herdr_json=None, send=send, suspend_fn=None, t
             ok, why = (suspend_fn or suspend)()
             if not ok:
                 log(home, time.time(), f"suspend failed ({why})")
+    held = held or active_holds(home, now)  # one may have appeared during the pass or the suspend
     if held:
         drop_pending(home)  # also when herdr does not answer or the cold pass is off
     if snap["ok"] and snap.get("goal_home") and not held:

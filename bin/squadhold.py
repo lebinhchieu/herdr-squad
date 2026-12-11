@@ -26,7 +26,7 @@ def holds(home, now=None):
         path = Path(home) / name
         try:
             o = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError):  # RecursionError: very deeply nested JSON
             continue
         until = o.get("until") if isinstance(o, dict) else None
         if isinstance(until, bool) or not isinstance(until, (int, float)) or not until > now:

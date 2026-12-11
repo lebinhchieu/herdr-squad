@@ -1158,6 +1158,19 @@ class ColdCacheTest(unittest.TestCase):
                 self.tick(56)
                 self.assertEqual([m for m, _ in self.prompts()], ["t-dev-s1"])
 
+    def test_a_hold_written_during_a_respawn_stops_the_rest_of_the_pass(self):
+        self.turn("sid-mgr", 0)
+        self.agents(t_mgr_s1="idle", t_tl_s1="working", t_dev_s1="working")
+        self.tick(56)
+        self.notes("t-mgr-s1", 57)
+        self.turn("sid-dev", 0)
+        self.agents(t_mgr_s1="idle", t_tl_s1="working", t_dev_s1="idle")  # the Developer, later in the roster, is due a prompt
+        self.sent.clear()
+        W.tick(self.home, "t-mgr-s1", now=T0 + 58 * MIN, herdr_json=str(self.herdr), send=lambda m, t: (self.sent.append((m, t)) or (True, "")),
+               respawn=lambda *a: (self.hold() or (True, "")))
+        self.assertIn("respawned lazy t-mgr-s1", self.log())
+        self.assertEqual(self.prompts(), [])
+
     def test_a_hold_in_a_scope_of_the_goal_silences_the_goal_home(self):
         goal = self.home.parent.parent / "goals" / "g1"
         (goal / "roles").mkdir(parents=True)
