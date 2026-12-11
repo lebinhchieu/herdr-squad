@@ -416,6 +416,17 @@ class UndercountTest(UsageBase):
                                       turn(3, "b", ctx=(2, 40_000, 0), tool="Edit"), turn(4, "b", ctx=(2, 50_000, 0))])
         self.assertEqual(sess, ["30k", "50k", "2"])
 
+    def test_start_and_act_ctx_of_an_advisor_turn_are_the_last_message_pass(self):
+        def advised(minutes, mid, first, last, **kw):
+            o = turn(minutes, mid, ctx=(4, first + last, 0), **kw)  # the top-level usage adds up both passes
+            o["message"]["usage"]["iterations"] = [
+                {"type": t, "input_tokens": 2, "cache_read_input_tokens": n, "cache_creation_input_tokens": 0}
+                for t, n in (("message", first), ("advisor_message", 77_000), ("message", last))]
+            return o
+
+        sess, table = self.start_and_act([advised(0, "a", 29_000, 30_000), advised(1, "b", 44_000, 45_000, tool="Edit")])
+        self.assertEqual((sess, table), (["30k", "45k", "2"], "2"))
+
     def test_check_ignores_other_sessions_and_subagents(self):
         self.named("old", "dev-1", [turn(0, "a", ctx=(2, 610_000, 0), base=NOW)])
         self.named("new", "dev-1", [turn(0, "b", ctx=(2, 5000, 0), base=NOW)])
