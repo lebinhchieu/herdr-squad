@@ -8,7 +8,7 @@ The text also lists the messages sent to the agent while it was down (see missed
 import json
 import os
 import sys
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
@@ -23,7 +23,8 @@ TEXT_CHARS = 200
 
 def _ts(value):
     """ISO-8601 `ts` of a messages.jsonl record -> epoch seconds."""
-    return datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
+    when = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    return (when if when.tzinfo else when.replace(tzinfo=timezone.utc)).timestamp()
 
 
 def missed_messages(homes, name, notes):
@@ -34,7 +35,7 @@ def missed_messages(homes, name, notes):
         found = []
         for home in homes:
             try:
-                lines = (home / "messages.jsonl").read_text(encoding="utf-8").splitlines()
+                lines = (home / "messages.jsonl").read_text(encoding="utf-8", errors="replace").splitlines()
             except OSError:
                 continue
             for line in lines:
@@ -80,7 +81,7 @@ def main():
     notes = roles / (name + ".notes.md")
     text = ("You were respawned and your session is new. Before answering, read your notes %s and continue from them. "
             "Your process rules are attached to this session (%s); read no other rule file. "
-            "Read the data files (scope, goal, plan, tickets, base failures, changelog) your rules or task name."
+            "Read the data files (scope, goal, plan, tickets, base failures, changelog) your rules or task name. "
             % (notes, roles / (name + ".rules.md")))
     try:
         homes = [Path(home).resolve()]
@@ -90,8 +91,8 @@ def main():
     except Exception:
         missed = []
     if missed:
-        text += " Messages to you since just before your notes were saved, oldest first:\n" + "\n".join(missed)
-    text += "\nThen answer this message."
+        text += "Messages to you since just before your notes were saved, oldest first:\n" + "\n".join(missed) + "\n"
+    text += "Then answer this message."
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": text}}))
 
 

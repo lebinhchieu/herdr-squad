@@ -94,8 +94,8 @@ class MissedMessagesTest(HookCase):
     def test_ten_newest_and_goal_home(self):
         goal = self.home / "goal"
         goal.mkdir()
-        (self.home / "messages.jsonl").write_text("\n".join(rec(i, text="m%d" % i) for i in range(8)) + "\n")
-        (goal / "messages.jsonl").write_text("\n".join(rec(i + 0.5, text="g%d" % i) for i in range(8)) + "\n")
+        (self.home / "messages.jsonl").write_text("\n".join(rec(i * 2, text="m%d" % i) for i in range(8)) + "\n")
+        (goal / "messages.jsonl").write_text("\n".join(rec(i * 2 + 1, text="g%d" % i) for i in range(8)) + "\n")
         ctx = self.context(GOAL_DIR=str(goal))
         lines = [l for l in ctx.splitlines() if " tl: " in l]
         self.assertEqual(len(lines), 10)
