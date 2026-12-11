@@ -1,4 +1,4 @@
-"""hooks/herdr-bg: reports the bg token of a session's background shells to herdr (stub herdr on PATH).
+"""hooks/herdr-bg: reports the bg token of a session's background shells and monitors to herdr (stub herdr on PATH).
 
 Skips when bash or jq is missing, unless SQUAD_REQUIRE_CLAUDE=1 (the full `--tz` run): then it fails.
 """
@@ -100,6 +100,92 @@ class HerdrBgTest(unittest.TestCase):
         (self.tasks / "b1.output").write_text("")
         r = self.fire(self.bash_payload(), env)
         self.assertEqual((r.returncode, r.stdout, r.stderr, self.calls()), (0, "", "", []))
+
+    # -- Monitor rows: no .output file, kept until their expiry (5th column) --
+
+    def monitor_payload(self, tid="m1", **tool_input):
+        return {"session_id": "s1", "tool_name": "Monitor",
+                "tool_input": dict({"description": "watch", "command": "tail -f x"}, **tool_input),
+                "tool_response": {"taskId": tid}}
+
+    def rows(self):
+        f = self.tmp / "state" / "s1.tsv"
+        return [r.split("\t") for r in f.read_text().splitlines()] if f.exists() else []
+
+    def test_f_monitor_without_output_file_is_kept(self):  # AC1
+        self.fire(self.monitor_payload(timeout_ms=300000))
+        (row,) = self.rows()
+        self.assertEqual(row[:2] + row[3:4], ["m1", "monitor", "watch"])
+        self.assertEqual(len(row), 5)
+        self.assertAlmostEqual(int(row[4]) - int(row[2]), 300, delta=3)
+        self.assertEqual(self.calls()[-1],
+                         "pane report-metadata w1:p1 --source herdr-bg --token bg=⏵ 1 monitor --ttl-ms 3600000")
+
+    def test_g_timeout_ms_string_equals_number(self):  # AC2
+        self.fire(self.monitor_payload(timeout_ms=60000))
+        self.fire(self.monitor_payload("m2", timeout_ms="60000"))
+        a, b = self.rows()
+        self.assertEqual((len(a), len(b)), (5, 5))
+        for row in (a, b):
+            self.assertAlmostEqual(int(row[4]) - int(row[2]), 60, delta=3)
+
+    def test_h_missing_or_bad_timeout_defaults_to_five_minutes(self):
+        for i, kw in enumerate(({}, {"timeout_ms": "soon"}, {"timeout_ms": -5})):
+            self.fire(self.monitor_payload(f"m{i}", **kw))
+        self.assertEqual(len(self.rows()), 3)
+        for row in self.rows():
+            self.assertAlmostEqual(int(row[4]) - int(row[2]), 300, delta=3)
+
+    def test_i_expired_monitor_is_dropped(self):  # AC3
+        self.fire(self.monitor_payload())
+        state = self.tmp / "state" / "s1.tsv"
+        row = self.rows()[0]
+        row[4] = str(int(row[2]) - 1)
+        state.write_text("\t".join(row) + "\n")
+        self.fire({"session_id": "s1", "hook_event_name": "Stop"})
+        self.assertIn("--clear-token bg", self.calls()[-1])
+        self.assertEqual(self.rows(), [])
+
+    def test_j_persistent_true_and_string_last_an_hour(self):  # AC4
+        self.fire(self.monitor_payload("m1", persistent=True))
+        self.fire(self.monitor_payload("m2", persistent="true", timeout_ms=1000))
+        rows = self.rows()
+        self.assertEqual(len(rows), 2)
+        for row in rows:
+            self.assertAlmostEqual(int(row[4]) - int(row[2]), 3600, delta=3)
+
+    def test_k_taskstop_removes_a_monitor(self):  # AC5
+        self.fire(self.monitor_payload())
+        self.assertEqual(len(self.rows()), 1)
+        self.fire({"session_id": "s1", "tool_name": "TaskStop", "tool_input": {"task_id": "m1"}})
+        self.assertIn("--clear-token bg", self.calls()[-1])
+        self.assertEqual(self.rows(), [])
+
+    def test_l_shell_and_monitor_together(self):  # AC6
+        out = self.tasks / "b1.output"
+        out.write_text("")
+        self.fire(self.bash_payload())
+        self.fire(self.monitor_payload())
+        self.assertIn("--token bg=⏵ 1 shell · 1 monitor ", self.calls()[-1])
+        out.write_text("[exited with code 0]\n")
+        self.fire({"session_id": "s1", "hook_event_name": "Stop"})
+        self.assertIn("--token bg=⏵ 1 monitor ", self.calls()[-1])
+        self.assertEqual([r[0] for r in self.rows()], ["m1"])
+
+    def test_m_old_four_column_monitor_row_is_dropped(self):  # AC7
+        state = self.tmp / "state"
+        state.mkdir()
+        (state / "s1.tsv").write_text("m9\tmonitor\t1\twatch\nm8\tmonitor\t1\t\n")
+        r = self.fire({"session_id": "s1", "hook_event_name": "Stop"})
+        self.assertEqual(r.returncode, 0)
+        self.assertEqual(self.rows(), [])
+        self.assertIn("--clear-token bg", self.calls()[-1])
+
+    def test_n_monitor_with_empty_label_keeps_five_columns(self):
+        self.fire(self.monitor_payload(description="", command=""))
+        self.fire({"session_id": "s1", "hook_event_name": "Stop"})
+        (row,) = self.rows()
+        self.assertEqual((len(row), row[3]), (5, ""))
 
 
 if __name__ == "__main__":

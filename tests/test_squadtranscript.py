@@ -81,6 +81,29 @@ class IterRecordsTest(unittest.TestCase):
         self.assertEqual([t["side"] for t in rows], [False, True])
         self.assertEqual(compactions, 0)
 
+    def test_read_session_takes_ctx_from_the_last_message_pass_of_an_advisor_turn(self):
+        def pass_(type_, inp, read, write):
+            return {"type": type_, "input_tokens": inp, "cache_read_input_tokens": read,
+                    "cache_creation_input_tokens": write}
+
+        def turn(ts, mid, inp, read, write, out, iterations=None):
+            o = asst(ts, mid)
+            o["message"]["usage"] = {**pass_("", inp, read, write), "output_tokens": out}
+            if iterations is not None:
+                o["message"]["usage"]["iterations"] = iterations
+            return o
+
+        # real numbers: the top-level usage adds up both message passes
+        advised = turn("2026-10-01T09:01:00Z", "m1", 4, 157460, 5779, 4359,
+                       [pass_("message", 2, 78434, 592), pass_("advisor_message", 77918, 0, 0),
+                        pass_("message", 2, 79026, 5187)])
+        self.write(self.path, [advised, advised,  # one message spans several lines
+                               turn("2026-10-01T09:02:00Z", "m2", 2, 100, 10, 5),
+                               turn("2026-10-01T09:03:00Z", "m3", 2, 200, 20, 5, [pass_("message", 2, 200, 20)])])
+        rows, _ = st.read_session(self.path)
+        self.assertEqual([t["ctx"] for t in rows], [84215, 112, 222])
+        self.assertEqual((rows[0]["out"], rows[0]["write"]), (4359, 5779))
+
 
 if __name__ == "__main__":
     unittest.main()

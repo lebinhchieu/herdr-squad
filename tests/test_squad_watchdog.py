@@ -50,6 +50,25 @@ class WatchdogTest(unittest.TestCase):
     def log(self):
         return (self.home / "watchdog.log").read_text(encoding="utf-8")
 
+    def hold(self, until_min):
+        (self.home / "switch.hold").write_text(json.dumps({"until": T0 + until_min * MIN, "names": []}), encoding="utf-8")
+
+    # ticket 20 AC3
+    def test_a_hold_keeps_back_nudges_and_wakes_and_they_go_out_after_it(self):
+        self.tickets(t03="ready")
+        self.agents(t_mgr_s1="idle", t_dev_s1="idle", t_qa_s1="blocked")
+        self.tick(0)
+        self.hold(60)
+        self.tick(1)
+        self.tick(16)
+        self.assertEqual(self.sent, [])
+        self.assertEqual(self.log().count("hold: started (switch.hold)"), 1)
+        (self.home / "switch.hold").unlink()
+        self.tick(17)
+        self.assertTrue(any(t.startswith("WATCHDOG: ") for _, t in self.sent), self.sent)
+        self.assertTrue(any(t.startswith("WAKE blocked t-qa-s1") for _, t in self.sent), self.sent)
+        self.assertEqual(self.log().count("hold: ended"), 1)
+
     # AC1
     def test_an_idle_start_is_logged_with_every_agents_state_and_the_waiting_tickets(self):
         self.tickets(t03="ready", t04="done")
@@ -1044,6 +1063,16 @@ class ColdCacheTest(unittest.TestCase):
         with open(path, "a", encoding="utf-8") as fh:
             fh.write(json.dumps(rec) + "\n")
 
+    def record(self, sid, at_min, text, origin="peer", queued=False):
+        """A user record of the main transcript, or a `queued_command` attachment; `origin` None for a tool result."""
+        org = {"origin": {"kind": origin}} if origin else {}
+        if queued:
+            rec = {"type": "attachment", "attachment": {"type": "queued_command", "prompt": text, **org}}
+        else:
+            rec = {"type": "user", "message": {"role": "user", "content": text}, **org}
+        with open(self.proj / f"{sid}.jsonl", "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"timestamp": W.iso(T0 + at_min * MIN), **rec}) + "\n")
+
     def agents(self, **spec):
         rows = []
         for n, v in spec.items():
@@ -1083,6 +1112,77 @@ class ColdCacheTest(unittest.TestCase):
         self.assertIn("COLD CACHE: t-dev-s1, your prompt cache expires in about 5 minutes. Write roles/t-dev-s1.notes.md now (NOTE-1)", self.prompts()[0][1])
         self.assertIn("cold-cache: prompted t-dev-s1 (1/2, ctx 120k, idle 56 min)", self.log())
 
+    def hold(self, home=None, **body):
+        body = {"until": T0 + 300 * MIN, "names": [], **body}
+        ((home or self.home) / "switch.hold").write_text(json.dumps(body), encoding="utf-8")
+
+    # ticket 20 AC1
+    def test_a_held_home_gets_no_cold_prompt_respawn_or_notice(self):
+        for sid in ("sid-dev", "sid-mgr"):
+            self.turn(sid, 0)
+        (self.home / "tasks" / "03.md").write_text("# T\n\nStatus: passed\n", encoding="utf-8")  # else: "nothing open" for the dev
+        self.agents(t_mgr_s1="idle", t_tl_s1="idle", t_dev_s1="idle")
+        self.hold()
+        self.tick(56)
+        self.assertEqual((self.sent, self.calls), ([], []))
+        self.assertIn("hold: started", self.log())
+
+    # ticket 20 AC2
+    def test_notes_saved_during_a_hold_do_not_answer_an_older_prompt(self):
+        self.turn("sid-dev", 0)
+        self.busy()
+        self.tick(56)
+        self.hold()
+        self.tick(57)
+        self.assertIsNone(self.entry().get("prompt_ts"))
+        self.notes("t-dev-s1", 57)
+        self.tick(58)
+        (self.home / "switch.hold").unlink()
+        self.tick(59)
+        self.assertEqual(self.calls, [])
+        self.assertIn("hold: ended", self.log())
+        self.assertNotIn("pass failed", self.log())
+
+    # ticket 20 AC4
+    def test_a_hold_that_is_missing_past_or_not_json_changes_nothing(self):
+        for body in (None, json.dumps({"until": T0 + 55 * MIN}), json.dumps({"until": "later"}), "{nope"):
+            with self.subTest(body=body):
+                for name in ("switch.hold", "watchdog.cold.json", "watchdog.state.json"):
+                    (self.home / name).unlink(missing_ok=True)
+                (self.proj / "sid-dev.jsonl").unlink(missing_ok=True)
+                if body is not None:
+                    (self.home / "switch.hold").write_text(body, encoding="utf-8")
+                self.sent.clear()
+                self.turn("sid-dev", 0)
+                self.busy()
+                self.tick(56)
+                self.assertEqual([m for m, _ in self.prompts()], ["t-dev-s1"])
+
+    def test_a_hold_written_during_a_respawn_stops_the_rest_of_the_pass(self):
+        self.turn("sid-mgr", 0)
+        self.agents(t_mgr_s1="idle", t_tl_s1="working", t_dev_s1="working")
+        self.tick(56)
+        self.notes("t-mgr-s1", 57)
+        self.turn("sid-dev", 0)
+        self.agents(t_mgr_s1="idle", t_tl_s1="working", t_dev_s1="idle")  # the Developer, later in the roster, is due a prompt
+        self.sent.clear()
+        W.tick(self.home, "t-mgr-s1", now=T0 + 58 * MIN, herdr_json=str(self.herdr), send=lambda m, t: (self.sent.append((m, t)) or (True, "")),
+               respawn=lambda *a: (self.hold() or (True, "")))
+        self.assertIn("respawned lazy t-mgr-s1", self.log())
+        self.assertEqual(self.prompts(), [])
+
+    def test_a_hold_in_a_scope_of_the_goal_silences_the_goal_home(self):
+        goal = self.home.parent.parent / "goals" / "g1"
+        (goal / "roles").mkdir(parents=True)
+        (goal / "goal.md").write_text("# g1\n", encoding="utf-8")
+        (goal / "roster.md").write_text(self.ROSTER.replace("s1", "g1"), encoding="utf-8")
+        (self.home / "scope.md").write_text("# s1\ngoal: g1\n", encoding="utf-8")
+        self.turn("sid-mgr", 0)
+        self.agents(t_mgr_g1="idle")
+        self.hold()  # the scope's own home
+        self.tick(56, goal, "t-mgr-g1")
+        self.assertEqual(self.prompts(), [])
+
     # AC4
     def test_notes_newer_than_the_prompt_respawn_lazy_with_a_clean_environment(self):
         self.turn("sid-dev", 0)
@@ -1103,6 +1203,64 @@ class ColdCacheTest(unittest.TestCase):
         self.assertEqual((env["SCOPE_DIR"], env["SQUAD_DIR"]), (str(self.home), str(self.home.parent.parent)))
         self.assertIn("cold-cache: respawned lazy t-dev-s1", self.log())
         self.assertFalse((self.home / "watchdog.cold.json").read_text(encoding="utf-8").count("t-dev-s1"))
+
+    def entry(self, name="t-dev-s1"):
+        return json.loads((self.home / "watchdog.cold.json").read_text(encoding="utf-8")).get(name, {})
+
+    def assert_dropped(self, why):
+        self.assertEqual(self.calls, [])
+        self.assertIsNone(self.entry().get("prompt_ts"))
+        self.assertIn(f"cold-cache: stale prompt dropped t-dev-s1 ({why})", self.log())
+        self.assertNotIn("pass failed", self.log())
+
+    # ticket 18 AC1
+    def test_a_prompt_for_another_session_is_dropped(self):
+        self.turn("sid-dev", 0)
+        self.busy()
+        self.tick(56)
+        (self.home / "roster.md").write_text(self.ROSTER.replace("sid-dev", "sid-new"), encoding="utf-8")
+        self.turn("sid-new", 80)
+        self.notes("t-dev-s1", 83)
+        self.tick(84)
+        self.assert_dropped("new session")
+
+    # ticket 18 AC2
+    def test_the_prompt_itself_and_the_notes_turn_are_not_new_work(self):
+        self.turn("sid-dev", 0)
+        self.busy()
+        self.tick(56)
+        self.record("sid-dev", 57, "COLD CACHE: t-dev-s1, your prompt cache expires", origin="human")
+        self.turn("sid-dev", 57)
+        self.record("sid-dev", 58, [{"type": "tool_result", "tool_use_id": "u", "content": "ok"}], origin=None)
+        self.notes("t-dev-s1", 58)
+        self.tick(59)
+        self.assertEqual([a[0][1:] for a in self.calls], [["t-dev-s1", "--lazy"]])
+        self.assertNotIn("stale prompt dropped", self.log())
+
+    # ticket 18 AC3
+    def test_a_pending_entry_without_a_session_is_dropped(self):
+        self.turn("sid-dev", 50)
+        self.busy()
+        (self.home / "watchdog.cold.json").write_text(json.dumps({"t-dev-s1": {
+            "spell": T0, "prompts": 1, "prompt_ts": T0 + 40 * MIN, "gave_up_ts": None, "logged": []}}), encoding="utf-8")
+        self.notes("t-dev-s1", 51)
+        self.tick(52)
+        self.assert_dropped("new session")
+
+    # ticket 18 AC4, AC5
+    def test_new_work_in_the_same_session_drops_the_prompt(self):
+        for queued, body in ((False, "please also fix the docs"), (True, [{"type": "text", "text": "wake up"}])):
+            with self.subTest(queued=queued):
+                for f in (self.proj / "sid-dev.jsonl", self.home / "watchdog.cold.json", self.home / "watchdog.log"):
+                    f.unlink(missing_ok=True)
+                self.turn("sid-dev", 0)
+                self.busy()
+                self.tick(56)
+                self.record("sid-dev", 57, body, queued=queued)
+                self.turn("sid-dev", 58)
+                self.notes("t-dev-s1", 58)
+                self.tick(59)
+                self.assert_dropped("new work")
 
     def test_a_failed_respawn_is_logged_and_not_retried(self):
         self.turn("sid-dev", 0)
@@ -1226,6 +1384,232 @@ class ColdCacheTest(unittest.TestCase):
         with mock.patch.object(time, "time", lambda: clock[0]):
             W.tick(self.home, "t-mgr-s1", now=T0 + 58 * MIN, herdr_json=str(self.herdr), send=lambda m, t: (True, ""), respawn=slow)
         self.assertEqual(alive, [True, True, True])
+
+
+class SleepNotesTest(unittest.TestCase):
+    """Followups ticket 22: the notes phase before a sleep, two squads on one machine. `send`, `respawn` and suspend are fakes."""
+
+    HEAD = "# Roster\n\n| Agent | Role | Scope | Owns | Status | Session |\n| --- | --- | --- | --- | --- | --- |\n"
+    turn, record = ColdCacheTest.turn, ColdCacheTest.record
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name).resolve()
+        self.proj = self.root / "claude" / "projects" / "-p"
+        self.proj.mkdir(parents=True)
+        env = mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(self.root / "claude")})
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop("SQUAD_WATCHDOG_SLEEP_NOTES_S", None)
+        self.herdr, self.rows = self.root / "herdr.json", {}
+        self.sent, self.calls, self.suspended, self.homes = [], [], [], {}
+
+    def squad(self, repo, *names, sleep=True):
+        """A scope home of its own project with a roster row (session sid-<name>) per name."""
+        home = self.root / repo / ".claude" / "squads" / "t" / "scopes" / "s1"
+        (home / "roles").mkdir(parents=True)
+        (home / "scope.md").write_text("# s1\n", encoding="utf-8")
+        (home / "roster.md").write_text(self.HEAD + "".join(f"| {n} | dev | s1 | ticket 03 | building | sid-{n} |\n" for n in names),
+                                        encoding="utf-8")
+        W.set_sleep(home, sleep)
+        self.homes[repo] = home
+        for n in names:
+            self.agent(n, repo)
+        return home
+
+    def agent(self, name, repo, status="idle", ctx=120_000, **more):
+        cwd = self.root / repo / ".worktrees" / name
+        self.rows[name] = {"name": name, "agent_status": status, "pane_id": "p", "cwd": str(cwd), "workspace_id": f"ws-{repo}",
+                           "agent_session": {"agent": "claude", "kind": "id", "value": f"sid-{name}"}, **more}
+        if ctx:
+            self.turn(f"sid-{name}", -1, ctx)
+        self.write()
+
+    def status(self, name, status):
+        self.rows[name]["agent_status"] = status
+        self.write()
+
+    def write(self):
+        self.herdr.write_text(json.dumps({"result": {"agents": list(self.rows.values())}}), encoding="utf-8")
+
+    def tick(self, minutes, repo="a", respawn=None):
+        def suspend():
+            self.suspended.append((minutes, sorted(str(p) for p in self.root.glob("*/.claude/squads/*/*/*/sleep.hold")),
+                                   [W.sleep_on(h) for h in self.homes.values()]))
+            return True, ""
+
+        return W.tick(self.homes[repo], f"mgr-{repo}", now=T0 + minutes * MIN, herdr_json=str(self.herdr),
+                      send=lambda m, text: (self.sent.append((m, text)) or (True, "")), suspend_fn=suspend,
+                      respawn=respawn or (lambda argv, env, timeout: (self.calls.append((argv, env)) or (True, ""))))
+
+    def notes(self, repo, name, at_min):
+        p = self.homes[repo] / "roles" / f"{name}.notes.md"
+        p.write_text("notes\n", encoding="utf-8")
+        os.utime(p, (T0 + at_min * MIN, T0 + at_min * MIN))
+
+    def log(self, repo="a"):
+        return (self.homes[repo] / "watchdog.log").read_text(encoding="utf-8")
+
+    def holds(self):
+        return sorted(r for r, h in self.homes.items() if (h / "sleep.hold").exists())
+
+    def two_squads(self, **kw):
+        self.squad("a", "dev-a", **kw)
+        self.squad("b", "dev-b", **kw)
+        self.tick(0)
+        self.tick(5)
+
+    def respawned(self):
+        return [(argv[1], argv[2], env.get("SCOPE_DIR"), env.get("SQUAD_DIR"), env.get("HERDR_WORKSPACE_ID")) for argv, env in self.calls]
+
+    def want(self, repo, name):
+        home = self.homes[repo]
+        return (name, "--lazy", str(home), str(home.parent.parent), f"ws-{repo}")
+
+    # AC1, AC2, AC5
+    def test_large_agents_of_two_squads_save_notes_are_respawned_lazy_then_the_pc_sleeps_once(self):
+        self.two_squads(sleep=False)
+        W.set_sleep(self.homes["a"], True)
+        self.assertEqual(self.sent, [])  # the switch of this home was off for the quiet minutes; no prompt before it is due
+        self.tick(6)
+        self.assertEqual(sorted(m for m, _ in self.sent), ["dev-a", "dev-b"])
+        for name, text in self.sent:
+            repo = name[-1]
+            self.assertTrue(text.startswith(f"SLEEP: {name}, "), text)
+            self.assertIn(str(self.homes[repo] / "roles" / f"{name}.notes.md"), text)
+        self.assertEqual((self.suspended, self.holds()), ([], ["a", "b"]))
+        self.assertEqual(json.loads((self.homes["b"] / "sleep.hold").read_text(encoding="utf-8")),
+                         {"until": T0 + 6 * MIN + 900, "names": [], "owner": str(self.homes["a"])})
+        self.record("sid-dev-a", 7, "SLEEP: dev-a, again", origin="human")  # the prompt itself is no new work
+        self.notes("a", "dev-a", 7)
+        self.notes("b", "dev-b", 7)
+        self.tick(8)
+        self.assertEqual(sorted(self.respawned()), [self.want("a", "dev-a"), self.want("b", "dev-b")])
+        self.assertEqual(self.suspended, [])
+        self.tick(9)
+        self.tick(10)
+        self.assertEqual(self.suspended, [(9, [], [False, False])])  # once, no hold left, both switches off
+        self.assertEqual(len(self.calls), 2)
+        self.assertEqual(len(self.sent), 2)
+
+    # AC5: this home sends nothing during the phase, and a sleep due pass sends no nudge or cold prompt
+    def test_the_phase_sends_no_nudge_wake_or_cold_prompt(self):
+        home = self.squad("a", "dev-a", "dev-q")
+        (home / "tasks").mkdir()
+        (home / "tasks" / "03.md").write_text("# T\n\nStatus: building\n", encoding="utf-8")
+        self.status("dev-q", "blocked")  # a wake is due after 10 minutes blocked
+        with mock.patch.dict(os.environ, {"SQUAD_WATCHDOG_COLD_IDLE_MIN": "4"}):
+            for m in (0, 5, 9, 11, 14):
+                self.tick(m)
+        self.assertEqual([t.split(":")[0] for _, t in self.sent], ["SLEEP"])
+        self.assertEqual(self.holds(), ["a"])
+
+    # AC3
+    def test_an_agent_that_never_writes_holds_the_sleep_for_600_s_and_no_longer(self):
+        self.two_squads()
+        self.notes("a", "dev-a", 6)
+        self.notes("b", "dev-b", 4)  # older than the prompt: no answer
+        for m in (6, 7, 11, 14.9):
+            self.tick(m)
+        self.assertEqual((self.suspended, [r[0] for r in self.respawned()]), ([], ["dev-a"]))
+        self.tick(15)
+        self.assertEqual(self.suspended, [(15, [], [False, False])])
+        self.assertEqual(len(self.calls), 1)
+        self.assertIn("sleep: not saved: dev-b", self.log())
+
+    # AC4
+    def test_blocked_out_of_quota_small_switch_held_and_other_sessions_get_no_prompt(self):
+        self.squad("a", "dev-blocked", "dev-quota", "dev-small")
+        self.squad("b", "dev-held")
+        self.agent("dev-blocked", "a", status="blocked")
+        self.agent("dev-small", "a", ctx=None)
+        (self.proj / "sid-dev-small.jsonl").unlink()
+        self.turn("sid-dev-small", -1, 40_000)
+        with open(self.proj / "sid-dev-quota.jsonl", "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"type": "assistant", "timestamp": W.iso(T0), "isApiErrorMessage": True, "error": "rate_limit",
+                                 "message": {"model": "<synthetic>"}}) + "\n")
+        self.agent("stranger", "a")  # a session no roster holds
+        (self.homes["b"] / "switch.hold").write_text(json.dumps({"until": T0 + 3600, "names": []}), encoding="utf-8")
+        self.tick(0)
+        self.tick(5)
+        self.assertEqual(self.sent, [])
+        self.assertEqual(self.suspended, [(5, [], [False, False])])
+        for want in ("dev-blocked (blocked)", "dev-quota (out of quota)", "dev-small (small context, ctx 40k)",
+                     "dev-held (account switch hold)"):
+            self.assertEqual(self.log().count("sleep: skipped " + want), 1, want)
+        self.assertNotIn("stranger", self.log())
+
+    # AC6
+    def test_an_agent_not_asked_that_works_or_the_switch_going_off_aborts_the_sleep(self):
+        for repo, how in (("a", "works"), ("c", "off")):
+            self.setUp()
+            self.squad(repo, f"dev-{repo}")
+            self.agent("stranger", repo, status="idle")
+            self.tick(0, repo)
+            self.tick(5, repo)
+            self.assertEqual(self.holds(), [repo])
+            if how == "works":
+                self.status("stranger", "working")
+            else:
+                W.set_sleep(self.homes[repo], False)
+            self.tick(6, repo)
+            for m in (7, 20):
+                self.tick(m, repo)
+                if how == "works":
+                    break
+            self.assertEqual((self.suspended, self.holds(), self.calls), ([], [], []), how)
+            self.assertIn("sleep aborted: " + ("stranger works" if how == "works" else "the switch is off"), self.log(repo))
+
+    # ticket 22: no suspend on a view older than the pass: a respawned agent that works, a respawn at the deadline, a gap
+    def test_a_respawned_agent_that_works_a_deadline_respawn_and_a_gap_do_not_suspend(self):
+        self.two_squads()
+        self.notes("a", "dev-a", 6)
+        self.tick(6)
+        self.status("dev-a", "working")
+        self.tick(7)
+        self.assertIn("sleep aborted: dev-a works", self.log())
+        self.assertEqual((self.suspended, self.holds()), ([], []))
+        self.setUp()
+        self.two_squads()
+        for m in (9, 13):
+            self.tick(m)
+        self.notes("a", "dev-a", 14)
+        self.tick(15)  # 600 s: dev-a is respawned in this pass, so the suspend waits for the next
+        self.assertEqual((len(self.calls), self.suspended), (1, []))
+        self.tick(16)
+        self.assertEqual(len(self.suspended), 1)
+        self.setUp()
+        self.two_squads()
+        self.tick(17)  # 12 minutes without a pass
+        self.assertEqual(self.suspended, [])
+        self.assertIn("sleep: notes phase dropped (stale)", self.log())
+
+    # ticket 22 Abort: an asked agent with new work
+    def test_new_work_for_an_asked_agent_aborts_the_sleep(self):
+        self.two_squads()
+        self.record("sid-dev-b", 6, "do this")
+        self.tick(7)
+        self.assertEqual((self.suspended, self.holds()), ([], []))
+        self.assertIn("sleep aborted: dev-b has new work", self.log())
+
+    # AC7
+    def test_two_homes_with_the_switch_on_run_one_phase_and_one_sleep(self):
+        self.squad("a", "dev-a")
+        self.squad("b", "dev-b")
+        self.tick(0, "a")
+        self.tick(1, "b")
+        self.tick(5, "a")
+        self.tick(6, "b")  # due one pass later: another owner holds
+        self.assertEqual(len(self.sent), 2)
+        self.assertIn("sleep due: " + str(self.homes["b"] / "sleep.hold"), self.log("b"))
+        self.notes("a", "dev-a", 6)
+        self.notes("b", "dev-b", 6)
+        for m in (7, 8, 9):
+            self.tick(m, "a")
+            self.tick(m, "b")
+        self.assertEqual(sorted(r[0] for r in self.respawned()), ["dev-a", "dev-b"])
+        self.assertEqual(self.suspended, [(8, [], [False, False])])
 
 
 class UnsentMarkerTest(unittest.TestCase):

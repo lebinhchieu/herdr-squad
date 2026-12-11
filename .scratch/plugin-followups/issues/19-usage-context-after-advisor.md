@@ -1,6 +1,6 @@
 # 19 squad-usage doubles the context after an advisor call
 
-Status: ready-for-agent
+Status: done
 Blocked by: none
 Aim: Show the real context size after an advisor call
 Estimate: 45m
@@ -35,3 +35,5 @@ Extend `tests/test_squadtranscript.py`; no new file.
 Files: `bin/squadtranscript.py`, `tests/test_squadtranscript.py`.
 
 ## Comments
+
+- 2026-12-11 Tech Lead (ANSWER 19): AC4, the `squad-usage` `start` and `1st act` columns use the same context rule; Files add `bin/squad-usage`, `tests/test_squad_usage.py`.

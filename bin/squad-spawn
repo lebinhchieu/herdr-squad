@@ -147,6 +147,15 @@ project_dir=$(dirname "$(dirname "$(dirname "$squad_dir")")")
 home=$squad_dir scope_dir="" goal_dir="" runtime=""
 # A Team Lead spawns only inside its own scope: no --goal, no flat squad (both skip the name-vs-row and team checks below).
 [[ ${SQUAD_ROLE:-} != team-lead || ( -z $goal && -d $squad_dir/scopes ) ]] || { echo "a Team Lead may not spawn $role with --goal or in a flat squad; it spawns only inside its scope (--scope)" >&2; exit 2; }
+# A switch or sleep hold (squadhold.py) in the target home or the caller's scope or goal: nothing may start now. Checked
+# before any herdr call, file write and the pinned hand-off below. A respawn of a name no hold lists passes.
+hold_homes=("${SCOPE_DIR:-}" "${GOAL_DIR:-}")
+if [[ ! -d $squad_dir/scopes ]]; then hold_homes+=("$squad_dir")
+else
+  [[ -z $scope ]] || hold_homes+=("$squad_dir/scopes/$scope")
+  [[ -z $goal ]] || hold_homes+=("$squad_dir/goals/$goal")
+fi
+python3 "$plugin_root/bin/squadhold.py" "$name" "${hold_homes[@]}" || exit $?
 if [[ -d $squad_dir/scopes ]]; then
   [[ -z $scope || -z $goal ]] || { echo "pass --scope or --goal, not both" >&2; exit 2; }
   if [[ -n $goal ]]; then

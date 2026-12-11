@@ -1,3 +1,21 @@
+## v44 — 2026-12-11
+
+Plugin 0.12.1. Goal plugin-followups, scope team-switch: an account switch moves a squad team together, notes are saved before the computer sleeps, and a lazily respawned role is shown the messages it missed. No rule changes.
+
+added:
+- Team move in `tools/claude-accounts/bin/cautoswitch` (not Windows, and `CSWITCH_RESPAWN` not `off`): the members of a workspace are told who the team waits for, idle ones save notes and hold, busy ones finish the step first, then all get a go together (`squad-respawn`, or `--lazy` if idle or waiting). `CSWITCH_NOTES_WAIT` bounds an idle member that saves no notes. A blocked member gets one notification and the team keeps waiting. An old account at its limit falls back to resume. why: one agent moving alone could not reach teammates on the other account (each account has its own session list).
+- Hold files `<home>/switch.hold` and `<home>/sleep.hold` (`bin/squadhold.py`): while one is active the watchdog does not prompt, nudge, respawn or restart a held agent, and `squad-spawn` exits 2 for a new agent (a respawn of an agent not named in the hold goes on). why: a team that waits looks idle and would have landed on the new account early.
+- Notes before sleep: a due sleep in `squad-watchdog` first asks squad agents with a large context, in every squad on the machine, to save notes, lazily respawns each once saved, and suspends after 600 s at the latest (`SQUAD_WATCHDOG_SLEEP_NOTES_S`). A blocked or out-of-quota agent is skipped; sessions outside a squad are left alone. why: the suspend cooled the cache of every agent and some had no notes.
+- A lazily respawned role is shown its missed messages: the first prompt lists up to 10 `messages.jsonl` records to it (the scope's and its goal's) logged since 300 s before its notes were saved, oldest first. why: a HANDIN logged seconds before the notes were written was not in them.
+- `hooks/herdr-bg`: a waiting Monitor now shows as `⏵ 1 monitor` on the herdr pane. Its row gets an expiry (start + `timeout_ms`, 5 min if missing, 1 h if `persistent`) and is kept until then or until `TaskStop`. Known limit: a Monitor whose source ends early keeps the token until the expiry. why: a Monitor has no `.output` file, so `reconcile()` dropped the row and the watchdog saw the agent as idle.
+
+changed:
+- A pending cold-cache prompt is dropped when its session is gone or took new work (`watchdog.cold.json` keeps the roster `session`). why: a later write of the notes was read as the answer and the watchdog restarted a working agent.
+- `squad-usage` and `read_session` take the context of an advisor turn from the last `message` pass. why: both passes were added, so the turn read twice its size.
+- `squad-usage --set-session` locks `roster.md` (`<roster>.lock` directory) and replaces it atomically. why: two agents respawning at once could lose a session id.
+
+Deploy (Chieu): merge; `claude plugin update` to 0.12.1; re-pin squads (`squad-process homes --check`). No `/squad:squad-process-update` run is needed. Live watchdogs keep the old code until they stop (`squad-watchdog stop`, then the next spawn starts one); never restart a running `cautoswitch` without checking it holds no move. The running `cautoswitch` is the Windows copy, which writes no hold file and needs Chieu's yes to update. Rollback: revert the merge.
+
 ## v43 — 2026-12-11
 
 Plugin 0.12.0. Process skills: process text can reach a role as a Claude Code skill; the plugin ships the mechanism and no process skill yet. Token Coach is renamed Process Coach and now reviews the squad's rules and skills as well as its token spend.
