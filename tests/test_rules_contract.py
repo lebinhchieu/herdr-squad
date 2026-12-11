@@ -8,7 +8,7 @@ from rulesview import ROLES, ROOT, acts, composed, rule_ids
 
 import squadrules as sr  # noqa: E402 (rulesview puts bin/ on sys.path)
 
-ALL = {r for r in ROLES if r != "token-coach"}
+ALL = {r for r in ROLES if r != "process-coach"}
 RULES = sr.load_rules(str(ROOT / "templates/squad/process"), str(ROOT))[0]
 BY_ID = {r.id: r for r in RULES}
 CARD = (ROOT / "agents/team-lead.md").read_text()
@@ -23,8 +23,8 @@ class WhoActsTest(unittest.TestCase):
                 ("LC-26", "S", ("manager", "tech-lead")), ("LC-26", "M", ("manager", "tech-lead")), ("LC-26", "L", ("manager", "tech-lead")),
                 ("SPAWN-12", "S", ("manager",)),
                 ("LC-15", "M", ("team-lead",)),
-                ("ITER-13", "S", ("token-coach",)), ("ITER-13", "M", ("token-coach",)), ("ITER-13", "L", ("token-coach",)),
-                ("ITER-14", "S", ("token-coach",)), ("ITER-14", "M", ("token-coach",)), ("ITER-14", "L", ("token-coach",)),
+                ("ITER-13", "S", ("process-coach",)), ("ITER-13", "M", ("process-coach",)), ("ITER-13", "L", ("process-coach",)),
+                ("ITER-14", "S", ("process-coach",)), ("ITER-14", "M", ("process-coach",)), ("ITER-14", "L", ("process-coach",)),
                 ("ITER-15", "S", ("manager",)), ("ITER-15", "M", ("manager",)), ("ITER-15", "L", ("manager",)),
                 ("ITER-16", "S", ("manager",)), ("ITER-16", "M", ("manager",)), ("ITER-16", "L", ("manager",)),
                 ("SUITE-3", "suite-owner = tech-lead", ("tech-lead",)), ("SUITE-3b", "suite-owner = qa-white", ("qa-whitebox",)),
@@ -160,7 +160,7 @@ class ComposedRulesTest(unittest.TestCase):
         sp9 = rules.split("## SPAWN-9")[1].split("\n## ")[0]
         self.assertNotIn("only", BY_ID["SPAWN-9"].title)
         self.assertIn("spawns, respawns and retires", sp9)
-        for never in ("manager", "token-coach", "team-lead"):
+        for never in ("manager", "the Coach", "team-lead"):
             self.assertIn(never, sp9)
 
     def test_team_lead_acts_on_spawn_rules_and_no_id_is_removed(self):
@@ -174,7 +174,7 @@ class ComposedRulesTest(unittest.TestCase):
         tl = "team-lead, tech-lead, qa-white, qa-black"
         self.assertIn("SPAWN-2b", rule_ids(composed("manager", team=tl)))
         self.assertIn("SPAWN-2c", rule_ids(composed("manager", team=tl)))
-        self.assertIn("`team-lead` and `token-coach` only", composed("manager", team=MG))
+        self.assertIn("`team-lead` and `process-coach` only", composed("manager", team=MG))
         self.assertNotIn("every other role on", composed("manager", team=MG))
         self.assertNotIn("SPAWN-5b", rule_ids(composed("manager", team=tl)))
         self.assertIn("SPAWN-5b", rule_ids(composed("team-lead", team=tl)))

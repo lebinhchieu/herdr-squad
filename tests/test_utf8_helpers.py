@@ -14,7 +14,7 @@ import winlaunch
 from squadtest import BIN, clean_env, load_cli
 from test_squadinbox import Base as InboxBase, CLI as INBOX_CLI, env as inbox_env
 WIN = {"PYTHONUTF8": "0", "LC_ALL": "C", "PYTHONIOENCODING": "cp1252"}
-ROLES = ("manager", "ba", "team-lead", "tech-lead", "qa-whitebox", "qa-blackbox", "dev", "designer", "token-coach")
+ROLES = ("manager", "ba", "team-lead", "tech-lead", "qa-whitebox", "qa-blackbox", "dev", "designer", "process-coach")
 # The tab label has the byte 0x90 (U+1F980 is f0 9f a6 80; "🦀 Manager" is the label QA blackbox measured).
 FAKE_HERDR = """#!/usr/bin/env bash
 echo "$@" >> "$HERDR_LOG"
@@ -104,7 +104,7 @@ class LabelAndSpawnTest(Base):
                     self.log.unlink(missing_ok=True)
                     args = [role, f"{role}-x", "--scope", "s1", "--title", "TAB-02 tabs", "--prompt", "hello", *(["--dry-run"] if dry else [])]
                     r = self.cli("squad-spawn", *args)
-                    if role == "token-coach" and not dry:
+                    if role == "process-coach" and not dry:
                         # squad-spawn prints the ITER-6c coach-phase rule on stderr (stdout stays one JSON line)
                         self.assertEqual(r.returncode, 0, r.stderr)
                         self.assertIn(b"ITER-6c", r.stderr)

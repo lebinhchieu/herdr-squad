@@ -12,7 +12,7 @@ from squadtest import BIN, load_cli
 sys.path.insert(0, str(BIN))
 guard = load_cli("squad-path-guard")
 
-ROLES = ("manager", "ba", "team-lead", "tech-lead", "qa-whitebox", "qa-blackbox", "designer", "token-coach")
+ROLES = ("manager", "ba", "team-lead", "tech-lead", "qa-whitebox", "qa-blackbox", "designer", "process-coach")
 
 
 class GuardTest(unittest.TestCase):
@@ -115,7 +115,7 @@ class GuardTest(unittest.TestCase):
     def test_tools_and_real_role_values(self):
         for tool in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
             key = "notebook_path" if tool == "NotebookEdit" else "file_path"
-            for role in ("tech-lead", "qa-whitebox", "qa-blackbox", "team-lead", "token-coach"):
+            for role in ("tech-lead", "qa-whitebox", "qa-blackbox", "team-lead", "process-coach"):
                 msg = guard.decide(self.env(role), {"tool_name": tool, "tool_input": {key: str(self.root / "x")}})
                 self.assertIsNotNone(msg, (tool, role))
 

@@ -16,7 +16,7 @@ sys.path.insert(0, str(BIN))
 guard = load_cli("squad-manager-guard")
 
 NOW = datetime.now(timezone.utc)
-ROLES = ("dev", "ba", "team-lead", "tech-lead", "qa-whitebox", "qa-blackbox", "designer", "token-coach")
+ROLES = ("dev", "ba", "team-lead", "tech-lead", "qa-whitebox", "qa-blackbox", "designer", "process-coach")
 
 
 def turn(ago_min, msg_id, ctx=1000, write=0, tool=None):

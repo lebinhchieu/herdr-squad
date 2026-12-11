@@ -34,7 +34,7 @@ Tell the Manager which tasks are ready in parallel (dependencies passed, AC agre
 roles: manager
 topic: starting
 
-1. The PO runs `/squad:squad-start "<text>"`; it makes the folder and brief (`scope.md`, or `goal.md` for text starting `goal:`) and starts a fresh Manager. `squad-start --resume [<name>]` starts a new Manager for unfinished work whose Manager is gone (no name: a numbered pick list; `--lazy`: no prompt, so no tokens until the PO's first message); `squad-start --list` prints the picks.
+1. The PO runs `/squad:squad-start "<text>"`; it makes the folder and brief (`scope.md`, or `goal.md` for text starting `goal:`) and starts a fresh Manager. `squad-start --resume [<name>] [--lazy]` starts a new Manager for unfinished work whose Manager is gone.
 2. The Manager reads the brief, proposes the team ([SIZE-1]), proposes the plan, and spawns the Team Lead only after the PO confirms; the Team Lead spawns the rest of the pod.
 
 ## START-3b Team models, first move
@@ -72,9 +72,9 @@ topic: lifetimes
 | Team Lead, Tech Lead, QA whitebox, QA blackbox | One session per scope | Same |
 | BA, Designer | One session per scope; retired once its spec and AC, or designs, are final; respawned for a question on them | Same |
 | Developer | One session per task, or per queued run of tasks in one area ([COST-6b], [LC-6]) | Same |
-| Token Coach | At the close ([ITER-6]) | Same |
+| Process Coach | At the close ([ITER-6]) | Same |
 
-The Manager spawns the Team Lead and the Token Coach; the Team Lead spawns, respawns and retires every other row.
+The Manager spawns the Team Lead and the Coach; the Team Lead spawns, respawns and retires every other row.
 
 A lone scope sees nothing of other scopes; a scope in a goal also reads `goal.md` and all of `shared/` at start.
 
@@ -156,12 +156,11 @@ topic: start
 
 Read the existing design decisions (ADRs, decisions file, conventions) that `project.md` lists. You start fresh in every scope; these files are your memory.
 
-## START-17 Token Coach start
-roles: token-coach
+## START-17 Coach start
+roles: process-coach
 topic: start
 
-1. `echo $SQUAD_DIR $SCOPE_DIR $GOAL_DIR $SQUAD_NAME`. Your folder is `$SCOPE_DIR`, or `$GOAL_DIR` when the Manager asked you to review a goal. Read your folder's `roster.md` and the latest `iterations/<n>.md` (scope) or `goal.md` (goal).
-2. Run `squad-usage` for the per-agent table. Read your folder's `usage-events.jsonl` and `$SQUAD_DIR/process-log.md`: do not propose a change that is already logged there.
+`echo $SQUAD_DIR $SCOPE_DIR $GOAL_DIR $SQUAD_NAME`. Your folder is `$SCOPE_DIR`, or `$GOAL_DIR` for a goal. Read its `roster.md` and latest `iterations/<n>.md` (scope) or `goal.md`, then follow [ITER-7].
 
 ## START-18 Manager start
 roles: manager

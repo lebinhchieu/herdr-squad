@@ -25,7 +25,8 @@ ROSTER = """| Agent | Role | Scope | Owns | Status | Session |
 | tl | team-lead | s | x | live | c |
 | qaw | QA Whitebox | s | x | live | d |
 | qab | qa-blackbox | s | x | live | e |
-| coach | token-coach | s | x | live | f |
+| coach | process-coach | s | x | live | f |
+| oldcoach | token-coach | s | x | live | i |
 | tl2 | team-lead | s | x | live | g |
 | ba-1 | ba | s | x | live | h |
 """
@@ -55,7 +56,7 @@ class GateTest(unittest.TestCase):
         fake.mkdir()
         fake_herdr(fake)
         self.panes = root / "panes"
-        self.panes.write_text("p1 t1 mgr\np2 t2 dev-1\np3 t3 tl\np4 t4 ghost\np5 t5 qaw\np6 t6 qab\np7 t7 coach\np8 t8 tl2\np9 t9 ba-1\n")
+        self.panes.write_text("p1 t1 mgr\np2 t2 dev-1\np3 t3 tl\np4 t4 ghost\np5 t5 qaw\np6 t6 qab\np7 t7 coach\np8 t8 tl2\np9 t9 ba-1\np10 t10 oldcoach\n")
         self.env = clean_env()
         self.env.update(HERDR_ENV="1", HERDR_LOG=str(root / "herdr.log"), PANES=str(self.panes),
                         SQUAD_DIR=str(self.squad), SCOPE_DIR=str(self.scope), PATH=f"{fake}:{os.environ['PATH']}")
@@ -79,7 +80,7 @@ class GateTest(unittest.TestCase):
                 self.assertEqual(self.spawn("team-lead", target).returncode, 0)
 
     def test_team_lead_cannot_spawn_the_three_never_roles(self):
-        for target in ("manager", "token-coach", "team-lead"):
+        for target in ("manager", "process-coach", "token-coach", "team-lead"):
             with self.subTest(target=target):
                 r = self.spawn("team-lead", target)
                 self.assertEqual(r.returncode, 2)
@@ -127,7 +128,7 @@ class GateTest(unittest.TestCase):
         r = self.run_bin("team-lead", "tl", "--dry-run", prog="squad-respawn", SQUAD_NAME="tl")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("squad-spawn team-lead tl", r.stdout)
-        for target in ("manager", "token-coach", "team-lead"):
+        for target in ("manager", "process-coach", "token-coach", "team-lead"):
             with self.subTest(target=target):
                 r = self.run_bin("team-lead", target, "other", "--scope", "s", "--dry-run", SQUAD_NAME="tl")
                 self.assertEqual(r.returncode, 2)
@@ -155,7 +156,7 @@ class GateTest(unittest.TestCase):
                     self.assertEqual(self.spawn(caller, target).returncode, 0)
 
     def test_retire_refuses_never_roles_and_missing_row(self):
-        for target in ("mgr", "coach", "tl", "tl2", "ghost"):
+        for target in ("mgr", "coach", "oldcoach", "tl", "tl2", "ghost"):
             with self.subTest(target=target):
                 r = self.run_bin("team-lead", target, "--no-notes", prog="squad-retire")
                 self.assertEqual(r.returncode, 2)
@@ -171,9 +172,9 @@ class GateTest(unittest.TestCase):
 
     def test_respawn_refuses_never_roles_without_event_or_rename(self):
         (self.scope / "roles").mkdir()
-        for target in ("mgr", "coach", "tl2"):
+        for target in ("mgr", "coach", "oldcoach", "tl2"):
             (self.scope / "roles" / f"{target}.notes.md").write_text("n\n")
-        for target in ("mgr", "coach", "tl2"):
+        for target in ("mgr", "coach", "oldcoach", "tl2"):
             with self.subTest(target=target):
                 r = self.run_bin("team-lead", target, prog="squad-respawn", SQUAD_NAME="tl")
                 self.assertEqual(r.returncode, 2)

@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 T = Path(__file__).resolve().parent.parent / "templates"
-ROLES = ("manager", "ba", "team-lead", "tech-lead", "qa-whitebox", "qa-blackbox", "dev", "token-coach", "designer", "architect")
+ROLES = ("manager", "ba", "team-lead", "tech-lead", "qa-whitebox", "qa-blackbox", "dev", "process-coach", "designer", "architect")
 
 
 def files(d):
@@ -63,8 +63,8 @@ class TemplateLayersTest(unittest.TestCase):
                 self.assertIn(f"Bash({cmd}:*)", perms["ask"], f"{role} {cmd}")
             self.assertFalse([d for d in perms.get("deny", []) if d.startswith("Bash(git")], role)
 
-    def test_token_coach_may_write_only_its_own_proposal_files(self):
-        perms = json.loads((T / "squad/settings/token-coach.json").read_text())["permissions"]
+    def test_process_coach_may_write_only_its_own_proposal_files(self):
+        perms = json.loads((T / "squad/settings/process-coach.json").read_text())["permissions"]
         self.assertIn("Write(/.claude/squads/*/scopes/*/iterations/*.coach.md)", perms["allow"])
         self.assertIn("Write(/.claude/squads/*/goals/*/coach/*.coach.md)", perms["allow"])
         for level in ("*/*.md", "*/scopes/*/*.md", "*/goals/*/*.md"):

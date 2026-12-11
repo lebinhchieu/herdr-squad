@@ -41,7 +41,8 @@ def main():
     except OSError:
         pass
     text = ("You were respawned and your session is new. Before answering, read your notes %s and continue from them. "
-            "Your process rules are attached to this session (%s); read no other process file. "
+            "Your process rules are attached to this session (%s); read no other rule file. "
+            "Read the data files (scope, goal, plan, tickets, base failures, changelog) your rules or task name. "
             "Then answer this message." % (roles / (name + ".notes.md"), roles / (name + ".rules.md")))
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": text}}))
 

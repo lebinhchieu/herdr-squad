@@ -10,7 +10,7 @@ Spawn with the `squad-spawn` command (on your PATH from this plugin): `squad-spa
 roles: manager
 topic: spawning
 
-You spawn `team-lead` and `token-coach` only (the Token Coach as [ITER-6b] says). The Team Lead spawns each remaining role on `team:`. `squad-spawn` refuses a role that is not on the team.
+You spawn `team-lead` and `process-coach` only (the Coach as [ITER-6b] says). The Team Lead spawns each remaining role on `team:`. `squad-spawn` refuses a role that is not on the team.
 
 ## SPAWN-2c Developers, Team Lead plans
 roles: manager
@@ -70,7 +70,7 @@ Retire a Developer or any pod role with `squad-retire <agent-name>` once its wor
 roles: team-lead
 topic: spawning
 
-The Team Lead spawns, respawns and retires every role on `team:` and the Developers, with `squad-spawn`, `squad-respawn` and `squad-retire`. It never spawns, respawns or retires `manager`, `token-coach` or another `team-lead`; the Manager spawns the Token Coach at the close ([ITER-6b]). It spawns both QAs on `team:` first; a refused Developer spawn gets one retry once their rows exist.
+The Team Lead spawns, respawns and retires every role on `team:` and the Developers, with `squad-spawn`, `squad-respawn` and `squad-retire`. It never spawns, respawns or retires `manager`, the Coach or another `team-lead`; the Manager spawns the Coach at the close ([ITER-6b]). It spawns both QAs on `team:` first; a refused Developer spawn gets one retry once their rows exist.
 
 `squad-spawn` refuses a role not on `team:`. A late role comes through the Manager (`squad-team add`, the `## Handover`, [SIZE-13]); the Team Lead then spawns the joiner from the Handover and respawns the roles `squad-team` lists. A role that needs the PO's yes joins only after it ([SIZE-13]).
 

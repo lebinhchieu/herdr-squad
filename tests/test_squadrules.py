@@ -276,6 +276,13 @@ class LintClassTest(Clean):
         self.overlay("## remove SAFE-1 @00000000\nwhy: w\nupstream: maybe\n")
         self.only("upstream must be")
 
+    def test_until_is_the_last_attribute_line(self):
+        head = "## add SQ-1 T\nroles: dev\ntopic: safety\n"
+        self.overlay(f"{head}why: w\nupstream: proposed\nuntil: 12\nShort.\n")
+        self.assertEqual(self.lint()[0], [])
+        self.overlay(f"{head}why: w\nuntil: 12\nupstream: proposed\nShort.\n")
+        self.only("until: must be the last attribute line")
+
     def test_add_with_hash_or_non_sq_id_or_missing_hash(self):
         body = "roles: dev\ntopic: safety\nwhy: w\nupstream: proposed\nShort.\n"
         self.overlay(f"## add SQ-1 @00000000 T\n{body}")

@@ -25,7 +25,7 @@ topic: safety
 Edit only the files your role owns, plus your own notes file.
 
 ## SAFE-5 PO's branch
-roles: manager, ba, team-lead, tech-lead, qa-whitebox, qa-blackbox, designer, architect, token-coach
+roles: manager, ba, team-lead, tech-lead, qa-whitebox, qa-blackbox, designer, architect, process-coach
 topic: safety
 
 No squad role commits on the PO's branch: it commits only on its own `squad/` branch, unless the PO asks for it; ticket and spec edits ride a Developer branch.

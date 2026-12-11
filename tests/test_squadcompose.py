@@ -401,7 +401,7 @@ class TeamHomeTest(Base):
                 self.assertTrue(lines[3].startswith("duties: design-notes=dev, tech-ac=qa-white, "
                                                     "business-ac=ba, "), lines[3])
                 self.assertTrue(lines[4].startswith("rules: "))
-        for role in ("dev", "qa-whitebox", "ba", "designer", "token-coach"):
+        for role in ("dev", "qa-whitebox", "ba", "designer", "process-coach"):
             with self.subTest(role=role):
                 t = self.compose(role, h)
                 self.assertNotIn("team:", t.split("\n")[1])

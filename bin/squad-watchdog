@@ -674,8 +674,12 @@ def unsent_pass(home, manager, team_lead, snap, now, send, st):
         if is_blocked(snap, target, home):
             log(home, now, f"unsent {name} held: {target} is blocked")
             continue
-        text = (f"{name} did not start on its first prompt (typed, not sent; idle for {int((now - mtime) // 60)} min). "
-                f"Send it: herdr agent send-keys {name} Enter")
+        if len(lines) > 2 and lines[2].strip() == "notyped":  # nothing was typed: Enter would answer a dialog
+            text = (f"{name} never got its first prompt (not typed: it was blocked on a dialog; idle for {int((now - mtime) // 60)} min). "
+                    f"Read the pane: herdr agent read {name} --lines 40; then send it: herdr agent prompt {name} \"<the prompt>\"")
+        else:
+            text = (f"{name} did not start on its first prompt (typed, not sent; idle for {int((now - mtime) // 60)} min). "
+                    f"Send it: herdr agent send-keys {name} Enter")
         ok, why = send(target, text)
         log(home, now, f"unsent {name} to {target}: " + ("sent: " if ok else f"NOT sent ({why}): ") + text)
         if ok:

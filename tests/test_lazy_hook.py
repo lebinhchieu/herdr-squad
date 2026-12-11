@@ -35,7 +35,7 @@ class LazyHookTest(unittest.TestCase):
         self.assertEqual(out["hookEventName"], "UserPromptSubmit")
         self.assertIn(str(self.home / "roles" / "dev-1.notes.md"), out["additionalContext"])
         self.assertIn(str(self.home / "roles" / "dev-1.rules.md"), out["additionalContext"])
-        self.assertIn("read no other process file", out["additionalContext"])
+        self.assertIn("read no other rule file. Read the data files", out["additionalContext"])
         self.assertFalse(self.marker.exists())
 
     def test_other_session_or_no_marker_is_silent_and_keeps_marker(self):

@@ -197,7 +197,7 @@ roles: manager
 aware: team-lead
 topic: sizes
 
-The Manager spawns the Team Lead and the Token Coach; the Team Lead spawns the rest of `team:` and the Developers, only roles in `team:` of `scope.md`. `squad-spawn` refuses a role not on the team; its duties pass along the chain ([SIZE-22]) and are never dropped.
+The Manager spawns the Team Lead and the Coach; the Team Lead spawns the rest of `team:` and the Developers, only roles in `team:` of `scope.md`. `squad-spawn` refuses a role not on the team; its duties pass along the chain ([SIZE-22]) and are never dropped.
 
 ## SIZE-22 Duty owner chains
 roles: manager
