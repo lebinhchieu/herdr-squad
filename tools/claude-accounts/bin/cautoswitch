@@ -12,7 +12,7 @@ SWITCH_WAIT_MS (2 min) for its pane to go idle (env CSWITCH_WAIT_MS on the call)
 (a subagent) is then skipped and frees its slot. A manual cswitch keeps its own 10 min wait. Run it in its own herdr tab.
 Usage: cautoswitch --interval 300 in a dedicated tab; it retries off-default panes every tick.
 
-A squad agent with a roster row (not Windows, not a token-coach, CSWITCH_RESPAWN != off) is not resumed: it is asked
+A squad agent with a roster row (not Windows, not a Process Coach, CSWITCH_RESPAWN != off) is not resumed: it is asked
 to write its notes and run `squad-respawn` itself, so the new session starts without a cold cache. While an ask is open
 the loop sleeps at most 60 s. A pane whose account is at 100%, an ask not honoured within CSWITCH_NOTES_WAIT (600 s) and
 a respawn that lands off default again are resumed with cswitch as before.
@@ -189,7 +189,8 @@ def takes_notes(pane, name):
     if os.name == "nt" or os.environ.get("CSWITCH_RESPAWN") == "off":
         return False
     home, role = SQUAD_ENV.get(pane, (None, None))
-    if not home or role == "token-coach":  # its settings do not allow squad-respawn: it would sit blocked
+    # the Coach's settings do not allow squad-respawn: it would sit blocked (`token-coach`: pins before 0.12.0)
+    if not home or role in ("process-coach", "token-coach"):
         return False
     try:
         with open(f"{home}/roster.md", encoding="utf-8") as f:

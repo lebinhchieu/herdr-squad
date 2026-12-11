@@ -711,17 +711,19 @@ class WakeTest(Base):
         self.assertIn("deferred: ask dev-e(p5)", self.log())
 
     def test_unasked_agents_are_resumed_and_a_dry_run_asks_nobody(self):
-        self.roster("dev-a", "coach")
+        self.roster("dev-a", "coach", "coach-old")
         self.squad("dev-a", "p1")
-        self.squad("coach", "p2", role="token-coach")
+        self.squad("coach", "p2", role="process-coach")
+        self.squad("coach-old", "p4", role="token-coach")
         self.squad("stranger", "p3")  # no roster row
         self.tick(dry=True)
         self.assertIn("[dry-run] would ask dev-a(p1) to write notes and respawn, c2 -> c3", self.log())
         self.assertIn("[dry-run] would cswitch coach(p2)", self.log())
+        self.assertIn("[dry-run] would cswitch coach-old(p4)", self.log())
         self.assertEqual((self.prompts(), self.switch_calls()), ([], []))
         self.e.env["CSWITCH_RESPAWN"] = "off"
         self.tick()
-        self.assertEqual(sorted(self.switch_calls()), ["3 p1", "3 p2", "3 p3"])  # `off`: dev-a is resumed too
+        self.assertEqual(sorted(self.switch_calls()), ["3 p1", "3 p2", "3 p3", "3 p4"])  # `off`: dev-a is resumed too
         self.assertEqual(self.prompts(), [])
 
     def test_ask_timeout_resumes_a_pane_that_stopped_working_and_never_asks_twice(self):

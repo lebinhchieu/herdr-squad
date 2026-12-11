@@ -1,4 +1,4 @@
-# 0041: An account switch moves squad agents by respawn, not by resume
+# 0042: An account switch moves squad agents by respawn, not by resume
 
 Status: accepted. Relates to 0033 (the watchdog respawns roles) and 0012 (the account launchers live in this repo); neither text changes.
 
@@ -7,7 +7,7 @@ A resume on another account has no usable prompt cache: the new session pays to 
 
 ## Decision
 - **Switch by respawn.** `cautoswitch` prompts a squad agent that is off its **Workspace default** to write its notes and then run `squad-respawn` itself. The agent picks the form: plain when it was mid-task, `--lazy` when it was idle or waiting.
-- **Who is asked:** not on Windows, `CSWITCH_RESPAWN` not `off`, the agent's **Home** has a roster row for it, and it is not a **Token Coach** (which may not run `squad-respawn`). A pane that is blocked, has background work or has no known state is not asked, and neither is a prompt that fails to send: it is retried later.
+- **Who is asked:** not on Windows, `CSWITCH_RESPAWN` not `off`, the agent's **Home** has a roster row for it, and it is not a **Process Coach** (which may not run `squad-respawn`). A pane that is blocked, has background work or has no known state is not asked, and neither is a prompt that fails to send: it is retried later.
 - **Verified:** `cautoswitch` looks for a new pane of the same name.
 - **Fallback, a `cswitch` resume:** for an agent that does not qualify to be asked; for one whose account is at 100% (once asked, only when it is not working); for one that has not respawned in time and is not working; and for a respawned one that is off the same **Workspace default** again within an hour.
 - **Account of the new pane:** the shell rc line that sets `CLAUDE_CONFIG_DIR` from `cdefault`. That line is a stated requirement.
