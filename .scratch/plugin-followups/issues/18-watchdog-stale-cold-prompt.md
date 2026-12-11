@@ -32,6 +32,7 @@ by 08:09 all agents gone, watchdog stops
   1. its `session` differs from the roster's session for that name, or it has no `session` key; or
   2. that session's transcript holds new work after `prompt_ts`.
 - New work = a main-thread record (not `isSidechain`) newer than `prompt_ts` that is either a `type: "user"` record with an `origin.kind`, or a `type: "attachment"` record with `attachment.type: "queued_command"` and an `attachment.origin.kind`; and whose text does not start with `COLD CACHE: `. The text is the string content, `attachment.prompt`, or the joined `text` blocks.
+- The real cold prompt (82 transcripts checked 2026-12-11): `type: "user"`, `message.content` a string that starts exactly `COLD CACHE: `, `origin.kind` `human`, no `isMeta`. AC2's fixture writes that shape; no stripping is needed.
 - A tool result, a `system-reminder` record and a skill body carry no `origin`, so the notes turn itself never counts.
 - A stale entry is reset (no `prompt_ts`, no `session`), one log line `cold-cache: stale prompt dropped <name> (new session)` or `(new work)`, and the pass goes on as for any agent with no pending prompt.
 - Keep the check in `bin/squad-watchdog` (use `squadtranscript.find_transcript`, `read_lines`, `parse_ts`). Ticket 19 edits `bin/squadtranscript.py` at the same time.
