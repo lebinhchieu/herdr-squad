@@ -11,6 +11,11 @@ pane's result and moves on (at most MAX_INFLIGHT switches run at once); a pane w
 SWITCH_WAIT_MS (2 min) for its pane to go idle (env CSWITCH_WAIT_MS on the call); a pane that stays `working`
 (a subagent) is then skipped and frees its slot. A manual cswitch keeps its own 10 min wait. Run it in its own herdr tab.
 Usage: cautoswitch --interval 300 in a dedicated tab; it retries off-default panes every tick.
+
+A squad agent with a roster row (not Windows, not a Process Coach, CSWITCH_RESPAWN != off) is not resumed: it is asked
+to write its notes and run `squad-respawn` itself, so the new session starts without a cold cache. While an ask is open
+the loop sleeps at most 60 s. A pane whose account is at 100%, an ask not honoured within CSWITCH_NOTES_WAIT (600 s) and
+a respawn that lands off default again are resumed with cswitch as before.
 """
 import argparse, datetime, json, os, subprocess, sys, time, urllib.request
 from pathlib import Path
@@ -40,6 +45,16 @@ BACKOFF_CAP = 10  # a pane that skipped or FAILED is retried after 2, 4, 8 ... b
 TICKNO = 0
 BACKOFF = {}  # pane -> [consecutive skipped/FAILED results, first tick it may be tried again]
 INFLIGHT = {}  # pane -> (byte offset of cswitch.log when its cswitch started, name): result not seen yet
+# The notes path is keyed by SQUAD_NAME: a respawn changes the pane id.
+SQUAD_ENV = {}  # pane -> (home dir of its scope, goal or squad; SQUAD_ROLE), filled by squad_panes()
+LOOP_GUARD = 3600  # s: a respawned name off default again within this, for the same target, is resumed, not asked
+ASKS = {}  # name -> (pane, workspace, asked account, time of the ask, panes the name had then)
+FELL_BACK = set()  # names resumed instead of respawned: not asked again while they stay off default
+RESPAWNED = {}  # name -> (time the new pane was seen, asked account)
+OLD_PANES = {}  # pane a respawned name left behind, while still listed -> name: never cswitched
+FRESH = {}  # pane of a respawned session -> workspace: no wake mark, it has nothing cut off
+FIRST_ASK = {}  # workspace -> time of its first ask whose batch is not back yet
+HELD = {}  # workspace -> last time an open ask held its wake step: its markers do not age meanwhile
 
 
 def log(msg):
@@ -159,11 +174,124 @@ def claude_envs():
 def squad_panes():
     """{pane_id: (squad_name, account, workspace)} for every running claude process with SQUAD_NAME."""
     out = {}
+    SQUAD_ENV.clear()
     for env in claude_envs():
         acct = ACCT_OF.get(norm(env.get("CLAUDE_CONFIG_DIR") or CFG["1"]))
         if env.get("SQUAD_NAME") and env.get("HERDR_PANE_ID") and env.get("HERDR_WORKSPACE_ID") and acct:
             out[env["HERDR_PANE_ID"]] = (env["SQUAD_NAME"], acct, env["HERDR_WORKSPACE_ID"])
+            home = env.get("SCOPE_DIR") or env.get("GOAL_DIR") or env.get("SQUAD_DIR")  # squad-respawn's order
+            SQUAD_ENV[env["HERDR_PANE_ID"]] = (home, env.get("SQUAD_ROLE"))
     return out
+
+
+def takes_notes(pane, name):
+    """True when the agent can respawn itself: else it is resumed with cswitch."""
+    if os.name == "nt" or os.environ.get("CSWITCH_RESPAWN") == "off":
+        return False
+    home, role = SQUAD_ENV.get(pane, (None, None))
+    # the Coach's settings do not allow squad-respawn: it would sit blocked (`token-coach`: pins before 0.12.0)
+    if not home or role in ("process-coach", "token-coach"):
+        return False
+    try:
+        with open(f"{home}/roster.md", encoding="utf-8") as f:
+            return any(l.startswith("|") and l.split("|")[1].strip() == name for l in f)
+    except OSError:
+        return False
+
+
+def agent_state(pane):
+    """(agent_status, .tokens.bg) of `herdr agent get`; (None, "") when herdr cannot say."""
+    try:
+        r = subprocess.run(["herdr", "agent", "get", pane], capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=30)
+        a = json.loads(r.stdout)["result"]["agent"]
+        return a.get("agent_status"), (a.get("tokens") or {}).get("bg") or ""
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, AttributeError):
+        return None, ""
+
+
+def ask_text(name, old, new, home):
+    return (f"ACCOUNT SWITCH: this workspace moved from account c{old} to c{new}. If you already run on c{new} "
+            "(`CLAUDE_CONFIG_DIR` unset = c1, `~/.claude-N` = cN), ignore this. Otherwise, start nothing else: "
+            "(1) Once no background shell, monitor or subagent of yours is running, write "
+            f"{home}/roles/{name}.notes.md (NOTE-1), including any message you still owe or failed to send. "
+            f"(2) Run `squad-respawn {name}` if you were in the middle of work when this arrived, or "
+            f"`squad-respawn {name} --lazy` if you were idle or waiting for someone. "
+            "Give the Bash call a 10 minute timeout.")
+
+
+def ask(pane, text):
+    """Queue the text at the pane's agent (a working one gets it at its next tool call). False when not sent."""
+    try:
+        return subprocess.run(["herdr", "agent", "prompt", pane, text], capture_output=True,
+                              timeout=30).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def full(u):
+    """The account has no usage left: its agent cannot take the notes turn."""
+    return u is not None and (u[0] >= 100 or u[1] >= 100)
+
+
+def check_asks(panes, target, use):
+    """One look at every open ask. A name that has to be resumed after all moves to FELL_BACK: tick() cswitches it."""
+    now = time.time()
+    wait = float(os.environ.get("CSWITCH_NOTES_WAIT", "600"))
+    for pane, name in list(OLD_PANES.items()):
+        # pinned only while another pane carries the name: a failed respawn leaves the old pane as the only one
+        if panes.get(pane, ("",))[0] != name or not any(p != pane and v[0] == name for p, v in panes.items()):
+            del OLD_PANES[pane]
+    for name, acct, ws in panes.values():
+        if acct == target[ws]:
+            FELL_BACK.discard(name)
+    for name, (old, _, asked, t, before) in list(ASKS.items()):
+        here = {p for p, v in panes.items() if v[0] == name}
+        # moved: the name is on a pane it did not have, or on a second pane that runs the asked account
+        new = sorted(p for p in here - {old} if p not in before or panes[p][1] == asked)
+        if new:
+            del ASKS[name]
+            RESPAWNED[name] = (now, asked)
+            if old in here:
+                OLD_PANES[old] = name
+            FRESH.update({p: panes[p][2] for p in new})
+            log(f"respawned: {name} now on pane {new[0]} (c{panes[new[0]][1]})")
+        elif old not in here:  # the old pane closed and the new one is not up yet
+            if now - t >= wait:
+                del ASKS[name]
+                log(f"dropped the ask of {name}({old}): no pane of that name after {wait:.0f}s")
+        else:
+            _, acct, ws = panes[old]
+            if acct == target[ws]:
+                del ASKS[name]
+            elif (now - t >= wait or full(use(acct))) and agent_state(old)[0] != "working":
+                del ASKS[name]
+                FELL_BACK.add(name)
+                log(f"no respawn from {name}({old}) after {now - t:.0f}s; resuming it")
+
+
+def back_off(pane, name, why):
+    """Double the pane's wait (2, 4, 8 ... BACKOFF_CAP ticks) and log why."""
+    fails = BACKOFF.get(pane, [0, 0])[0] + 1
+    delay = min(2 ** min(fails, 10), BACKOFF_CAP)
+    BACKOFF[pane] = [fails, TICKNO + delay]
+    log(f"backoff: {name}({pane}) {why}; miss {fails}, next try in {delay} ticks (tick {TICKNO + delay})")
+
+
+def ask_respawn(panes, pane, new):
+    """Ask the pane's agent to write notes and respawn on account `new`; back off when it cannot be asked."""
+    name, old, ws = panes[pane]
+    st, bg = agent_state(pane)
+    if st is None or st == "blocked" or bg:  # closing the pane would kill that work
+        back_off(pane, name, f"not asked: busy ({bg or st or 'state unknown'})")
+    elif not ask(pane, ask_text(name, old, new, SQUAD_ENV[pane][0])):
+        back_off(pane, name, "not asked: herdr agent prompt failed")
+    else:
+        now = time.time()
+        ASKS[name] = (pane, ws, new, now, {p for p, v in panes.items() if v[0] == name})
+        FIRST_ASK.setdefault(ws, now)
+        BACKOFF.pop(pane, None)
+        log(f"asked: {name}({pane}) on c{old} to write notes and respawn on c{new}")
 
 
 def workspace_default(ws):
@@ -219,11 +347,7 @@ def settle(pane, name, kind, line):
     if kind == "done":
         BACKOFF.pop(pane, None)
         return
-    fails = BACKOFF.get(pane, [0, 0])[0] + 1
-    delay = min(2 ** min(fails, 10), BACKOFF_CAP)
-    BACKOFF[pane] = [fails, TICKNO + delay]
-    why = (line.split(None, 2) + ["", ""])[2].strip()
-    log(f"backoff: {name}({pane}) {why}; miss {fails}, next try in {delay} ticks (tick {TICKNO + delay})")
+    back_off(pane, name, (line.split(None, 2) + ["", ""])[2].strip())
 
 
 def collect():
@@ -303,18 +427,22 @@ def wake_step(panes, target, back):
     """After the per-pane loop: expire old markers, then wake each marked pane that is back on its workspace's
     default, once its workspace has no cswitch in flight. `back` = panes known to be on target.
     A pane that failed or is still running keeps its marker and is not woken (the others are not held up)."""
+    for a in ASKS.values():
+        HELD[a[1]] = time.time()
     for pane, (epoch, name, _) in markers().items():
-        if time.time() - epoch > MARKER_MAX_AGE:
+        held = HELD.get(panes.get(pane, ("", "", None))[2], 0)
+        if time.time() - max(epoch, held) > MARKER_MAX_AGE:
             os.remove(marker_file(pane))
             log(f"wake marker of {name}({pane}) older than 30 min; deleted unsent")
     gap = float(os.environ.get("CSWITCH_WAKE_GAP", "3"))
     for ws in target:
         wp = {p for p, v in panes.items() if v[2] == ws}
-        if any(pending(p) for p in wp):
-            continue  # a cswitch of this workspace is still within its 15 min: wake next tick
-        t0 = batch_start(wp)
+        if any(pending(p) for p in wp) or any(a[1] == ws for a in ASKS.values()):
+            continue  # a cswitch (15 min) or a respawn of this workspace is still open: wake next tick
+        # a SendMessage can fail while a name is being replaced: the batch starts at the first ask, if earlier
+        t0 = min((t for t in (batch_start(wp), FIRST_ASK.get(ws)) if t is not None), default=None)
         if t0 is not None:
-            for p in sorted(wp & back):
+            for p in sorted(wp & back - set(FRESH)):
                 if not woken_since(p, t0):
                     run_bin("cwake", "--mark", p, "--clauses", "2", "--since", str(t0))
         due = sorted((m[p][0], p) for m in [markers()] for p in m if p in wp and p in back)
@@ -323,6 +451,13 @@ def wake_step(panes, target, back):
                 time.sleep(gap)
             old = OLD_ACCT.get(p)
             run_bin("cwake", p, *(["--old", old, "--new", target[ws]] if old else []))
+        # Kept until the whole batch is back, so a resume deferred past this step still counts from the first ask;
+        # an old or stuck pane must not keep it for ever.
+        # never while a cswitch result is awaited: its pane has no claude process for a moment and is not in wp
+        if not INFLIGHT and (wp <= back or time.time() - FIRST_ASK.get(ws, 0) >= MARKER_MAX_AGE):
+            FIRST_ASK.pop(ws, None)
+            for p in wp:
+                FRESH.pop(p, None)
 
 
 def tick(threshold, dry):
@@ -361,17 +496,34 @@ def tick(threshold, dry):
     # (see pending()) and the loop moves on, with MAX_INFLIGHT switches running at most.
     if not dry:
         collect()
+        check_asks(panes, target, use)
     for pane, (name, acct, ws) in panes.items():
-        if acct == target[ws]:
+        if acct == target[ws] or name in ASKS or OLD_PANES.get(pane) == name:
             continue
+        notes = name not in FELL_BACK and takes_notes(pane, name)
+        looped = False
+        if notes:
+            seen_at, asked = RESPAWNED.get(name, (0, None))
+            looped = asked == target[ws] and time.time() - seen_at < LOOP_GUARD
+            notes = not looped and not full(use(acct))
         if dry:
-            log(f"[dry-run] would cswitch {name}({pane}) c{acct} -> c{target[ws]}")
+            what = f"ask {name}({pane}) to write notes and respawn," if notes else f"cswitch {name}({pane})"
+            log(f"[dry-run] would {what} c{acct} -> c{target[ws]}")
             continue
         if pending(pane) or BACKOFF.get(pane, [0, 0])[1] > TICKNO:
             continue
-        if sum(pending(p) for p in set(panes) | set(INFLIGHT)) >= MAX_INFLIGHT:  # a pane between /exit and relaunch has no claude process
-            log(f"deferred: cswitch {name}({pane}); {MAX_INFLIGHT} switches already in flight")
+        # an open ask counts as a move; a pane between /exit and relaunch has no claude process
+        if len(ASKS) + sum(pending(p) for p in set(panes) | set(INFLIGHT)) >= MAX_INFLIGHT:
+            log(f"deferred: {'ask' if notes else 'cswitch'} {name}({pane}); {MAX_INFLIGHT} switches already in flight")
             continue
+        if notes:
+            ask_respawn(panes, pane, target[ws])
+            continue
+        if looped:
+            log(f"{name}({pane}) is on c{acct} again within 1h of its respawn for c{target[ws]}; resuming it. "
+                "Check that your shell rc sets CLAUDE_CONFIG_DIR from cdefault")
+        FELL_BACK.add(name)
+        FRESH.pop(pane, None)  # resumed: it can have cut-off work again
         log(f"retry: cswitch {name}({pane}) c{acct} -> c{target[ws]}")
         start = os.path.getsize(f"{H}/cswitch.log")
         OLD_ACCT[pane] = acct
@@ -392,6 +544,11 @@ def tick(threshold, dry):
         wake_step(panes, target, back)
 
 
+def pause(interval):
+    """s until the next tick: at most 60 while an ask is open, so its end is seen soon."""
+    return min(interval, 60) if ASKS else interval
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--threshold", type=float, default=90)
@@ -408,7 +565,7 @@ def main():
             log(f"error: {e}")
         if a.once:
             return
-        time.sleep(a.interval)
+        time.sleep(pause(a.interval))
 
 
 if __name__ == "__main__":

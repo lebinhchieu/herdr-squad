@@ -44,6 +44,8 @@ A new PowerShell shell clears an inherited `CLAUDE_CONFIG_DIR` when its default 
 
 **Wake rule:** `cautoswitch` moves every off-default squad pane silently; only a pane with pending work (cut-off turn or `blocked`, failed send, unanswered message) is woken once after its workspace's batch, markers expire after 30 min, `CSWITCH_WAKE=off` restores move-only. Details, unverified items and the PO live-probe checklist: `HANDOFF.md`. After an install, restart `cautoswitch`.
 
+**Squad agents respawn, not resume:** an agent with a roster row is asked to write its notes and run `squad-respawn` (`--lazy` when idle); it is `cswitch`ed only when it is not `working` on a full account or after `CSWITCH_NOTES_WAIT` s (default 600), or when the respawn lands off default again. `CSWITCH_RESPAWN=off` restores resume. Needs a `~/.bashrc` line that sets `CLAUDE_CONFIG_DIR` from `cdefault` (see `HANDOFF.md`; `install.sh` never edits it). Restart a running `cautoswitch` after the merge. The live ask and self-respawn are unverified until a real switch.
+
 ## Post-install check (PO)
 
 - `ls -l ~/.claude-accounts ~/.claude-accounts/bin ~/.claude/skills/claude-accounts`: links point into this checkout.

@@ -204,6 +204,10 @@ _Avoid_: monitor, supervisor
 A respawn (`squad-respawn <name> --lazy`) that starts the new session but sends no prompt. A marker `roles/<name>.lazy` holds the new session's id; `bin/squad-lazy-hook` adds "read your notes" before the first message to that session. The **Watchdog** does it to an agent with a **Cold cache** risk (ADR 0033).
 _Avoid_: soft respawn
 
+**Switch by respawn**:
+How `cautoswitch` moves a squad agent to another account: it prompts the agent to write its notes and run `squad-respawn` (mid-task) or `squad-respawn --lazy` (idle or waiting); the new session starts on the **Workspace default**. A `cswitch` resume is the fallback: no roster row, a **Process Coach**, Windows, a hard limit, or no respawn in time. ADR 0042.
+_Avoid_: soft switch, migration
+
 **Resume**:
 Bringing a Manager back on an existing **Home**: `squad-start --resume [NAME]` starts a new Manager session (with `--lazy`, or the pane's `Resume lazy` command, it sends no prompt: a **Lazy respawn** of the Manager); the pane's `Resume session` text continues the old session (`claude --resume`). A manual resume starts the home's **Watchdog** when none is alive (ADR 0039). An automatic respawn is not a resume.
 _Avoid_: restart, reopen
