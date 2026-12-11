@@ -47,7 +47,7 @@ Fresh-context review (sonnet, high) of `b6ee2dbf..3a6e1607`: no blocking or medi
 
 | # | Finding | Outcome |
 |---|---|---|
-| 1 | Low: after a "new work" drop with no new turn kept (only a `<synthetic>` API-error reply) and herdr still `idle`, the same pass prompts again | not changed: the ticket says the pass goes on as with no pending prompt; bounded to 2 prompts, then gave up |
+| 1 | Low: after a "new work" drop with no new turn kept (only a `<synthetic>` API-error reply) and herdr still `idle`, the same pass prompts again | not changed: the ticket says the pass goes on as with no pending prompt; it needs new work that left no kept turn, and the prompt count restarts at 0 as for a new spell |
 | 2 | Low: an `OSError` from `read_lines` ends that tick's cold pass (`pass failed`), the next tick retries | not changed: `last_turn` has the same exposure |
 
 ## Checks
