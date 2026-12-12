@@ -40,7 +40,7 @@ roles: tech-lead
 when: code-check = tech-lead
 topic: teams
 
-No QA whitebox is on the team: confirm that each task's `evidence.md` holds a `## Review` from the Developer's review subagent, and read what it found.
+No QA whitebox is on the team: confirm that each task's `evidence.md` holds a `## Review` from the Developer's review subagent, and read what it found. Read the Developer's `## Tests` receipt too: it counts as run for the handed-in sha, and you re-run only when it is missing, names another sha, or the diff reaches code its files skip.
 
 ## TEAM-7 Removing a role
 roles: manager

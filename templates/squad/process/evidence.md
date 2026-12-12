@@ -106,7 +106,7 @@ topic: evidence
 roles: dev
 topic: evidence
 
-Create `checks.md` with `squad-evidence checks --template`; fill your Dev column.
+Create `checks.md` with `squad-evidence checks --template`; fill your Dev column. `evidence.md` `## Tests`: sha, files run, counts.
 
 ## EVID-9b Check table, QAs
 roles: qa-whitebox, qa-blackbox

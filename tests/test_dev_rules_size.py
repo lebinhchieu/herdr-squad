@@ -17,7 +17,8 @@ from rulesview import ROOT, ROLES, run, shape_team, who
 # (tech-lead+designer+architect, goal yes, qa light), plus 92 B. Growth of the worst no-designer team: 01 313 B, 02 286 B, 06 265 B.
 # upstream-proposals 08: SUITE-7f gives a Developer who owns base-failures.md its rule. The measured worst case is 7002 B
 # (team-lead+qa-black+designer+architect, goal yes, qa light), plus 48 B.
-LIMIT = 7050
+# plugin 0.12.3: EVID-9 gives the Developer the `## Tests` receipt line, plus 43 B; LC-25 plus 36 B.
+LIMIT = 7100
 NOW = "2026-10-22T10:00:00Z"
 KEYS = ("ba", "team-lead", "tech-lead", "qa-white", "qa-black", "designer", "architect")
 TEAMS = [tuple(k for i, k in enumerate(KEYS) if m >> i & 1) for m in range(128)]

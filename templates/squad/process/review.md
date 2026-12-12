@@ -14,7 +14,7 @@ topic: review
 
 On `HANDIN`, check out the Developer's branch (read-only), then:
 1. Review the diff against the technical AC and the repo's conventions.
-2. Run the tests and linters `project.md` lists, on the changed files.
+2. Read the Developer's `## Tests` receipt (sha, files, counts): it counts as run when it names the handed-in sha, or a sha whose later commits only add evidence. Run the tests and linters `project.md` lists, on the changed files, only when it is missing, names another sha, or the diff reaches code its files skip.
 3. Check that each new behaviour has a test and each new endpoint is covered.
 
 ## REV-2b Migration check
