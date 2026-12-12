@@ -39,8 +39,9 @@ class CitationsTest(unittest.TestCase):
         r = run("rule", "LC-25")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertTrue(r.stdout.startswith("## LC-25 "))
-        for needle in ("3 returns", "names complex", "ONE subagent", "`model: opus`", "`effort: high`", "this rule asks for it"):
+        for needle in ("3 returns", "marked complex", "ONE subagent", "`model: opus`", "`effort: high`", "this rule asks for it"):
             self.assertIn(needle, r.stdout)
+        self.assertIn("The Tech Lead, else the Manager, marks a complex task", run("rule", "LC-26").stdout)
 
     def test_advisor_is_off_for_every_role_and_an_overlay_still_wins(self):
         # "" turns it off; null makes Claude Code refuse the whole settings file (probed 2026-10-22).

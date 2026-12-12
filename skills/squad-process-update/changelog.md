@@ -4,7 +4,7 @@ Plugin 0.12.4. No squad role has the advisor tool; a hard task gets one Opus Hig
 
 changed:
 - `advisorModel` is `""` (off) in every settings template, Manager and Tech Lead included. why: the PO wants no advisor tool in the team.
-- LC-25 (now "Second opinion"): only for a task with 3 returns, or one the Tech Lead (else the Manager) names complex (an irreversible design choice counts), one subagent with `model: opus`, `effort: high`, no fork, briefed from files; question, advice and action go in the task file. The rule asks for the spawn, so the Agent tool's "not unless asked" does not stop it. why: the PO wants a second opinion only at these points.
+- LC-25 (now "Second opinion"): only for a task with 3 returns, or one marked complex in its task file by the Tech Lead, else the Manager (LC-26; an irreversible design choice counts), one subagent with `model: opus`, `effort: high`, no fork, briefed from files; question, advice and action go in the task file. The rule asks for the spawn, so the Agent tool's "not unless asked" does not stop it. why: the PO wants a second opinion only at these points.
 - The triggers "2 failed tries at one error" and "2 unanswered `BLOCKED`", and "Otherwise you decide when to consult it" (LC-26), are removed. why: same.
 - COST-11 and ITER-17 no longer send a role to an advisor on a failure or in away mode. why: neither is one of the two triggers.
 - LC-26, SIZE-9a, WHO-2d and the third-return notice of `squad-log-message` name the subagent.

@@ -260,13 +260,13 @@ topic: lifecycle
 roles: manager, ba, team-lead, tech-lead, qa-whitebox, qa-blackbox, designer, architect, dev
 topic: lifecycle
 
-Only for a task with 3 returns, or that the Tech Lead (else the Manager) names complex (irreversible design choices count): before retrying or choosing, spawn ONE subagent, `model: opus`, `effort: high`, no fork, briefed from files; this rule asks for it. Task file: question, advice, action.
+Only for a task with 3 returns, or marked complex in its task file (irreversible design choices count): before retrying or choosing, spawn ONE subagent, `model: opus`, `effort: high`, no fork, briefed from files; this rule asks for it. Task file: question, advice, action.
 
 ## LC-26 Second opinion before an irreversible choice
 roles: manager, tech-lead
 topic: lifecycle
 
-Before an irreversible design choice, run the [LC-25] subagent, unless one already checked that choice, and leave its note.
+The Tech Lead, else the Manager, marks a complex task in its task file. Before an irreversible design choice, run the [LC-25] subagent, unless one already checked that choice, and leave its note.
 
 ## LC-27 Task record and gates
 roles: manager, team-lead, tech-lead, qa-whitebox, qa-blackbox
