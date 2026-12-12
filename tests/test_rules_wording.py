@@ -35,12 +35,15 @@ class CitationsTest(unittest.TestCase):
 
     def test_third_return_notice_cites_a_real_rule(self):
         src = (ROOT / "bin" / "squad-log-message").read_text(encoding="utf-8")
-        self.assertIn("consult its advisor, or with none to ASK as [MSG-4b] says, before the next HANDIN; note it in the task file [LC-25]", src)
+        self.assertIn("spawn one subagent (model opus, effort high) before the next HANDIN and note it in the task file [LC-25]", src)
         r = run("rule", "LC-25")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertTrue(r.stdout.startswith("## LC-25 "))
+        for needle in ("3 returns", "marked complex", "ONE subagent", "`model: opus`", "`effort: high`", "this rule asks, as the Agent tool requires"):
+            self.assertIn(needle, r.stdout)
+        self.assertIn("The Tech Lead, else the Manager, marks a complex task", run("rule", "LC-26").stdout)
 
-    def test_advisor_is_on_for_manager_and_tech_lead_only_and_an_overlay_switches_it(self):
+    def test_advisor_is_off_for_every_role_and_an_overlay_still_wins(self):
         # "" turns it off; null makes Claude Code refuse the whole settings file (probed 2026-10-22).
         def effective(tmp, role):
             return subprocess.run([sys.executable, str(ROOT / "bin" / "squadsettings.py"), "effective", "--role", role,
@@ -51,15 +54,13 @@ class CitationsTest(unittest.TestCase):
             for role in ("dev", "tech-lead"):
                 (sd / (role + ".local.json")).write_text("{}", encoding="utf-8")
             self.assertEqual(json.loads(effective(tmp, "dev").stdout)["advisorModel"], "")
-            self.assertEqual(json.loads(effective(tmp, "tech-lead").stdout)["advisorModel"], "opus")
+            self.assertEqual(json.loads(effective(tmp, "tech-lead").stdout)["advisorModel"], "")
             (sd / "dev.local.json").write_text(json.dumps({"advisorModel": "opus"}), encoding="utf-8")
             (sd / "tech-lead.local.json").write_text(json.dumps({"advisorModel": ""}), encoding="utf-8")
             self.assertEqual(json.loads(effective(tmp, "dev").stdout)["advisorModel"], "opus")
             self.assertEqual(json.loads(effective(tmp, "tech-lead").stdout)["advisorModel"], "")
-        for role in ("dev", "qa-whitebox", "qa-blackbox", "team-lead", "ba", "designer", "architect", "process-coach"):
-            self.assertEqual(json.loads((ROOT / "templates/squad/settings" / (role + ".json")).read_text(encoding="utf-8"))["advisorModel"], "", role)
-        for role in ("manager", "tech-lead"):
-            self.assertEqual(json.loads((ROOT / "templates/squad/settings" / (role + ".json")).read_text(encoding="utf-8"))["advisorModel"], "opus", role)
+        for f in (ROOT / "templates/squad/settings").glob("*.json"):
+            self.assertEqual(json.loads(f.read_text(encoding="utf-8"))["advisorModel"], "", f.name)
 
 
 class ManagerWordingTest(unittest.TestCase):

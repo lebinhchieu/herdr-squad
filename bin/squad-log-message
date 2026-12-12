@@ -64,7 +64,7 @@ third_return() {
         else . end)) as $st
     | ($st.fails[:-1] | unique) as $prior | ($st.fails[-1]) as $s
     | select(($prior | index([$s])) == null and ($prior | length) == 2)
-    | "task \($this.task) has 3 returns: also send `BLOCKED \($this.task): 3 returns` to Team Lead [LC-7b]; tell the Developer to consult its advisor, or with none to ASK as [MSG-4b] says, before the next HANDIN; note it in the task file [LC-25]"' "$log" 2>/dev/null) || notice=
+    | "task \($this.task) has 3 returns: also send `BLOCKED \($this.task): 3 returns` to Team Lead [LC-7b]; tell the Developer to spawn one subagent (model opus, effort high) before the next HANDIN and note it in the task file [LC-25]"' "$log" 2>/dev/null) || notice=
 }
 
 # Records can exceed PIPE_BUF, so lock instead of relying on atomic O_APPEND writes.

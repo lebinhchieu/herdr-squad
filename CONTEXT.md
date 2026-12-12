@@ -306,7 +306,7 @@ A Manager-only rule tagged `phase: merge|close|coach`. It is not attached to the
 A Developer's screenshots start QA blackbox's check and never replace it: QA blackbox looks at the running app.
 
 **Irreversible choice**:
-A merge, close, advisor use or full suite. The PO decides each one. Roles ask through the Manager and never assume a yes.
+A merge, close or full suite. The PO decides each one. Roles ask through the Manager and never assume a yes.
 
 **Ticket phase**:
 In the squad report, a ticket's phases (spawn, build, `HANDIN`, each QA check, returns) are windows of work with their turns and tokens, not owners. A phase with no data shows `n/a`, not `0`.

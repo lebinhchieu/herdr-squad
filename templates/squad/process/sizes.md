@@ -101,7 +101,7 @@ Deliver `$SCOPE_DIR/architecture.md` with a `Status: draft|final` line, holding:
 - constraints the plan and the technical design must follow
 - each irreversible choice (data model, new dependency, vendor) with its options and your recommendation
 
-Draft ADR text in `$SCOPE_DIR/tasks/` ([FILE-11]). Before you recommend an irreversible choice, consult the advisor and leave the [LC-25] note. You write no code and check no built code.
+Draft ADR text in `$SCOPE_DIR/tasks/` ([FILE-11]). Before you recommend an irreversible choice, run the [LC-25] subagent and leave its note. You write no code and check no built code.
 
 ## SIZE-10a Built UI against the design, Manager
 roles: manager

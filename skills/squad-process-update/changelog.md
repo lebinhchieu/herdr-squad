@@ -1,3 +1,20 @@
+## v47 — 2026-12-12
+
+Plugin 0.12.4. No squad role has the advisor tool; a hard task gets one Opus High subagent instead (ADR 0045). Rules LC-25, LC-26, COST-11, ITER-17, SIZE-9a and WHO-2d changed; start-up text START-3b changed.
+
+changed:
+- LC-25: now "Second opinion": only for a task with 3 returns or one marked complex in its task file (an irreversible choice counts), one subagent with `model: opus`, `effort: high`, no fork, briefed from files, noted in the task file; the rule is the ask the Agent tool requires. The "2 failed tries" and "2 unanswered `BLOCKED`" triggers are removed. why: the PO wants a second opinion only at these points.
+- LC-26: the Tech Lead, else the Manager, marks a complex task; an irreversible choice gets the LC-25 subagent; "Otherwise you decide when to consult it" is removed. why: same.
+- COST-11: a failure or escalation no longer sends a role to the advisor. why: it is not one of the two triggers.
+- ITER-17: away mode no longer says "advisor first". why: same.
+- SIZE-9a: the Architect runs the LC-25 subagent before an irreversible recommendation. why: no role has the advisor tool.
+- WHO-2d: the Manager recommends after the LC-25 subagent. why: same.
+- START-3b: the team table shows model and effort only. why: same.
+- `advisorModel` is `""` (off) in every settings template, Manager and Tech Lead included. why: the PO wants no advisor tool in the team.
+- The third-return notice of `squad-log-message` tells the Developer to spawn the subagent.
+
+Deploy (Chieu): merge; `claude plugin update` to 0.12.4; run `/squad:squad-process-update` for each squad, which moves its pin and open homes so their sessions get the new settings and rules. A squad overlay or a full settings file that sets `advisorModel` keeps the tool: remove that key.
+
 ## v46 — 2026-12-12
 
 Plugin 0.12.3. One ticket file per task, in the scope's `tasks/` (ADR 0044); the advisor is on only for the Manager and the Tech Lead by default; the Architect runs on Opus; the Tech Lead and QA whitebox do not re-run a test the Developer's receipt covers. Rule LC-25 changed; start-up text START-3b changed.

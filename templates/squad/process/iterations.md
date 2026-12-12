@@ -140,7 +140,7 @@ roles: manager, team-lead
 topic: iterations
 
 The PO is away while the file `<home>/away` exists (home = your `$SCOPE_DIR`, else `$GOAL_DIR`; present is enough, the content is not read). While away:
-- Keep going on every clear point. A question another role can settle goes to its owner, advisor first ([LC-25]); never wait for the PO.
+- Keep going on every clear point. A question another role can settle goes to its owner; never wait for the PO.
 - A question only the PO can settle, that blocks no other ticket, is `squad-inbox park --text "<q>" --blocks "<work>"`; work on the other tickets.
 - An "Always goes to PO" item ([WHO-1e], [WHO-1d], [WHO-3b], [WHO-5]) and a team change that needs the PO's yes go to the inbox with `--blocks` naming only the work they hold; all other work goes on. A merge, push or deploy waits for the PO's request in chat ([MRG-1], [ITER-5]).
 - Note each decision you made for the PO in the iteration file, one line: what, why.

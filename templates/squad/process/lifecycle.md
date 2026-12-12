@@ -256,17 +256,17 @@ topic: lifecycle
 - Write `$SCOPE_DIR/ui-design/<task>.md` for each UI task, with a `Status: draft|final` line, then: the screens, every state (empty, loading, error, edge, long or missing data), the flows between screens, the copy, and what to reuse from the existing UI.
 - Optionally add `ui-design/<task>.html`: one self-contained file, no network, opens from disk.
 
-## LC-25 Advisor
+## LC-25 Second opinion
 roles: manager, ba, team-lead, tech-lead, qa-whitebox, qa-blackbox, designer, architect, dev
 topic: lifecycle
 
-Consult the advisor before the next try after 2 failed tries at one error, 2 unanswered `BLOCKED`, or (Developer) a 3rd `FAIL`; with none, `ASK` as [MSG-4b] says. Note it in the task file, 3 lines: question, advice, action. Advisor off: say so.
+Only for a task with 3 returns, or marked complex in its task file (irreversible choices count): before retrying or choosing, spawn ONE subagent, `model: opus`, `effort: high`, no fork, briefed from files; this rule asks, as the Agent tool requires. Task file: question, advice, action.
 
-## LC-26 Advisor before an irreversible choice
+## LC-26 Second opinion before an irreversible choice
 roles: manager, tech-lead
 topic: lifecycle
 
-Before an irreversible design choice, consult the advisor and leave the [LC-25] note. Otherwise you decide when to consult it.
+The Tech Lead, else the Manager, marks a complex task in its task file. Before an irreversible design choice, run the [LC-25] subagent, unless one already checked that choice, and leave its note.
 
 ## LC-27 Task record and gates
 roles: manager, team-lead, tech-lead, qa-whitebox, qa-blackbox
