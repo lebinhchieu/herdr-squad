@@ -31,7 +31,7 @@ class ModelEffortSettingsTest(unittest.TestCase):
                 self.assertIn(d["effortLevel"], EFFORTS)
 
     def test_manager_and_team_lead_defaults(self):
-        want = {"manager": ("opus", "medium"), "team-lead": ("sonnet", "low")}
+        want = {"manager": ("opus", "medium"), "team-lead": ("sonnet", "low"), "architect": ("opus", "high")}
         for role, pair in want.items():
             with self.subTest(role=role):
                 d = json.loads((ROOT / "templates/squad/settings" / f"{role}.json").read_text())

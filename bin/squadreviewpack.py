@@ -71,11 +71,11 @@ def parse(argv):
 
 
 def find_ticket(scope, nn, top):
-    """-> (path, repo-relative evidence folder or None). Committed tickets come from squadtickets; a draft in
-    `$SCOPE_DIR/tasks/` is the fallback (notes files next to a ticket, like NN-design-notes.md, are not the ticket)."""
+    """-> (path, repo-relative evidence folder or None). The ticket is the scope's `tasks/NN.md` (squadtickets); a file
+    `$SCOPE_DIR/tasks/<id>*.md` is the fallback (notes files next to a ticket, like NN-design-notes.md, are not the ticket)."""
     if nn.isdigit():
         for row in squadtickets.scope_tasks(scope, repo_root=top, git=False)["tasks"]:
-            if int(row["id"]) == int(nn) and row["source"] in ("declared", "scratch"):
+            if int(row["id"]) == int(nn) and row["source"] == "scope":
                 p = Path(row.get("abs") or (Path(top) / row["where"]))
                 if p.is_file():
                     return p, row["where"][:-3] if row["where"].endswith(".md") else row["where"]
@@ -139,7 +139,7 @@ def build(nn, sha, base, scope, maxl):
     ticket, folder = find_ticket(scope, nn, top)
     text = ticket.read_text(encoding="utf-8", errors="replace")
     biz, tech = section(text, "Business AC"), section(text, "Technical AC")
-    ev = "%s/evidence.md" % folder if folder else "(ticket not committed yet: %s)" % ticket
+    ev = "%s/evidence.md" % folder if folder else "(no evidence folder yet: %s)" % ticket
     copy = "%s/evidence/%s/" % (scope, nn)
     head = "# Review pack, task %s\n\nsha: %s\nbase: %s\n" % (nn, full, bfull)
 

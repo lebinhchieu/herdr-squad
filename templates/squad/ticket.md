@@ -1,11 +1,13 @@
 # NN <title>
 
 Status: needs-triage
-Spec: `.scratch/<feature>/spec.md`
+Spec: <path of the spec, or none>
 Blocked by: <NN, NN or none>
 Aim: <one line, at most 60 characters, no bare IDs>
 Estimate: <for example 1h>
 Depends on: <NN, NN or none>
+Duties: <the duty lines the Developer must keep, or none>
+Files: <files to read first, comma separated>
 
 ## Problem
 

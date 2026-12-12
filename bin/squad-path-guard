@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """PreToolUse hook for Write|Edit|MultiEdit|NotebookEdit: a role other than the Developer may not write in the
-project root outside .claude/squads/ (drafts go in $SCOPE_DIR/tasks/; FILE-11). Reads the hook payload on stdin.
+project root outside .claude/squads/ (tickets, specs and ADR text go in $SCOPE_DIR/tasks/; FILE-11). Reads the hook payload on stdin.
 
 Exit 2 with the reason on stderr blocks the write. Exit 0 in every other case, a tooling problem included
 (missing SQUAD_DIR, unparsable payload): the guard never traps an agent. No SQUAD_ROLE (the PO) or dev: no limit.
@@ -36,7 +36,7 @@ def decide(env, payload):
 
     if inside(real, root) and not inside(real, squads):
         where = env.get("SCOPE_DIR") or "$SCOPE_DIR"
-        return f"draft it in {where}/tasks/; a Developer task commits it [FILE-11]"
+        return f"write it in {where}/tasks/ [FILE-11]"
     return None
 
 

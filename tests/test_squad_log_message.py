@@ -1,7 +1,6 @@
 """Seam B: the SendMessage hook. Payload on stdin in, line in messages.jsonl out."""
 import json
 import os
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -279,27 +278,20 @@ class LogMessageTest(unittest.TestCase):
 
     def test_no_qa_team_valid_evidence_passes_and_a_missing_image_is_w9(self):  # T19, AC4
         self.project("| dev-1 | dev | sc1 |  | live | s |\n")
-        wt = self.proj / ".worktrees" / "sq" / "sc1" / "dev-1"
-        folder = wt / ".scratch" / "sc1" / "issues" / "02-x"
+        folder = self.sc / "tasks" / "02-x"   # the scope's ticket path minus .md: the evidence is not in git
         (folder / "img").mkdir(parents=True)
-        (folder.parent / "02-x.md").write_text("# 02\n", encoding="utf-8")
-        git = lambda *a: subprocess.run(["git", "-C", str(wt), *a], capture_output=True, text=True, check=True).stdout.strip()
-        git("init", "-q")
-        git("config", "user.email", "t@t")
-        git("config", "user.name", "t")
+        (self.sc / "tasks" / "02-x.md").write_text("# 02\n", encoding="utf-8")
 
         def commit(body, image):
             if image:
                 (folder / "img" / "a.png").write_bytes(b"png")
             (folder / "evidence.md").write_text(body, encoding="utf-8")
-            git("add", "-A")
-            git("commit", "-qm", "c")
-            return git("rev-parse", "HEAD")
+            return "abc1234def"
 
         bad = commit("## Behaviour\n![a](img/gone.png)\n", False)
         ctx = self.task_hook(f"HANDIN 02: branch squad/sq/sc1/dev-1, commit {bad}", msg_id="h1")
         self.assertIn("W9 evidence check failed", ctx)
-        self.assertIn("gone.png", ctx)  # the check ran and named the image, not the "not checked" fallback
+        self.assertIn("gone.png", ctx)  # the check ran and named the image
         self.assertEqual([e["ev"] for e in self.task_events()], ["handin"])
         good = commit("## Behaviour\n![a](img/a.png)\n", True)
         self.task_hook(f"HANDIN 02: branch squad/sq/sc1/dev-1, commit {good}", msg_id="h2")

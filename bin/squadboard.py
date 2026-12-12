@@ -438,7 +438,7 @@ class Handler(BaseHTTPRequestHandler):
             real = (p if p.is_absolute() else squad.path / p).resolve(strict=True)
         except (OSError, RuntimeError, ValueError):
             return self._json(404, {"error": "not found"})
-        if not _under(real, [squad.path, (squad.repo_root / ".scratch").resolve()]):
+        if not _under(real, [squad.path]):
             return self._json(403, {"error": "path not allowed"})
         if not real.is_file():
             return self._json(404, {"error": "not found"})
@@ -453,7 +453,7 @@ class Handler(BaseHTTPRequestHandler):
                 base = (bp if bp.is_absolute() else squad.path / bp).resolve(strict=True)
             except (OSError, RuntimeError, ValueError):
                 return self._json(404, {"error": "not found"})
-            if not _under(base, [squad.path, (squad.repo_root / ".scratch").resolve()]) or not _under(real, [base]):
+            if not _under(base, [squad.path]) or not _under(real, [base]):
                 return self._json(403, {"error": "path not allowed"})
             try:
                 if real.stat().st_size > MAX_FILE:

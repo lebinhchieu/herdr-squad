@@ -9,10 +9,10 @@ with `Content-Security-Policy: sandbox`. This module adds no route for that.
     kind in KINDS; report = the report.html row of a closed scope, or None ("no report yet (made at close)").
 
 What is listed (the Rules of ticket 14): scope `tasks/*.md`, `ui-design/` (.md and .html), `promote.md`, `report/report.html`
-and `report/data.json`, `evidence/`, the ticket `evidence.md` under `<repo>/.scratch/<scope>/issues/*/`, `escalations.md`
+and `report/data.json`, `evidence/`, the ticket `evidence.md` under `tasks/<NN>/`, `escalations.md`
 (the answered questions); goal `shared/*.md` (`decisions.md` is kind `decision`). ADRs, `messages.jsonl`, `inbox.jsonl`,
-`roles/`, locks and `_runtime` are not listed. A path is listed only when its resolved path lies under the squad folder or
-`<repo>/.scratch` (the same check as the file route: `squadboard._under`). Symlinked folders are not followed. A folder
+`roles/`, locks and `_runtime` are not listed. A path is listed only when its resolved path lies under the squad folder
+(the same check as the file route: `squadboard._under`). Symlinked folders are not followed. A folder
 walk stops at DEPTH and at MAX_ROWS (`truncated: true`). Never raises.
 """
 import os
@@ -23,7 +23,7 @@ BIN = Path(__file__).resolve().parent
 if str(BIN) not in sys.path:
     sys.path.insert(0, str(BIN))
 import squadboard  # noqa: E402  (the allow-list helper `_under` and nothing else)
-import squadtickets  # noqa: E402  (`declared_folder`: the scope's ticket folder, as the Tasks panel names it)
+import squadtickets  # noqa: E402  (the scope's tickets, as the Tasks panel names them)
 
 KINDS = ("folder", "ticket", "design", "prototype", "promote", "report", "data", "evidence", "decision", "answer", "other")
 WHAT = {"folder": "folder", "ticket": "ticket plan", "design": "design", "prototype": "prototype", "promote": "promotion", "report": "scope report",
@@ -128,7 +128,7 @@ def _closed(home):
 
 def list_files(squad, kind, name, home):
     """-> data dict. Pure listing of the folders named in the module docstring."""
-    roots = [squad.path, (squad.repo_root / ".scratch").resolve()]
+    roots = [squad.path]
     w = _Walk(squad, Path(home), roots)
     home = Path(home)
     if kind == "scope":
@@ -137,10 +137,6 @@ def list_files(squad, kind, name, home):
         for t in st["tasks"]:
             if t.get("abs"):
                 w.add(Path(t["abs"]), "ticket", t["title"] or None)
-        if st["source"] in ("declared", "scratch") and st["dir"]:
-            spec = squad.repo_root / st["dir"] / "spec.md"
-            if spec.is_file():
-                w.add(spec, "ticket", "spec")
         w.files(home / "tasks", {".md"}, lambda n: "ticket" if n[:1].isdigit() else "other", flat=True)
         w.files(home / "ui-design", {".md", ".html"}, lambda n: "prototype" if n.endswith(".html") else "design")
         if (home / "promote.md").is_file():
@@ -149,7 +145,7 @@ def list_files(squad, kind, name, home):
             if (home / "report" / n).is_file():
                 w.add(home / "report" / n, k)
         w.files(home / "evidence", {".md"}, lambda n: "evidence")
-        for t in _scandir(squad.repo_root / ".scratch" / name / "issues"):
+        for t in _scandir(home / "tasks"):
             try:
                 if t.is_dir(follow_symlinks=False) and (Path(t.path) / "evidence.md").is_file():
                     w.add(Path(t.path) / "evidence.md", "evidence")
@@ -161,8 +157,7 @@ def list_files(squad, kind, name, home):
         w.add(home / "escalations.md", "answer")
     rows = list(w.rows)
     rows.sort(key=lambda r: (-r["mtime"], r["name"]))
-    folders = [f for f in (_folder_row(squad.repo_root / ".scratch", ".scratch", "Repo tickets folder", home.name, roots),
-                           _folder_row(squad.path, squad.name, "Squad folder", home.name, roots)) if f]
+    folders = [f for f in (_folder_row(squad.path, squad.name, "Squad folder", home.name, roots),) if f]
     report = next((r for r in rows if r["kind"] == "report"), None)
     return {"wsl_distro": os.environ.get("WSL_DISTRO_NAME") or None, "folders": folders, "rows": rows, "report": report, "report_expected": kind == "scope", "closed": kind == "scope" and _closed(home),
             "truncated": w.truncated, "files_seen": w.seen}

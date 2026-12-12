@@ -41,7 +41,7 @@ topic: starting
 roles: manager
 topic: starting
 
-- With the team and the plan, show the PO one table in the same inbox item: each role of the proposed team, its default model and effort, and the advisor on or off (read-only unless the advisor probe found an off value).
+- With the team and the plan, show the PO one table in the same inbox item: each role of the proposed team, its default model and effort, and the advisor on or off (from `advisorModel` in the role's settings: on for the Manager and Tech Lead, off for the others; the PO switches one with `settings/<role>.local.json`).
 - Offer to keep the table or change any row.
 - Write only the changed rows to `scope.md`, one line each, `model <role>: <model> <effort>` (for example `model dev: sonnet medium`), then spawn. Roles not listed use their defaults.
 - A goal Manager does this for each scope, before that scope's first spawn.
@@ -179,7 +179,7 @@ topic: start
 roles: manager
 topic: starting
 
-- Scope Manager: write the first goal row from the brief ([START-19b]). Read the brief, propose the team ([SIZE-1]) with its signals, write the confirmed `team:` into `scope.md` (plus `tickets: <feature-slug>`), create `iterations/1.md` with the iteration goal and the plan, and ask the PO to confirm the team and plan before you spawn anyone. When unsure, add the role.
+- Scope Manager: write the first goal row from the brief ([START-19b]). Read the brief, propose the team ([SIZE-1]) with its signals, write the confirmed `team:` into `scope.md`, create `iterations/1.md` with the iteration goal and the plan, and ask the PO to confirm the team and plan before you spawn anyone. When unsure, add the role.
 - Goal Manager: write the first goal row from the brief ([START-19b]). Split the brief into scopes. Write them into `goal.md` in order, with what each depends on. Propose each scope's team too. Ask the PO to confirm the split, then start the scopes whose dependencies are passed ([GOAL-1]).
 
 ## START-19b Goals file

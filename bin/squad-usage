@@ -371,7 +371,7 @@ def report(squad_dir):
     print("note: turns = main-thread turns only; out includes subagents; subagents = their output tokens (inside out);"
           " peak/last ctx, expiries, model are the agent's own thread;"
           " max peak = the largest peak of any session; sessions = transcripts of the agent (--sessions NAME lists each one's peak and turns);"
-          " 1st act = context at the first action, act turn = its main-thread turn number, line = respawn line (1st act + 50k, at most 180k)")
+          " 1st act = context at the first action, act turn = its main-thread turn number, line = respawn line (600k, the same for every session)")
     orphans = orphan_fresh(squad_dir / "usage-events.jsonl")
     if orphans:
         print("note: fresh with no later respawn or retire: " + ", ".join(

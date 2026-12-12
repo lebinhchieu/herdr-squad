@@ -77,14 +77,10 @@ class Tasks(unittest.TestCase):
         self.assertEqual(self.rows["06"]["waits_on"], "PO")
         self.assertEqual(bt.ready_by_scope(sel_for(self.fx))["checkout"], 1)  # 06; 09 is `passed` by label, no branch
 
-    def test_T07_AC7_AC8_no_row_for_rule_token_and_tickets_line(self):
+    def test_T07_AC7_AC8_no_row_for_rule_token_and_tickets_come_from_the_scope(self):
         self.assertNotIn("REV-8", self.rows)
-        self.assertEqual(len(self.rows), 9)  # the folder from `tickets:` is used
-        scope_md = Path(self.fx.scope) / "scope.md"
-        scope_md.write_text(scope_md.read_text(encoding="utf-8").replace("tickets: checkout-tasks", ""), encoding="utf-8")
-        again = {r["id"] for r in bt.read(sel_for(self.fx))["data"]["rows"]}
-        scope_md.write_text(scope_md.read_text(encoding="utf-8") + "tickets: checkout-tasks\n", encoding="utf-8")
-        self.assertEqual(again, set())  # T19: no line and no .scratch/checkout/issues: no guess, no tasks
+        self.assertEqual(len(self.rows), 9)  # the scope's own tasks/ folder
+        self.assertTrue(all(r["where"].startswith(".claude/squads/fix/scopes/checkout/tasks/") for r in self.rows.values()))
 
     def test_T07_AC9_goal_has_scope_column(self):
         data = bt.read(sel_for(self.fx, "goal", "alpha"))["data"]
@@ -112,19 +108,18 @@ class Tasks(unittest.TestCase):
             self.assertEqual(got["checkout"], 1, (kind, name))
             self.assertIn("questions", got)
 
-    def test_TA5_missing_tickets_folder_reports_unknown(self):
-        scope_md = Path(self.fx.scope) / "scope.md"
-        orig = scope_md.read_text(encoding="utf-8")
+    def test_TA5_missing_tasks_folder_reports_unknown(self):
+        tasks, away = Path(self.fx.scope) / "tasks", Path(self.fx.scope) / "tasks.away"
+        tasks.rename(away)
         try:
-            scope_md.write_text(orig.replace("checkout-tasks", "nope"), encoding="utf-8")
             r = bt.read(sel_for(self.fx))
             self.assertIn("tickets", r["unknown"])
             self.assertEqual(r["data"]["rows"], [])  # T19: no fallback to a guess
         finally:
-            scope_md.write_text(orig, encoding="utf-8")
+            away.rename(tasks)
 
     def test_T19_no_match_means_no_tasks(self):
-        """A scope with no `tickets:` line and no .scratch/<scope>/issues shows no tasks, not another scope's."""
+        """A scope with no tasks/ files shows no tasks, not another scope's."""
         for name in ("questions", "parked"):
             r = bt.read(sel_for(self.fx, "scope", name))
             self.assertEqual(r["data"]["rows"], [], name)
@@ -155,7 +150,7 @@ class Tasks(unittest.TestCase):
             self.assertIn("git", r["unknown"])
             self.assertIn("messages", r["unknown"])
             self.assertIsInstance(r["data"]["rows"], list)
-            shutil.rmtree(str(Path(fx.repo) / ".scratch"))
+            shutil.rmtree(str(Path(fx.scope) / "tasks"))
             self.assertEqual(bt.read(sel_for(fx))["data"]["rows"], [])
         finally:
             board_fixtures.cleanup(fx)
@@ -178,7 +173,6 @@ class ScopeFilesShape(unittest.TestCase):
     def setUp(self):
         self.td = tempfile.TemporaryDirectory()
         self.root = Path(self.td.name).resolve()
-        (self.root / ".scratch").mkdir()
         self.home = self.root / ".claude" / "squads" / "accounts" / "scopes" / "cswitch-bg"
         (self.home / "tasks").mkdir(parents=True)
 
@@ -208,22 +202,22 @@ class ScopeFilesShape(unittest.TestCase):
         self.assertEqual(squadboard_list._tickets(squad, self.home, "", None), {"01": "done", "02": "handed in", "04": "done"})
         self.assertEqual(len(squadboard_list._tickets(squad, self.home, "", None)), len(rows))   # TA10: picker y = Tasks rows
 
-    def test_T28_TA4_TA10_layout_C_keys_and_symlink_outside_has_no_abs(self):
+    def test_T28_TA4_TA10_slug_named_files_and_symlink_outside_has_no_abs(self):
         home = self.root / ".claude" / "squads" / "accounts" / "scopes" / "cs"
         home.mkdir(parents=True)
-        self.put(self.root / ".scratch" / "cs" / "issues" / "01-a.md", "# 01 A\nStatus: ready-for-agent\n")
+        self.put(home / "tasks" / "01-a.md", "# 01 A\nStatus: ready-for-agent\n")
         with tempfile.TemporaryDirectory() as out:
             outside = Path(out) / "02-b.md"
             outside.write_text("# 02 B\n", encoding="utf-8")
             try:
-                (self.root / ".scratch" / "cs" / "issues" / "02-b.md").symlink_to(outside)
+                (home / "tasks" / "02-b.md").symlink_to(outside)
             except OSError:
                 self.skipTest("no symlinks here")
             rows = self.rows(home, "cs")
             ylen = len(squadboard_list._tickets(SimpleNamespace(repo_root=self.root), home, "", None))
         self.assertEqual([r["id"] for r in rows], ["01", "02"])
         self.assertTrue(self.KEYS <= set(rows[0]) and "abs" in rows[0])
-        self.assertEqual(rows[0]["where"], ".scratch/cs/issues/01-a.md")
+        self.assertEqual(rows[0]["where"], ".claude/squads/accounts/scopes/cs/tasks/01-a.md")
         self.assertNotIn("abs", rows[1])   # target outside the roots: listed, no abs
         self.assertEqual(ylen, 2)
 
@@ -245,9 +239,9 @@ class StoreReader(unittest.TestCase):
         self.td = tempfile.TemporaryDirectory()
         self.root = Path(self.td.name).resolve()
         self.sq = self.root / ".claude" / "squads" / self.SQUAD
-        for n, extra in (("01", ""), ("02", ""), ("03", "Blocked by: 02\n"), ("04", "")):
-            self.put(self.root / ".scratch" / "tf" / "issues" / (n + "-t.md"), "# %s T\nStatus: ready-for-agent\n%s" % (n, extra))
         self.home = self.scope("s1", qa=True)
+        for n, extra in (("01", ""), ("02", ""), ("03", "Blocked by: 02\n"), ("04", "")):
+            self.put(self.home / "tasks" / (n + "-t.md"), "# %s T\nStatus: ready-for-agent\n%s" % (n, extra))
 
     def tearDown(self):
         self.td.cleanup()
@@ -263,7 +257,7 @@ class StoreReader(unittest.TestCase):
             rows += ["| %s-qaw | qa-whitebox | %s |  | live | x |" % (name, name), "| %s-qab | qa-blackbox | %s |  | live | x |" % (name, name)]
         rows.append("| %s-mgr | manager | %s |  | live | x |" % (name, name))
         self.put(home / "roster.md", "| Agent | Role | Scope | Owns | Status | Session |\n| --- | --- | --- | --- | --- | --- |\n" + "\n".join(rows) + "\n")
-        self.put(home / "scope.md", "tickets: tf\n")
+        self.put(home / "scope.md", "team: qa-white, qa-black\n")
         return home
 
     def events(self, *evs):
@@ -273,7 +267,7 @@ class StoreReader(unittest.TestCase):
                  "sha": None, "branch": None, "slot": None, "why": None, "warn": [], "msg_id": None}
             d.update(e)
             lines.append(json.dumps(d))
-        self.put(self.sq / "task-events" / "tf.jsonl", "\n".join(lines) + "\n")
+        self.put(self.sq / "task-events" / "s1.jsonl", "\n".join(lines) + "\n")
 
     def rows(self, git=([], []), home=None):
         return {r["id"]: r for r in bt.read_scope(self.SQUAD, (home or self.home).name, home or self.home, self.root, None, NOW, git=git)[0]}
@@ -291,7 +285,7 @@ class StoreReader(unittest.TestCase):
         r = self.rows()
         self.assertEqual(r["02"]["stage"], "passed")
         self.assertEqual((r["03"]["stage"], r["03"]["owner"], r["03"]["detail_note"]), ("in progress", "s1-dev", "W1 started while ticket 02 is not yet passed"))
-        self.put(self.root / ".scratch" / "tf" / "issues" / "04-t.md", "# 04 T\nStatus: wontfix\nBlocked by: 01\n")
+        self.put(self.home / "tasks" / "04-t.md", "# 04 T\nStatus: wontfix\nBlocked by: 01\n")
         r = self.rows()["04"]  # wontfix and blocked: wontfix, waits on nobody
         self.assertEqual((r["stage"], r["waits_on"]), ("wontfix", "nobody"))
         self.events({"ev": "handin", "task": "02", "sha": "a1b2c3d4", "branch": self.BR},  # no claim on 03
@@ -344,16 +338,8 @@ class StoreReader(unittest.TestCase):
         self.assertEqual((r["stage"], r["owner"], r["branch"], r["tip"]), ("merged", "o-dev", other, "a1b2c3d4ee"))
         self.assertEqual(self.rows(git=(refs[0], []))["01"]["tip"], "a1b2c3d4ee")  # the tip is found by the recorded branch
 
-    def test_D8_no_events_ledger_of_a_sibling_scope_with_the_same_ticket_folder(self):
-        self.scope("s2", qa=True)
-        self.put(self.sq / "scopes" / "s2" / "messages.jsonl", json.dumps(
-            {"ts": "2026-11-04T08:00:00.000Z", "from": "s2-dev", "to": "x", "type": "HANDIN", "task": "01", "text": "HANDIN 01: commit a1b2c3d4"}) + "\n")
-        r = self.rows()["01"]
-        self.assertEqual((r["owner"], r["branch"], r["last_active_iso"]), ("s2-dev", "squad/accounts/s2/s2-dev", "2026-11-04T08:00:00Z"))
-        self.assertTrue(r["stage"].startswith("checking, 0 of 2 PASS"), r["stage"])  # M from the roster of the scope that built it
-
     def test_T10_bad_or_missing_store_never_raises(self):
-        self.put(self.sq / "task-events" / "tf.jsonl", "not json\n{\"ev\": 5}\n[]\n")
+        self.put(self.sq / "task-events" / "s1.jsonl", "not json\n{\"ev\": 5}\n[]\n")
         self.assertEqual(self.rows()["01"]["stage"], "todo")
         self.assertEqual(bt.read({"squad": SimpleNamespace(name=self.SQUAD, path=self.sq), "kind": "scope", "name": "s1", "home": self.home,
                                   "repo_root": self.root, "now": NOW, "params": {}})["quality"], "approx")  # git unknown, no crash
@@ -388,9 +374,9 @@ class EvidenceTip(StoreReader):
 
     def test_T25_evidence_only_commit_passes_other_path_and_git_error_do_not(self):
         self.passed_sha()
-        tip = self.commit(".scratch/tf/issues/01-t/evidence.md")
+        tip = self.commit(".claude/squads/accounts/scopes/s1/tasks/01-t/evidence.md")
         self.assertEqual(self.stage(tip), "passed")
-        tip = self.commit(".scratch/tf/issues/01-t.evidence/a.md")  # the old folder name
+        tip = self.commit(".claude/squads/accounts/scopes/s1/tasks/01-t.evidence/a.md")  # the old folder name
         self.assertEqual(self.stage(tip), "passed")
         tip = self.commit("bin/x")
         self.assertEqual(self.stage(tip), "sha changed after PASS")
@@ -405,7 +391,7 @@ class EvidenceTip(StoreReader):
             self.assertEqual(self.stage(sha), "passed")
             ev = lambda: [c for c in calls if c[1] in ("merge-base", "diff")]   # the evidence-only check (ticket 01's ticket reads use for-each-ref)
             self.assertEqual(ev(), [])
-            self.commit(".scratch/tf/issues/01-t/evidence.md")
+            self.commit(".claude/squads/accounts/scopes/s1/tasks/01-t/evidence.md")
             self.stage(self.git("rev-parse", "HEAD"))
             self.assertTrue(ev())
         finally:

@@ -10,8 +10,8 @@
 | Technical AC / done rules | <conventions, definition of done> |
 | Decisions | <decisions file / ADR folder> |
 | Open questions for outside people | <open-points file; who answers it> |
-| Tasks / tickets | <ticket folder, or $SCOPE_DIR/tasks/> |
-| Evidence | next to the ticket: <ticket path minus .md>/ (reviewers' working files and receipts: $SCOPE_DIR/evidence/) |
+| Tasks / tickets | `$SCOPE_DIR/tasks/` (the squad's own, the only copy). A project tracker, e.g. <Jira project>, is a mirror the squad updates when this row says so; never the source |
+| Evidence | next to the ticket: `$SCOPE_DIR/tasks/<id>/evidence.md`, not on the Developer's branch (reviewers' working files and receipts: $SCOPE_DIR/evidence/) |
 | Code repos | <repo paths; Developers get a worktree of these> |
 | Test and lint commands | <per repo> |
 | UI conventions / design system | <style guide, component folder, palette file; or none> |

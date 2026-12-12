@@ -72,8 +72,7 @@ lone = {
     "broken-parked": "Lone scope whose open-questions.md cannot be parsed.",
 }
 for s, brief in lone.items():
-    extra = "tickets: checkout-tasks\n" if s == "checkout" else ""
-    put(FIX / "scopes" / s / "scope.md", scope_md(s, brief, "", extra))
+    put(FIX / "scopes" / s / "scope.md", scope_md(s, brief, ""))
     if s != "checkout":
         put(FIX / "scopes" / s / "roster.md", roster([("fix-mgr-%s" % s[:12], "manager", s, "plan", "live", "s-m-%s" % s[:8])]))
 
@@ -94,10 +93,10 @@ stages = [  # n, slug, ticket Status
     ("07", "sha-changed-after-pass", "ready-for-agent"), ("08", "merged", "ready-for-agent"),
     ("09", "done", "done")]
 for n, slug, st in stages:
-    put(HERE / ("repo/.scratch/checkout-tasks/issues/%s-%s.md" % (n, slug)),
+    put(CO / ("tasks/%s-%s.md" % (n, slug)),
         "# %s %s\nStatus: %s\nIteration: 1\nBlocked by: -\n\n## Rules\n- Fixture ticket.\n" % (n, slug.replace("-", " "), st))
-for n, slug in (("01", "index"), ("02", "ranking")):  # search: no tickets: line, found by scope name
-    put(HERE / ("repo/.scratch/search/issues/%s-%s.md" % (n, slug)), "# %s %s\nStatus: ready-for-agent\n" % (n, slug))
+for n, slug in (("01", "index"), ("02", "ranking")):  # search: tickets, but no messages.jsonl and no escalations.md
+    put(FIX / ("scopes/search/tasks/%s-%s.md" % (n, slug)), "# %s %s\nStatus: ready-for-agent\n" % (n, slug))
 put(CO / "roster.md", roster([
     ("fix-mgr-checkout", "manager", "checkout", "plan", "live", "s-mgr"),
     ("fix-dev-02", "dev", "checkout", "ticket 02", "live", "s-dev02"),

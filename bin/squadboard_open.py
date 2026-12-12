@@ -121,7 +121,7 @@ def post(server, params, body):
         real = Path(raw).resolve(strict=True)
     except (OSError, RuntimeError, ValueError):
         return 404, {"error": "not found"}
-    if not any(real == r or r in real.parents for r in (squad.path, (squad.repo_root / ".scratch").resolve())):  # the rule of /api/file
+    if not any(real == r or r in real.parents for r in (squad.path,)):  # the rule of /api/file
         return 403, {"error": "path not allowed"}
     if not (real.is_file() or real.is_dir()):
         return 404, {"error": "not found"}

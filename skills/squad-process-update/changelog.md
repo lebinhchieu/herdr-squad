@@ -1,3 +1,29 @@
+## v46 — 2026-12-12
+
+Plugin 0.12.3. One ticket file per task, in the scope's `tasks/` (ADR 0044); the advisor is on only for the Manager and the Tech Lead by default; the Architect runs on Opus; the Tech Lead and QA whitebox do not re-run a test the Developer's receipt covers. Rule LC-25 changed; start-up text START-3b changed.
+
+changed:
+- `advisorModel` in the settings templates is `""` (off) for Developer, QA whitebox, QA blackbox, Team Lead, BA, Designer, Architect and Process Coach; `opus` stays for Manager and Tech Lead. why: every session forwards its whole conversation to the advisor on each call; in one 4-ticket scope that was about 14 calls from roles that could not show what the calls gave.
+- Architect default is Opus at high effort (before: Sonnet at high). why: the Architect makes the irreversible choices and no longer has an advisor to check them.
+- The ticket is `$SCOPE_DIR/tasks/NN.md`, one copy, for every project; the plugin no longer reads or asks for `.scratch/<slug>/issues/` or a `tickets:` line. A project tracker (Jira) is a mirror the project's own rules keep. Rules FILE-3, FILE-7, FILE-9, FILE-11, EVID-0, EVID-1, EVID-2a to 2e, EVID-4, EVID-9e, MRG-2, REV-14a, START-3, the lifecycle line on keeping the Developer, and ITER-6c's evidence link changed; the `scope.md`, `ticket.md` and `project.md` templates lost the `.scratch` and `tickets:` text. why: the same ticket existed twice and drifted (combatfix `sq51`).
+- Evidence is `$SCOPE_DIR/tasks/<id>/evidence.md`, not on the Developer's branch. The Developer ends with `STATUS <task>: evidence ready`; the Tech Lead or Team Lead runs `squad-evidence check <folder>`. There is no evidence sha and no evidence-only HANDIN. why: 4 of 11 HANDINs in combatfix were evidence only.
+- The HANDIN gate runs `squad-evidence check` on the ticket's evidence folder, with no worktree, sha or `--base`. `squadtask.slug_of` is the scope folder name; `squadtickets` reads only the scope's `tasks/` and a plan table, and no longer merges Developer-branch copies. The board, files panel and review pack no longer list `.scratch`.
+- `ticket.md` has `Duties:` and `Files:` lines and LC-16 tells the Team Lead to fill them. why: `squad-spawn --task` stopped on a ticket with no `Files:` line in 5 scopes.
+- `squad-usage` footer says "respawn line (600k, the same for every session)". why: it said 180k while the column printed 600k.
+- Test receipt: the Developer records the test run in `evidence.md` `## Tests` (sha, files, counts) (EVID-9). The Tech Lead (role file, TEAM-6) and QA whitebox (role file, REV-2 step 2) count a receipt that names the handed-in sha as run, and re-run only when it is missing, names another sha, or the diff reaches code its files skip. why: in combatfix the Tech Lead re-ran 96, 122 and 8 tests the Developer had run green on the same sha, taking the Editor token each time.
+- LC-25: a role with no advisor sends an `ASK` as MSG-4b says at the same points instead of consulting one. why: the rule told the Developer to consult an advisor it no longer has.
+- START-3b: the team table shows the advisor from the role's settings, and says the PO switches a role with `settings/<role>.local.json`. why: "read-only unless the advisor probe found an off value" no longer matched.
+- The third-return notice of `squad-log-message` tells the Developer to consult its advisor, or with none to ASK as MSG-4b says.
+
+To switch a role back on, a squad adds `{"advisorModel": "opus"}` to `settings/<role>.local.json`.
+
+Deploy (Chieu): merge; `claude plugin update` to 0.12.3; re-pin squads (`squad-process homes --check`) so their templates carry the new settings and rules. A squad overlay that already sets `advisorModel` keeps it. `/squad:squad-process-update` flags the changed rules only where the squad overlays them.
+A squad that kept tickets in `.scratch` (lastvil) must move them before its next session, or the board and the HANDIN gate find none:
+1. Move each scope's tickets from `.scratch/<slug>/issues/NN-*.md` into `<squad>/scopes/<scope>/tasks/` (a ticket already there with the same number: keep the newer, delete the other); move each `NN-x/` evidence folder with its ticket.
+2. Delete the `tickets:` line from each `scope.md`; rename `<squad>/task-events/<tickets slug>.jsonl` to `<scope name>.jsonl`.
+3. In `project.md`, set the "Tasks / tickets" and "Evidence" rows to `$SCOPE_DIR/tasks/` and `$SCOPE_DIR/tasks/<id>/evidence.md`; keep a Jira mirror rule in the overlay.
+Rollback: revert the merge and move the tickets back.
+
 ## v45 — 2026-12-12
 
 Plugin 0.12.2. On native Windows the `bin/` commands start from PowerShell. No rule changes.

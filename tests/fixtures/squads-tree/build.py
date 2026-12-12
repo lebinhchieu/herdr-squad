@@ -21,15 +21,15 @@ def _w(path, text):
     path.write_text(text, encoding="utf-8", newline="\n")
 
 
-def _tickets(root, slug, done, total):
+def _tickets(home, done, total):
     for n in range(1, total + 1):
-        _w(root / ".scratch" / slug / "issues" / ("%02d-t.md" % n),
+        _w(home / "tasks" / ("%02d-t.md" % n),
            "# %02d: t\n\nStatus: %s\n" % (n, "done" if n <= done else "ready-for-agent"))
 
 
 def _scope(home, brief, goal=None, tickets=None, open_q=None, agents=("x-dev",), messages=()):
-    text = "# Scope: %s\n\n**%s**\n\n%s%s" % (home.name, brief, "goal: %s\n" % goal if goal else "goal:\n",
-                                              "tickets: %s\n" % tickets if tickets else "")
+    """`tickets` is unused now: the tickets are the scope's own files (see `_tickets`)."""
+    text = "# Scope: %s\n\n**%s**\n\n%s" % (home.name, brief, "goal: %s\n" % goal if goal else "goal:\n")
     _w(home / "scope.md", text)
     if open_q is not None:
         _w(home / "escalations.md", HEAD + "".join("| %d | 2026-11-12 | Q%d? | a | a | none | |\n" % (i, i)
@@ -64,10 +64,10 @@ def build_repo(root):
              "type": "BLOCKED", "task": "02", "text": "BLOCKED 02: waiting", "iteration": 1}])
     _scope(sq / "scopes" / "_done" / "old", "Brief of old", "g0")
     _scope(sq / "scopes" / "_done" / "tiny", "Brief of tiny")
-    _tickets(root, "api", 1, 3)
-    _tickets(root, "ui", 0, 2)
-    _tickets(root, "docs", 2, 2)
-    _tickets(root, "fix", 1, 4)
+    _tickets(sq / "scopes" / "api", 1, 3)
+    _tickets(sq / "scopes" / "ui", 0, 2)
+    _tickets(sq / "scopes" / "_done" / "docs", 2, 2)
+    _tickets(sq / "scopes" / "fix", 1, 4)
     flat = root / ".claude" / "squads" / "old-flat"
     _w(flat / "roster.md", "# Roster\n")
     _w(root / "README.md", "scratch\n")

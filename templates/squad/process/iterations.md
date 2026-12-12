@@ -100,7 +100,7 @@ topic: iterations
 
 - Send the check-in at the end of each iteration as ONE `squad-inbox add` item (`--kind read`; `--kind answer` when it asks the PO to choose), never as a chat report. Unless a question blocks the squad now, bring it to the next check-in.
 - It lists each step the PO must take (clean-up, checklist, open choices, a close that is not routine; a routine close or start is only a notice, [ITER-19]) next to: what has passed, what is next, any task at 3 returns (one budget line), open escalations, proposed role-instruction changes.
-- What has passed carries evidence links: per ticket, the link to its `evidence.md` (a path in the repo or on the Dev branch, not a folder), the Dev branch and the evidence sha.
+- What has passed carries evidence links: per ticket, the path of its `evidence.md` in the scope folder (not a folder), the Dev branch and the passed sha.
 - Then copy each answered escalation's outcome into the iteration file and delete its row from `escalations.md`.
 
 ## ITER-12 Reset after a check-in

@@ -35,14 +35,12 @@ def agent(name, role, segs, turns):
 
 
 def build(tmp, origin=True):
-    issues = Path(tmp) / ".scratch" / "feat" / "issues"
+    home = Path(tmp) / ".claude" / "squads" / "sq" / "scopes" / "sc"
+    issues = home / "tasks"   # the ticket is the scope's own file
     issues.mkdir(parents=True)
     (issues / "07-slug.md").write_text("Status: x\n# 07: Seven thing\n", encoding="utf-8")
     (issues / "08-eight.md").write_text("# 08: Eight\n", encoding="utf-8")
     (issues / "09-nine.md").write_text("# 09: Nine\n", encoding="utf-8")
-    home = Path(tmp) / ".claude" / "squads" / "sq" / "scopes" / "sc"
-    home.mkdir(parents=True)
-    (home / "scope.md").write_text("tickets: feat\n", encoding="utf-8")  # T28: the line is the rule, no guess
     f1 = "FAIL 07:  one   blocking\n finding, tests only"
     f2 = "FAIL 07 " + "x" * 300
     msgs = [

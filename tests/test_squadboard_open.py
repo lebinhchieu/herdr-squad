@@ -120,15 +120,15 @@ class Route(ts.Base):
             ("no token", (403, {"token": ""}), self.f), ("wrong host", (403, {"host": "evil.test"}), self.f),
             ("outside", (403, {}), outside), ("dotdot", (400, {}), str(self.f.parent / ".." / "alpha" / "note.md")),
             ("relative", (400, {}), "scopes/alpha/note.md"), ("dash", (400, {}), "-x"), ("symlink out", (403, {}), link),
-            ("missing", (404, {}), self.f.parent / "none.md")]:
+            ("missing", (404, {}), self.f.parent / "none.md"),
+            ("repo .scratch", (403, {}), self.repo / ".scratch" / "s.md")]:
             with self.subTest(name):
                 self.assertEqual(self.go(path, **kw)[0], code)
         self.assertEqual(post(self.api, {"path": str(self.f)}, token=self.srv.token, ctype="text/plain")[0], 415)
         self.assertEqual(self.calls(), 0)
-        for p in (self.f, self.repo / ".scratch" / "s.md"):
-            c, j = self.go(p)
-            self.assertEqual((c, j["data"]["ok"], j["data"]["how"]), (200, True, "path"))
-        self.assertEqual(self.calls(), 2)
+        c, j = self.go(self.f)
+        self.assertEqual((c, j["data"]["ok"], j["data"]["how"]), (200, True, "path"))
+        self.assertEqual(self.calls(), 1)
         lines = self.log.read_text(encoding="utf-8").split("\n")[:3]
         self.assertEqual(lines, ["--goto", str(self.f.resolve()), "--end"])
         self.assertEqual(urllib.request.Request(self.api).get_method(), "GET")
@@ -140,7 +140,7 @@ class Route(ts.Base):
             self.assertEqual(e.exception.code, 405 if path != "/api/other" or method != "GET" else 404)
         c, j = post(self.url + "/api/open?squad=nope", {"path": str(self.f)}, token=self.srv.token)
         self.assertEqual(c, 404); self.assertIn("unknown squad", j["error"])
-        self.assertEqual(self.calls(), 2)
+        self.assertEqual(self.calls(), 1)
 
     def test_T39_TA1_demo_refuses_open(self):
         self.srv.demo = True
