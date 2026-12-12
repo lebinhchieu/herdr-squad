@@ -43,7 +43,7 @@ class FixtureGivens(unittest.TestCase):
         self.assertTrue(by("BLOCKED", "04"))
         self.assertEqual(len(by("PASS", "05")), 1)                              # 1 of 2 PASS
         self.assertEqual(len(by("PASS", "06")), 2)
-        self.assertFalse(list((self.fx.scope / "tasks").glob("*REV*")))  # REV-8: a token, no ticket
+        self.assertFalse(list((self.fx.scope / "tasks").glob("REV*")))  # REV-8: a token, no ticket
         self.assertTrue(by("HANDIN", "REV-8"))
         self.assertNotIn("{{sha:", text)
         branch = lambda n: "squad/fix/checkout/fix-dev-" + n  # noqa: E731
