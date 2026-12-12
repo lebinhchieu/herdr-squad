@@ -1,7 +1,7 @@
 {
   "model": "sonnet",
   "effortLevel": "high",
-  "advisorModel": "opus",
+  "advisorModel": "",
   "permissions": {
     "additionalDirectories": ["/tmp"],
     "allow": [

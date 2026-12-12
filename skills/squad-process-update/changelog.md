@@ -1,3 +1,17 @@
+## v46 — 2026-12-12
+
+Plugin 0.12.3. The advisor is on only for the Manager and the Tech Lead by default. Rule LC-25 changed; start-up text START-3b changed.
+
+changed:
+- `advisorModel` in the settings templates is `""` (off) for Developer, QA whitebox, QA blackbox, Team Lead, BA, Designer, Architect and Process Coach; `opus` stays for Manager and Tech Lead. why: every session forwards its whole conversation to the advisor on each call; in one 4-ticket scope that was about 14 calls from roles that could not show what the calls gave.
+- LC-25: a role with no advisor sends an `ASK` as MSG-4b says at the same points instead of consulting one. why: the rule told the Developer to consult an advisor it no longer has.
+- START-3b: the team table shows the advisor from the role's settings, and says the PO switches a role with `settings/<role>.local.json`. why: "read-only unless the advisor probe found an off value" no longer matched.
+- The third-return notice of `squad-log-message` tells the Developer to consult its advisor, or with none to ASK as MSG-4b says.
+
+To switch a role back on, a squad adds `{"advisorModel": "opus"}` to `settings/<role>.local.json`.
+
+Deploy (Chieu): merge; `claude plugin update` to 0.12.3; re-pin squads (`squad-process homes --check`) so their templates carry the new settings. A squad overlay that already sets `advisorModel` keeps it. `/squad:squad-process-update` flags LC-25 and START-3b only where the squad overlays them. Rollback: revert the merge.
+
 ## v45 — 2026-12-12
 
 Plugin 0.12.2. On native Windows the `bin/` commands start from PowerShell. No rule changes.

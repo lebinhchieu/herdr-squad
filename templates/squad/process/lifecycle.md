@@ -260,7 +260,7 @@ topic: lifecycle
 roles: manager, ba, team-lead, tech-lead, qa-whitebox, qa-blackbox, designer, architect, dev
 topic: lifecycle
 
-Consult the advisor before the next try after 2 failed tries at one error, 2 unanswered `BLOCKED`, or (Developer) a 3rd `FAIL`. Note it in the task file, 3 lines: question, advice, what was done. Advisor off: say so.
+Consult the advisor before the next try after 2 failed tries at one error, 2 unanswered `BLOCKED`, or (Developer) a 3rd `FAIL`; with none, `ASK` as [MSG-4b] says. Note it in the task file, 3 lines: question, advice, action. Advisor off: say so.
 
 ## LC-26 Advisor before an irreversible choice
 roles: manager, tech-lead
