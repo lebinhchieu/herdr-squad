@@ -81,7 +81,7 @@ Before a PO wait (a merge, a check-in answer, a close), the Team Lead retires ev
 roles: manager, ba, team-lead, tech-lead, qa-whitebox, qa-blackbox, designer, architect
 topic: cost
 
-On failure or escalation, consult the advisor first ([LC-25]). Effort may step up for that task only; a model never changes in a live session, only by respawn.
+On failure or escalation, effort may step up for that task only; a model never changes in a live session, only by respawn.
 
 ## COST-12 Messages point at files
 roles: manager

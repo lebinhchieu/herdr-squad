@@ -1,3 +1,17 @@
+## v47 — 2026-12-12
+
+Plugin 0.12.4. No squad role has the advisor tool; a hard task gets one Opus High subagent instead (ADR 0045). Rules LC-25, LC-26, COST-11, ITER-17, SIZE-9a and WHO-2d changed; start-up text START-3b changed.
+
+changed:
+- `advisorModel` is `""` (off) in every settings template, Manager and Tech Lead included. why: the PO wants no advisor tool in the team.
+- LC-25 (now "Second opinion"): only for a task with 3 returns, or one the Tech Lead (else the Manager) names complex (an irreversible design choice counts), one subagent with `model: opus`, `effort: high`, no fork, briefed from files; question, advice and action go in the task file. The rule asks for the spawn, so the Agent tool's "not unless asked" does not stop it. why: the PO wants a second opinion only at these points.
+- The triggers "2 failed tries at one error" and "2 unanswered `BLOCKED`", and "Otherwise you decide when to consult it" (LC-26), are removed. why: same.
+- COST-11 and ITER-17 no longer send a role to an advisor on a failure or in away mode. why: neither is one of the two triggers.
+- LC-26, SIZE-9a, WHO-2d and the third-return notice of `squad-log-message` name the subagent.
+- START-3b: the team table shows model and effort only.
+
+Deploy (Chieu): merge; `claude plugin update` to 0.12.4; re-pin squads (`squad-process homes --check`) so their templates carry the new settings and rules. A squad overlay or a full settings file that sets `advisorModel` keeps the tool: remove that key. A running session keeps its old settings until it is respawned.
+
 ## v46 — 2026-12-12
 
 Plugin 0.12.3. One ticket file per task, in the scope's `tasks/` (ADR 0044); the advisor is on only for the Manager and the Tech Lead by default; the Architect runs on Opus; the Tech Lead and QA whitebox do not re-run a test the Developer's receipt covers. Rule LC-25 changed; start-up text START-3b changed.

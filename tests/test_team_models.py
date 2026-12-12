@@ -187,7 +187,7 @@ class RuleTest(unittest.TestCase):
 
     def test_the_manager_rule_has_the_first_move_steps_and_the_scope_md_format(self):
         t = self.rule("START-3b")
-        for needle in ("one table", "default model and effort", "advisor", "keep", "model <role>: <model> <effort>",
+        for needle in ("one table", "default model and effort", "keep", "model <role>: <model> <effort>",
                        "model dev: sonnet medium", "Roles not listed use their defaults", "next spawn or respawn",
                        "only when the PO asks", "recorded override", "squad settings"):
             self.assertIn(needle, t)

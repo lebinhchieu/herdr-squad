@@ -41,7 +41,7 @@ topic: starting
 roles: manager
 topic: starting
 
-- With the team and the plan, show the PO one table in the same inbox item: each role of the proposed team, its default model and effort, and the advisor on or off (from `advisorModel` in the role's settings: on for the Manager and Tech Lead, off for the others; the PO switches one with `settings/<role>.local.json`).
+- With the team and the plan, show the PO one table in the same inbox item: each role of the proposed team, its default model and effort.
 - Offer to keep the table or change any row.
 - Write only the changed rows to `scope.md`, one line each, `model <role>: <model> <effort>` (for example `model dev: sonnet medium`), then spawn. Roles not listed use their defaults.
 - A goal Manager does this for each scope, before that scope's first spawn.

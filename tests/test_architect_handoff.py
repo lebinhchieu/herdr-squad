@@ -82,7 +82,7 @@ class RulesTest(unittest.TestCase):
                 self.assertIn(rid, got, (rid, size))
         text = composed("architect", "M", architecture="yes")
         for token in ("architecture.md", "Status: draft|final", "components and modules", "boundaries and seams",
-                      "contracts and data shapes", "constraints", "irreversible choice", "$SCOPE_DIR/tasks/", "FILE-11", "consult the advisor"):
+                      "contracts and data shapes", "constraints", "irreversible choice", "$SCOPE_DIR/tasks/", "FILE-11", "[LC-25] subagent"):
             self.assertIn(token, text)
 
     def test_the_plan_waits_for_the_architecture(self):
