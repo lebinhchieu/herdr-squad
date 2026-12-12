@@ -293,32 +293,22 @@ class StoreAndHook(Base):
 
 
 class NoQaEvidence(Base):
-    """D9, T19, T24, AC4, AC20: no QA on the roster; a real temp git repo with a Developer worktree."""
+    """D9, T19, T24, AC4, AC20: no QA on the roster; the evidence is the scope's own folder `tasks/<ticket>/` (no git)."""
+    SHA = "a" * 10
+
     def setUp(self):
         super().setUp()
         rows = "| Agent | Role | Scope | Owns | Status | Session |\n| --- | --- | --- | --- | --- | --- |\n"
         (self.home / "roster.md").write_text(rows + "| dev | dev | s1 |  | live | f |\n", encoding="utf-8")
-        self.repo = self.sd / "proj"
-        self.wt = self.repo / ".worktrees" / "sq" / "s1" / "dev"
-        self.wt.mkdir(parents=True)
-        orig = squadtask.squadtickets._repo_of  # the temp project is the repo the worktree path hangs under
-        squadtask.squadtickets._repo_of = lambda home: self.repo
-        self.addCleanup(setattr, squadtask.squadtickets, "_repo_of", orig)
-        self.git = lambda *a: subprocess.run(["git", "-C", str(self.wt), *a], capture_output=True, text=True, check=True).stdout.strip()
-        self.git("init", "-q")
-        self.git("config", "user.email", "t@t")
-        self.git("config", "user.name", "t")
-        self.folder = self.wt / ".scratch" / "s1" / "issues" / "01-x"
+        self.folder = self.home / "tasks" / "ticket-01-x"   # the ticket file's path minus .md
         (self.folder / "img").mkdir(parents=True)
-        (self.folder.parent / "01-x.md").write_text("# 01\n", encoding="utf-8")
 
     def commit(self, body, image=True):
+        """Writes the evidence (it is not committed any more); returns the sha the HANDIN names."""
         if image:
             (self.folder / "img" / "a.png").write_bytes(b"png")
         (self.folder / "evidence.md").write_text(body, encoding="utf-8")
-        self.git("add", "-A")
-        self.git("commit", "-qm", "c")
-        return self.git("rev-parse", "HEAD")
+        return self.SHA
 
     def handin(self, sha, **kw):
         txt = "HANDIN 01: branch squad/sq/s1/dev, commit %s" % sha
@@ -355,13 +345,6 @@ class NoQaEvidence(Base):
         self.assertEqual(self.word(), "in progress")  # never `checking, 0 of 0`
         self.assertIn("W9", squadtask.hook_output(w))
 
-    def test_head_not_the_handed_in_sha_is_w9_not_checked(self):
-        old = self.commit("![a](img/a.png)\n")
-        self.commit("![a](img/a.png)\nmore\n")
-        w = self.handin(old)
-        self.assertTrue(any("W9 evidence check failed: not checked" in x for x in w))
-        self.assertNotIn("pass", [x["ev"] for x in self.events()])
-
     def test_gate_refuses_a_handin_whose_evidence_check_fails(self):  # EVID-0: the 13 evidence-only returns
         bad = self.commit("![a](img/gone.png)\n", image=False)
         why = squadtask.handin_gate(self.home, "HANDIN 01: branch squad/sq/s1/dev, commit %s" % bad)
@@ -371,27 +354,15 @@ class NoQaEvidence(Base):
         self.assertIsNone(squadtask.handin_gate(self.home, "HANDIN 01: branch squad/sq/s1/dev, commit %s" % good))
 
     def test_gate_lets_a_check_that_could_not_run_through(self):  # never wedge a Developer on tooling
-        old = self.commit("![a](img/gone.png)\n", image=False)
-        self.commit("![a](img/a.png)\n")
-        self.assertIsNone(squadtask.handin_gate(self.home, "HANDIN 01: branch squad/sq/s1/dev, commit %s" % old))
-
-    def test_gate_checks_an_evidence_handin_against_the_code_sha(self):  # --base: a change outside the evidence folder
-        code = self.commit("![a](img/a.png)\n")
-        self.handin(code)
-        (self.wt / "stray.txt").write_text("x", encoding="utf-8")
-        self.git("add", "-A")
-        self.git("commit", "-qm", "e")
-        ev = self.git("rev-parse", "HEAD")
-        why = squadtask.handin_gate(self.home, "HANDIN 01: branch squad/sq/s1/dev, evidence sha %s" % ev)
-        self.assertIn("refused [EVID-0]", why)
+        shutil.rmtree(self.home / "tasks")   # no ticket file: the check cannot run
+        self.assertIsNone(squadtask.handin_gate(self.home, "HANDIN 01: branch squad/sq/s1/dev, commit %s" % self.SHA))
 
     def test_gate_hook_denies_the_send_message(self):
         bad = self.commit("![a](img/gone.png)\n", image=False)
         payload = {"tool_name": "SendMessage", "tool_input": {"to": "qaw", "message": "HANDIN 01: branch squad/sq/s1/dev, commit %s" % bad}}
-        code = "import squadtask,runpy,sys; squadtask.squadtickets._repo_of=lambda h: __import__('pathlib').Path(%r); " \
-               "sys.argv=['g']; runpy.run_path(%r, run_name='__main__')" % (str(self.repo), str(BIN / "squad-handin-gate"))
+        code = "import runpy,sys; sys.argv=['g']; runpy.run_path(%r, run_name='__main__')" % str(BIN / "squad-handin-gate")
         r = subprocess.run([sys.executable, "-c", code], input=json.dumps(payload), capture_output=True, text=True,
-                           env=dict(os.environ, SCOPE_DIR=str(self.home), PYTHONPATH=str(BIN)), cwd=str(self.wt))
+                           env=dict(os.environ, SCOPE_DIR=str(self.home), PYTHONPATH=str(BIN)))
         out = json.loads(r.stdout)["hookSpecificOutput"]
         self.assertEqual((out["hookEventName"], out["permissionDecision"]), ("PreToolUse", "deny"))
 

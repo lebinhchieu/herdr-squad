@@ -34,7 +34,7 @@ class FixtureGivens(unittest.TestCase):
         self.assertTrue((self.fx.other_squad / "scopes").is_dir())
 
     def test_T02_AC2_every_stage_has_a_task(self):
-        tickets = {p.name[:2] for p in (self.fx.repo / ".scratch/checkout-tasks/issues").glob("*.md")}
+        tickets = {p.name[:2] for p in (self.fx.scope / "tasks").glob("*.md")}
         self.assertEqual(tickets, {"0%d" % i for i in range(1, 10)})
         text = (self.fx.scope / "messages.jsonl").read_text(encoding="utf-8")
         recs = [json.loads(line) for line in text.splitlines()]
@@ -43,7 +43,7 @@ class FixtureGivens(unittest.TestCase):
         self.assertTrue(by("BLOCKED", "04"))
         self.assertEqual(len(by("PASS", "05")), 1)                              # 1 of 2 PASS
         self.assertEqual(len(by("PASS", "06")), 2)
-        self.assertFalse(list((self.fx.repo / ".scratch").glob("*/issues/*REV*")))  # REV-8: a token, no ticket
+        self.assertFalse(list((self.fx.scope / "tasks").glob("*REV*")))  # REV-8: a token, no ticket
         self.assertTrue(by("HANDIN", "REV-8"))
         self.assertNotIn("{{sha:", text)
         branch = lambda n: "squad/fix/checkout/fix-dev-" + n  # noqa: E731

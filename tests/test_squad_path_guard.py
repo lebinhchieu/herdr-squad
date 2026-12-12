@@ -47,7 +47,7 @@ class GuardTest(unittest.TestCase):
         for role in ROLES:
             with self.subTest(role=role):
                 msg = self.decide(self.root / ".scratch" / "x" / "spec.md", role)
-                self.assertEqual(msg, f"draft it in {self.scope}/tasks/; a Developer task commits it [FILE-11]")
+                self.assertEqual(msg, f"write it in {self.scope}/tasks/ [FILE-11]")
 
     def test_squad_folder_is_allowed_for_every_role(self):
         for role in ROLES:

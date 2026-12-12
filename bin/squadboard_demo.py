@@ -23,7 +23,6 @@ if str(BIN) not in sys.path:
     sys.path.insert(0, str(BIN))
 TESTS = BIN.parent / "tests"
 GOAL, SOURCE, TARGET = "alpha", "checkout", "alpha-api"  # open on GOAL; TARGET gets the content of SOURCE
-TICKETS_DIR = ("checkout-tasks", "alpha-api-tasks")
 ENV_DROP = ("SQUAD_DIR", "SQUAD_NAME", "SQUAD_SCOPE", "SQUAD_ROLE")
 REFUSED, ERROR = 2, 1
 GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
@@ -126,8 +125,7 @@ def extend(fx, now=None):
     _write(src / "roster.md", roster.replace("s-qab-missing", "s-qab"))
     _write(dst / "roster.md", _rename(roster).replace("| s-mgr |", "| s-mgr-api |").replace("| s-qaw |", "| s-qaw-api |")
            .replace("s-qab-missing", "s-qab-api"))
-    _write(dst / "scope.md", _read(dst / "scope.md").replace("\n## Constraints", "tickets: %s\n\n## Constraints" % TICKETS_DIR[1], 1))
-    shutil.copytree(repo / ".scratch" / TICKETS_DIR[0], repo / ".scratch" / TICKETS_DIR[1], dirs_exist_ok=True)
+    shutil.copytree(src / "tasks", dst / "tasks", dirs_exist_ok=True)   # the target scope has the source scope's tickets
     for s in (SOURCE, TARGET):  # something of every kind for the Files panel
         h = scopes / s
         for rel, body in (("ui-design/design-v1.md", "# Design v1\nSample design note.\n"),
@@ -138,10 +136,8 @@ def extend(fx, now=None):
     _write(squad / "goals" / GOAL / "shared" / "notes.md", "# Notes\nSample shared notes of the goal.\n")
     stamp = (now - timedelta(minutes=20)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
     for s in ("alpha-ui", "alpha-docs", "alpha-qa"):  # the other scopes of the goal: one ticket and one message each
-        h, tdir = scopes / s, repo / ".scratch" / (s + "-tasks")
-        shutil.copytree(repo / ".scratch" / TICKETS_DIR[0] / "issues", tdir / "issues", ignore=lambda d, names: [n for n in names if not n.startswith("02-")],
-                        dirs_exist_ok=True)
-        _write(h / "scope.md", _read(h / "scope.md").replace("\n## Constraints", "tickets: %s\n\n## Constraints" % tdir.name, 1))
+        h = scopes / s
+        shutil.copytree(src / "tasks", h / "tasks", ignore=lambda d, names: [n for n in names if not n.startswith("02-")], dirs_exist_ok=True)
         rec = {"ts": stamp, "msg_id": "d-" + s, "from": "fix-mgr-" + s, "to": "fix-dev-02", "type": "STATUS", "task": "02",
                "text": "STATUS 02: start", "iteration": 1}
         _write(h / "messages.jsonl", json.dumps(rec) + "\n")

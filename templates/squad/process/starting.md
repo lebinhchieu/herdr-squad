@@ -179,7 +179,7 @@ topic: start
 roles: manager
 topic: starting
 
-- Scope Manager: write the first goal row from the brief ([START-19b]). Read the brief, propose the team ([SIZE-1]) with its signals, write the confirmed `team:` into `scope.md` (plus `tickets: <feature-slug>`), create `iterations/1.md` with the iteration goal and the plan, and ask the PO to confirm the team and plan before you spawn anyone. When unsure, add the role.
+- Scope Manager: write the first goal row from the brief ([START-19b]). Read the brief, propose the team ([SIZE-1]) with its signals, write the confirmed `team:` into `scope.md`, create `iterations/1.md` with the iteration goal and the plan, and ask the PO to confirm the team and plan before you spawn anyone. When unsure, add the role.
 - Goal Manager: write the first goal row from the brief ([START-19b]). Split the brief into scopes. Write them into `goal.md` in order, with what each depends on. Propose each scope's team too. Ask the PO to confirm the split, then start the scopes whose dependencies are passed ([GOAL-1]).
 
 ## START-19b Goals file

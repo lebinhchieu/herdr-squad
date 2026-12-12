@@ -169,7 +169,7 @@ Check that each task in the Manager's plan fits one Developer session, has clear
 roles: team-lead
 topic: lifecycle
 
-Write each `tasks/<id>.md` from the Manager's plan, in the plan's order and with its dependencies, owner and state. Mark which tasks are ready in parallel; migration and cross-repo tasks follow the deploy order in their task or decisions file ([LC-13]).
+Write each `tasks/<id>.md` from the Manager's plan, in the plan's order and with its dependencies, owner, state, `Duties:` and `Files:` (`squad-spawn --task` stops without them). Mark which tasks are ready in parallel; migration and cross-repo tasks follow the deploy order in their task or decisions file ([LC-13]).
 
 ## LC-17 Track delivery
 roles: team-lead
@@ -218,7 +218,7 @@ roles: team-lead
 when: handin-target = qas
 topic: lifecycle
 
-Keep the Developer until both checkers sent `PASS` and its evidence commit is in. Run `squad-evidence check <folder>` on the final sha; only on exit 0 retire it and record `STATUS <task>: passed`, quoting the exit code and sha.
+Keep the Developer until both checkers sent `PASS` and its evidence is assembled. Run `squad-evidence check <folder>`; only on exit 0 retire it and record `STATUS <task>: passed`, quoting the exit code and the passed sha.
 
 ## LC-20e Passed, Team Lead alone
 roles: dev

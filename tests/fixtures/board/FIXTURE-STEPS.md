@@ -13,16 +13,16 @@ Board flags used below (`--squad`, `--no-open`, `--port`, `--herdr-json FILE`) a
 | 3 goals; `alpha` has 4 scopes | `goals/{alpha,beta,gamma}`, scopes with `goal:` in `scopes/` |
 | 6 lone open scopes | `scopes/`: `checkout`, `search`, `questions`, `parked`, `broken-parked`, the long-name scope |
 | 20 done scopes | `scopes/_done/` (`closed-release` has `report/data.json`); `done-02/scope.md` is made CRLF by the copy helper on purpose (a tracked CRLF file would fail `test_windows_safe`) |
-| Tasks in every stage | scope `checkout`, tickets 01-09 in `repo/.scratch/checkout-tasks/issues/` |
+| Tasks in every stage | scope `checkout`, tickets 01-09 in `scopes/checkout/tasks/` |
 | Ticket id with no ticket | message with task `REV-8` in `checkout/messages.jsonl` |
 | Open question / answered question | `scopes/questions` (E1 open, E2 answered) |
 | Parked / broken `open-questions.md` | `scopes/parked`, `scopes/broken-parked` |
-| Missing source | `scopes/search` has no `messages.jsonl` and no `escalations.md`; ticket folder `.scratch/search` has no `tickets:` line |
+| Missing source | `scopes/search` has no `messages.jsonl` and no `escalations.md` (it has two tickets in `tasks/`) |
 | Transcripts | `claude-config/projects/-fixture-repo/`: manager has a night (11.5 h gap ended by a human record, 11.2 h gap ended by a `system` record); `fix-dev-02` has a 30 min gap across the US DST change 2026-11-01 06:00Z |
 | Missing transcript | `fix-qab-checkout` has a session id and no file |
 | Herdr | `herdr/agents.json` (blocked `fix-dev-02`, working, idle, one agent of `other`; `fix-dev-03` retired = not listed); `herdr/not-running.json` |
 
-Task stages in `checkout`: 01 todo, unassigned (no owner in roster) · 02 in progress · 03 returned, 3 FAIL · 04 blocked · 05 checking, 1 of 2 PASS (handed in 40 min before the fixture clock, waiting on QA blackbox) · 06 ready for review (both PASS, branch tip = passed sha, unmerged) · 07 sha changed after PASS (branch has a later commit) · 08 merged · 09 done (ticket `Status: done`). `scope.md` of `checkout` has `tickets: checkout-tasks`.
+Task stages in `checkout`: 01 todo, unassigned (no owner in roster) · 02 in progress · 03 returned, 3 FAIL · 04 blocked · 05 checking, 1 of 2 PASS (handed in 40 min before the fixture clock, waiting on QA blackbox) · 06 ready for review (both PASS, branch tip = passed sha, unmerged) · 07 sha changed after PASS (branch has a later commit) · 08 merged · 09 done (ticket `Status: done`).
 Branches `squad/fix/checkout/fix-dev-NN` are built in the copy (a fixture folder cannot hold a `.git`); the commit ids go into `messages.jsonl`.
 
 ## Where each format comes from (real files, REV-4)

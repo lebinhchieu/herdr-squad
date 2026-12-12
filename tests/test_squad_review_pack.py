@@ -25,12 +25,10 @@ class ReviewPack(unittest.TestCase):
         root = Path(self.tmp.name)
         self.repo, self.scope = root / "repo", root / "scope"
         (self.scope / "tasks").mkdir(parents=True)
-        (self.scope / "scope.md").write_text("tickets: feat\n", encoding="utf-8")
+        (self.scope / "tasks" / "07-fake.md").write_text(TICKET, encoding="utf-8")   # the ticket is the scope's own file
         self.repo.mkdir()
         self.g("init", "-q", "-b", "main")
-        iss = self.repo / ".scratch" / "feat" / "issues"
-        iss.mkdir(parents=True)
-        (iss / "07-fake.md").write_text(TICKET, encoding="utf-8")
+        (self.repo / "base.txt").write_text("base\n", encoding="utf-8")
         self.g("add", "-A")
         self.g("commit", "-q", "-m", "base")
         self.g("checkout", "-q", "-b", "work")
@@ -64,7 +62,7 @@ class ReviewPack(unittest.TestCase):
         self.assertIn("MARKER_TECH_AC", pack)
         self.assertIn("MARKER_DIFF_3", pack)
         self.assertIn("python3 -m unittest test_fake", pack)
-        self.assertIn(".scratch/feat/issues/07-fake/evidence.md", pack)
+        self.assertIn("scope/tasks/07-fake/evidence.md", pack)   # the ticket path minus .md
         self.assertIn("sha: " + self.g("rev-parse", "HEAD"), pack)
 
     def test_blackbox_pack_is_blind(self):  # AC2, T4
@@ -100,16 +98,11 @@ class ReviewPack(unittest.TestCase):
             self.assertNotIn("Traceback", err)
         self.assertEqual(self.files(), before)
 
-    def test_draft_in_scope_tasks_is_the_fallback(self):  # T5
-        self.g("rm", "-q", "-r", ".scratch")
-        self.g("commit", "-q", "-m", "drop tickets")
-        (self.scope / "tasks" / "07-fake.md").write_text(TICKET, encoding="utf-8")
+    def test_a_notes_file_next_to_the_ticket_is_not_the_ticket(self):  # T5
         (self.scope / "tasks" / "07-design-notes.md").write_text("# notes\nno AC here\n", encoding="utf-8")  # sorts first
         code, out, err = self.run_tool("07", "--base", "main")
         self.assertEqual(code, 0, err)
-        pack = (self.scope / "evidence/07/pack.md").read_text(encoding="utf-8")
-        self.assertIn("ticket not committed yet", pack)
-        self.assertIn("MARKER_TECH_AC", pack)
+        self.assertIn("MARKER_TECH_AC", (self.scope / "evidence/07/pack.md").read_text(encoding="utf-8"))
 
     def test_integration_pack_comes_from_its_draft(self):  # ticket 12
         (self.scope / "tasks" / "integration.md").write_text(TICKET, encoding="utf-8")
@@ -119,8 +112,7 @@ class ReviewPack(unittest.TestCase):
         self.assertEqual(self.run_tool("SQ-10", "--base", "main")[0], 2)
 
     def test_ticket_without_technical_ac(self):  # T6 shape
-        (self.repo / ".scratch/feat/issues/07-fake.md").write_text("# 07: x\n\n## Business AC\n1. do it\n", encoding="utf-8")
-        self.g("commit", "-q", "-am", "no tech")
+        (self.scope / "tasks" / "07-fake.md").write_text("# 07: x\n\n## Business AC\n1. do it\n", encoding="utf-8")
         self.assertEqual(self.run_tool("07")[0], 0)
         self.assertIn("(none yet)", (self.scope / "evidence/07/pack.md").read_text(encoding="utf-8"))
 

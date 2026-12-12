@@ -244,8 +244,8 @@ The step after build and verify where the Manager collects friction. The Process
 _Avoid_: retrospective meeting
 
 **Task**:
-One piece of work for one Developer. It moves ready → building → handed in → checking → passed or returned, and a passed task is merged.
-_Avoid_: ticket (a ticket lives in the project's own tracker), story
+One piece of work for one Developer. It moves ready → building → handed in → checking → passed or returned, and a passed task is merged. Its ticket is the file `$SCOPE_DIR/tasks/<id>.md`, the one copy (ADR 0044). A project tracker such as Jira is a mirror the project's own rules keep up to date, never a second source.
+_Avoid_: story
 
 **AC**:
 Acceptance criteria a task must pass. **Business AC** is agreed by the BA and QA blackbox; **technical AC** by the Tech Lead and QA whitebox.
@@ -274,18 +274,11 @@ A file that proves a task works, such as a QA report or a Developer's run output
 _Avoid_: proof, report
 
 **Evidence folder**:
-The folder `<ticket path minus .md>/` next to a ticket (old `<stem>.evidence/` folders stay readable), holding `evidence.md` (the one file the PO reads) and `img/`. The reviewers' working files (`qa-w.md`, `qa-b.md`, `tl-review.md`) and suite receipts stay in `$SCOPE_DIR/evidence/<task>/`. A ticket never has two evidence folders. After the passed sha only `evidence.md` and `img/` may change (`squad-evidence check --base`); legacy `*.evidence/` folders keep the old any-file rule.
+The folder `$SCOPE_DIR/tasks/<id>/` next to a ticket (the ticket path minus `.md`), holding `evidence.md` (the one file the PO reads) and `img/`. It is in the scope folder, not on the Developer's branch. The reviewers' working files (`qa-w.md`, `qa-b.md`, `tl-review.md`) and suite receipts stay in `$SCOPE_DIR/evidence/<task>/`. A ticket never has two evidence folders.
 _Avoid_: evidence dir, proof folder
-
-**Evidence sha**:
-The commit where the Developer assembled the reviewers' files into `evidence.md` after every checker passed; its diff to the passed sha touches only evidence folders, and the Manager may merge it as the passed sha.
 
 **Check table**:
 `evidence/<NN>/checks.md` in the scope folder: one row per AC, columns Dev, QA whitebox and QA blackbox. Each role fills only its own column, with a command and its result, never code. `squad-evidence checks <file>` checks the table; once `## Checks` is in `evidence.md`, `squad-evidence check` also requires every QA cell (`-` is allowed).
-
-**Origin tag**:
-Where a ticket row on the board came from: `main`, `branch` (a Developer or scope branch not yet merged) or `draft` (`tasks/NN-ticket.md`). Main beats a draft; a branch already merged into main is ignored. Not the HTTP `Origin` header of the write routes.
-_Avoid_: source, status
 
 **Plan fields**:
 Three plain lines of a task file the plan panel reads: `Aim:` (one line, at most 60 characters, no bare IDs), `Estimate:` (`30m`, `1h 30m`) and `Depends on:`. A missing field shows `–` and never blocks work ([START-19c]).

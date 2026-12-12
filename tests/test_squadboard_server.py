@@ -304,7 +304,7 @@ class ServerTest(Base):
         self.assertIn("text/plain", h["Content-Type"])
         code, h, _ = q("scopes/alpha/page.html")  # relative to the squad folder
         self.assertEqual((code, h["Content-Security-Policy"]), (200, "sandbox"))
-        self.assertEqual(q(self.repo / ".scratch" / "f" / "spec.md")[0], 200)
+        self.assertEqual(q(self.repo / ".scratch" / "f" / "spec.md")[0], 403)  # the project's .scratch is no longer a file root
         self.assertEqual(q(outside)[0], 403)
         self.assertEqual(q(self.squad / "scopes" / ".." / ".." / ".." / ".." / "secret.txt")[0], 403)
         self.assertEqual(q("/etc/passwd")[0], 403)
@@ -341,7 +341,7 @@ class ServerTest(Base):
         self.assertEqual((code, h["Content-Type"], h["Content-Security-Policy"]), (200, "image/svg+xml", "sandbox"))
         self.assertEqual(q(base / "img" / "n.txt")[0], 400)
         self.assertEqual(q(other)[0], 403)                      # a file outside base
-        self.assertEqual(q(base / "img" / "a.png", self.squad.parent)[0], 403)   # base outside the squad and .scratch
+        self.assertEqual(q(base / "img" / "a.png", self.squad.parent)[0], 403)   # base outside the squad
         if link:
             self.assertEqual(q(link)[0], 403)                   # a symlink that resolves outside base
         self.assertEqual(get(srv + "/api/file?path=" + urllib.request.quote(str(base / "img" / "a.png"), safe=""))[0], 200)   # no img=1: as before

@@ -33,7 +33,6 @@ class Base(unittest.TestCase):
         self.fx = bf.copy_fixture(git=False)
         self.squad = squadboard.Squad(self.fx.squad, "fix")
         self.home = self.squad.find("scope", "checkout")
-        self.scratch = self.squad.repo_root / ".scratch" / "checkout"
         h = self.home
         put(h / "tasks" / "features.md")
         put(h / "tasks" / "03-x.md")
@@ -44,7 +43,7 @@ class Base(unittest.TestCase):
         put(h / "evidence" / "03" / "qa-w.md")
         put(h / "roles" / "fix-dev-03.notes.md")   # not listed
         put(h / "inbox.jsonl", "{}\n")             # not listed
-        put(self.scratch / "issues" / "03-x" / "evidence.md")
+        put(h / "tasks" / "03-x" / "evidence.md")
         put(self.squad.path / "adr" / "0001.md")   # an ADR is not listed
 
     def tearDown(self):
@@ -67,14 +66,14 @@ class Reader(Base):
         self.assertEqual(got["tasks/03-x.md"], "ticket")
         self.assertEqual(got["ui-design/design-v5.md"], "design")
         self.assertEqual(got["evidence/03/qa-w.md"], "evidence")
-        self.assertEqual(got[".scratch/checkout/issues/03-x/evidence.md"], "evidence")
+        self.assertEqual(got["tasks/03-x/evidence.md"], "evidence")
         self.assertEqual(got["escalations.md"], "answer")
         for bad in ("inbox.jsonl", "messages.jsonl", "roles/fix-dev-03.notes.md", "ui-design/img/shot.png"):
             self.assertNotIn(bad, got)
         self.assertFalse([n for n in got if "adr" in n])
         fol = r["data"]["folders"]  # T29.AC1: a separate list, not in rows
-        self.assertEqual([x["name"] for x in fol], [".scratch", "fix"])
-        self.assertEqual([x["what"] for x in fol], ["Repo tickets folder", "Squad folder"])
+        self.assertEqual([x["name"] for x in fol], ["fix"])
+        self.assertEqual([x["what"] for x in fol], ["Squad folder"])
         self.assertTrue(all(x["kind"] == "folder" and set(x) == ROW | {"abs"} for x in fol))
         self.assertFalse([x for x in rows if x["kind"] == "folder"])
         for x in rows:  # a listed path is the one /api/file takes
@@ -128,18 +127,15 @@ class Reader(Base):
         gone = dict(self.sel(), home=self.home / "nope")
         self.assertEqual(sf.read(gone), {"data": None, "quality": "unknown", "unknown": ["files"]})
 
-    def test_T29_AC4_AC5_AC9_TA4_TA5_ticket_rows_of_this_scope_only_with_title_and_each_file_once(self):
-        mine = self.squad.repo_root / ".scratch" / "checkout-tasks"  # the fixture scope.md declares `tickets: checkout-tasks`
-        put(mine / "issues" / "10-a.md", "# 10 First ticket\nStatus: ready\n")
-        put(mine / "spec.md", "# Spec\n")
-        put(self.squad.repo_root / ".scratch" / "other" / "issues" / "01-z.md", "# Z\n")
+    def test_T29_AC4_AC5_TA4_TA5_ticket_rows_of_this_scope_only_with_title_and_each_file_once(self):
+        put(self.home / "tasks" / "10-a.md", "# 10 First ticket\nStatus: ready\n")
+        put(self.squad.find("scope", "closed-release") / "tasks" / "01-z.md", "# Z\n")
         put(self.home / "tasks" / "03-x.md", "# 03 Plan ticket\n")
         rows = sf.read(self.sel())["data"]["rows"]
         by = {r["name"]: r for r in rows}
-        self.assertEqual(by[".scratch/checkout-tasks/issues/10-a.md"]["kind"], "ticket")  # AC4
-        self.assertEqual(by[".scratch/checkout-tasks/issues/10-a.md"]["what"], "First ticket")  # AC11 title
-        self.assertEqual(by[".scratch/checkout-tasks/spec.md"]["kind"], "ticket")  # AC9
-        self.assertFalse([n for n in by if "/other/" in n])  # AC5
+        self.assertEqual(by["tasks/10-a.md"]["kind"], "ticket")  # AC4
+        self.assertEqual(by["tasks/10-a.md"]["what"], "First ticket")  # AC11 title
+        self.assertFalse([n for n in by if "01-z" in n])  # AC5: another scope's ticket
         paths = [r["path"] for r in rows]
         self.assertEqual(len(paths), len(set(paths)))  # TA5: one row per file
 
@@ -149,36 +145,21 @@ class Reader(Base):
         rows = {r["name"]: r for r in sf.read(self.sel(name="closed-release"))["data"]["rows"]}
         self.assertEqual((rows["tasks/01.md"]["kind"], rows["tasks/01.md"]["what"]), ("ticket", "Repro: a pane"))
 
-    def test_T29_AC6_AC3_TA3_folders_quiet_when_scratch_missing_or_linked_out_and_cap_holds(self):
-        import shutil
-        sc = self.squad.repo_root / ".scratch"
-        out = Path(tempfile.mkdtemp(prefix="board-out-"))
-        try:
-            shutil.rmtree(sc)
-            self.assertEqual([f["name"] for f in sf.read(self.sel())["data"]["folders"]], ["fix"])  # no .scratch: one row, no error
-            try:
-                sc.symlink_to(out, target_is_directory=True)
-            except (OSError, NotImplementedError):
-                self.skipTest("symlinks cannot be created here")
-            self.assertEqual([f["name"] for f in sf.read(self.sel())["data"]["folders"]], ["fix"])  # link out: no row
-            sc.unlink()
-            sc.mkdir()
-            with mock.patch.object(sf, "MAX_ROWS", 3):
-                d = sf.read(self.sel())["data"]
-            self.assertEqual([f["name"] for f in d["folders"]], [".scratch", "fix"])  # not counted in the cap
-        finally:
-            out.rmdir()
+    def test_T29_AC6_the_squad_folder_row_is_not_counted_in_the_cap(self):
+        with mock.patch.object(sf, "MAX_ROWS", 3):
+            d = sf.read(self.sel())["data"]
+        self.assertEqual(([f["name"] for f in d["folders"]], len(d["rows"])), (["fix"], 3))
 
-    def test_T29_TA1_TA2_both_views_have_two_folder_rows_equal_to_the_real_folders_and_an_empty_scope_still_shows_them(self):
+    def test_T29_TA1_TA2_both_views_have_the_squad_folder_row_equal_to_the_real_folder_and_an_empty_scope_still_shows_it(self):
         for kind, name in (("scope", "checkout"), ("goal", "alpha")):
             fol = sf.read(self.sel(kind, name))["data"]["folders"]
-            self.assertEqual([f["name"] for f in fol], [".scratch", "fix"])
-            for f, real in zip(fol, (self.squad.repo_root / ".scratch", self.squad.path)):
-                self.assertEqual((f["abs"], f["mtime"]), (str(real.resolve()), int(os.stat(real).st_mtime)))
+            self.assertEqual([f["name"] for f in fol], ["fix"])
+            real = self.squad.path
+            self.assertEqual((fol[0]["abs"], fol[0]["mtime"]), (str(real.resolve()), int(os.stat(real).st_mtime)))
         empty = self.squad.path / "scopes" / "empty"  # a scope with no files at all
         empty.mkdir()
         d = sf.read(dict(self.sel(), name="empty", home=empty))["data"]
-        self.assertEqual((len(d["folders"]), d["rows"], d["files_seen"], d["truncated"]), (2, [], 0, False))
+        self.assertEqual((len(d["folders"]), d["rows"], d["files_seen"], d["truncated"]), (1, [], 0, False))
 
     def test_T30_TA3_wsl_distro_set_and_unset(self):
         from unittest import mock

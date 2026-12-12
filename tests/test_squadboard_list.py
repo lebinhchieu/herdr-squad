@@ -132,7 +132,7 @@ class PickerTests(Base):
 
     def test_T03_task_events_feed_tasks_done_and_stuck(self):
         """A `merged` event counts its ticket as done; an open `blocked` event counts it as stuck (design s6)."""
-        store = self.fx.squad / "task-events" / "checkout-tasks.jsonl"
+        store = self.fx.squad / "task-events" / "checkout.jsonl"
         base = L.read(self.sel("scope", "checkout"))["data"]["scope"]
         ev = lambda n, ev: json.dumps({"v": 1, "ts": "2026-11-04T09:00:00.000Z", "task": n, "ev": ev, "by": "d", "scope": "checkout", "why": "x"})
         store.parent.mkdir(exist_ok=True)

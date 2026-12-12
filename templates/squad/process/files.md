@@ -34,7 +34,7 @@ Your folder is `$SCOPE_DIR` (`$GOAL_DIR` for the goal Manager); your roster, not
 roles: manager, ba, team-lead, tech-lead
 topic: structure
 
-- `project.md` says where things live (requirements, AC, decisions, tickets, repos, test commands); use those files, never copy them into the squad folder.
+- `project.md` says where things live (requirements, AC, decisions, repos, test commands); use those files, never copy them into the squad folder.
 - Scope files live in `scopes/<scope>/`. The goal folder holds `goal.md`, `shared/`, and the goal Manager's own `roster.md`, `escalations.md`, `roles/` and `messages.jsonl`.
 
 ## FILE-4 Editing structured files
@@ -79,7 +79,7 @@ topic: files
 | File | Owner | Holds |
 |---|---|---|
 | `iterations/<n>.md`, `iterations/<n>.log.md` | Manager | Goal, plan, status, retro, check-in, at most 80 lines; per-ticket event log (nobody reads it at start) |
-| `tasks/<id>.md` | Team Lead (from the Manager's plan); the Developer for its design notes when no Tech Lead is on the team | Task state, if the project has no ticket files |
+| `tasks/<id>.md` or `tasks/<id>-<slug>.md` | Team Lead (from the Manager's plan); the Developer for its design notes when no Tech Lead is on the team | The ticket, the one copy: state, AC, `Status:`. A project tracker is a mirror the project's rules keep; never a second source or a copy |
 
 ## FILE-8 Pod summary file
 roles: team-lead, manager
@@ -94,7 +94,7 @@ topic: files
 
 | File | Owner | Holds |
 |---|---|---|
-| `<ticket path minus .md>/` | Developer | `evidence.md`, the one file the PO reads; `img/` holds its screenshots |
+| `tasks/<id>/` | Developer | `evidence.md`, the one file the PO reads; `img/` holds its screenshots. Not on the branch |
 | `evidence/<task>/` | The reviewers | Their working files `qa-w.md`, `qa-b.md`, `tl-review.md` and suite receipts; the PO never needs it |
 | `ui-design/<task>.md` | Designer | One UI task's design (`.html` optional) |
 
@@ -113,4 +113,4 @@ topic: files
 roles: tech-lead, ba, team-lead, manager, qa-whitebox, qa-blackbox, designer, architect
 topic: files
 
-Every role except the Developer drafts tickets, specs and ADR text in `$SCOPE_DIR/tasks/`, never in the project root (a Developer worktree counts as root). The scope's first Developer task commits them to the paths `project.md` names; a later draft rides the next one. `squad-path-guard` refuses Write and Edit there, not a Bash redirect; `squad-close --scope` lists stray untracked files.
+Every role except the Developer writes tickets, specs and ADR text in `$SCOPE_DIR/tasks/`, never in the project root. A ticket stays there and is never copied; the first Developer task commits a spec or ADR text to the path `project.md` names. `squad-path-guard` refuses Write and Edit there, not a Bash redirect; `squad-close --scope` lists stray untracked files.

@@ -660,7 +660,7 @@ def payloads14():
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text(text, encoding="utf-8", newline="\n")
     day = datetime.datetime(2026, 11, 4, 1, 0, tzinfo=datetime.timezone.utc).timestamp()  # the page clock's day (start14), not the run's
-    for f in [squad, fx.repo / ".scratch"] + list(squad.rglob("*")) + list((fx.repo / ".scratch").rglob("*")):  # tickets live in repo/.scratch; folders show a time too
+    for f in [squad] + list(squad.rglob("*")):  # folders show a time too
         os.utime(f, (day, day))
     srv = squadboard.BoardServer(0, squadboard.find_squads([str(squad)]), {})
     srv.routes, _ = squadboard.load_routes()
@@ -1103,7 +1103,7 @@ const root=$('section[data-panel=tasks]');
 const heads=Array.from(root.querySelectorAll('th')).map(t=>t.textContent);
 const cells=Array.from(root.querySelectorAll('tr.r')[0].children).map(c=>c.textContent);
 const o={heads,cells,img:root.querySelectorAll('img').length,x:window.__x===undefined};
-d.rows=[];d.looked=['.scratch/checkout/issues','.claude/squads/s/scopes/checkout/tasks'];
+d.rows=[];d.looked=['.claude/squads/s/scopes/checkout/tasks'];
 await start12();await sleep(150);
 o.empty=$('section[data-panel=tasks]').textContent;
 out(o);""", "#/scope/checkout")
@@ -1111,7 +1111,7 @@ out(o);""", "#/scope/checkout")
         self.assertIn(".claude/squads/a/scopes/b/tasks/01.md", r["cells"])
         self.assertIn("<img src=x onerror=window.__x=1>", r["cells"])   # text, not markup (TU.3)
         self.assertEqual((r["img"], r["x"]), (0, True))
-        self.assertIn("No task files found. Looked in:.scratch/checkout/issues.claude/squads/s/scopes/checkout/tasks", r["empty"])
+        self.assertIn("No task files found. Looked in:.claude/squads/s/scopes/checkout/tasks", r["empty"])
         saved = {"version": 1, "saved_at": "2026-11-03T10:00:00Z", "choice": {"kind": "scope", "name": "checkout"}, "recent": [],
                  "panels": {}, "columns": {"tasks": ["id", "title", "stage"]}}   # a list saved before `where` existed
         r = run_page(PRE12 + r"""
@@ -1240,10 +1240,10 @@ st.querySelector('button').click();
 await sleep(100);
 const kept=!!panel.querySelector('[role=status]');
 await sleep(600);
-out({names:trs.slice(0,2).map(tr=>tr.querySelector('a').textContent),href:link.getAttribute('href'),title:link.title,pathLine:first.querySelector('.fpath').textContent,
+out({names:trs.slice(0,1).map(tr=>tr.querySelector('a').textContent),href:link.getAttribute('href'),title:link.title,pathLine:first.querySelector('.fpath').textContent,
  abs:link.dataset.abs,s1,written,kept,gone:!panel.querySelector('[role=status]'),tabs:tabs.length,blockedHref:!!blocked.querySelector('a'),blockedText:blocked.textContent,imgs:panel.querySelectorAll('img').length});
 """)
-        self.assertEqual(r["names"][0], ".scratch")
+        self.assertEqual(r["names"][0], "fix")
         self.assertTrue(r["href"].startswith("vscode://vscode-remote/wsl+Debian/"), r["href"])
         self.assertIn("opens in VS Code", r["title"])
         self.assertIn(r["abs"], r["title"])
@@ -1302,7 +1302,7 @@ Element.prototype.setAttribute=function(n,v){if(this.tagName==='IMG'&&n==='src')
 await start14();
 const panel=$('section[data-panel=files]');
 panel.addEventListener('click',e=>{if(e.target.closest('a'))e.preventDefault()});
-const tr=panel.querySelector('tr[data-open] a[data-abs$=".md"]').closest('tr');
+const tr=panel.querySelector('button[data-pv]').closest('tr');   /* the first ticket row */
 const rowAbs=tr.querySelector('a').dataset.abs;
 tr.querySelector('a').click();
 const afterRow=calls.filter(u=>u.startsWith('/api/file')).length;   /* the row click may POST /api/open (ticket 34), never /api/file */

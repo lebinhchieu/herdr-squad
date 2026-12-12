@@ -131,13 +131,14 @@ class RuleDutiesTest(unittest.TestCase):
 
     def test_dev_writes_evidence_md_with_inline_screenshots_and_assembles_it(self):
         dev = composed("dev", "S")
-        for needle in ("evidence.md", "img/", "squad-evidence add", "squad-evidence check", "evidence sha"):
+        for needle in ("evidence.md", "img/", "squad-evidence add", "squad-evidence check", "evidence ready"):
             self.assertIn(needle, dev + composed("dev", "M"))
 
-    def test_tech_lead_checks_evidence_md_and_the_evidence_sha(self):
+    def test_tech_lead_checks_evidence_md_when_the_developer_says_it_is_ready(self):
         tl = composed("tech-lead", "L")
         self.assertIn("squad-evidence check", tl)
-        self.assertIn("--base", tl)
+        self.assertIn("evidence ready", tl)
+        self.assertNotIn("--base", tl)
         self.assertIn("evidence.md", tl)
         for size in "SM":  # no Tech Lead below L: the Manager checks
             self.assertIn("squad-evidence check", composed("manager", size))

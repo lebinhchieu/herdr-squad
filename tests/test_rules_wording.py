@@ -192,7 +192,7 @@ class WordingBTest(unittest.TestCase):
 
     def test_when_keys(self):
         self.assertNotIn("qa-black", self.head("iterations.md", "ITER-3").split("\n\n")[0])
-        self.assertIn("[MRG-2]", self.head("review.md", "REV-14a"))
+        self.assertIn("diff check", self.head("review.md", "REV-14a"))
 
     def test_citations_and_small_items(self):
         for name, rid in (("iterations.md", "ITER-2"), ("iterations.md", "ITER-17"), ("core.md", "CORE-3")):
