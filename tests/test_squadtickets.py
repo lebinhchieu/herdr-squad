@@ -26,6 +26,17 @@ class FindTickets(unittest.TestCase):
     def tearDown(self):
         self.td.cleanup()
 
+    def test_a_design_file_or_a_file_without_status_and_ac_is_marked_no_ticket(self):
+        tk = self.home / "tasks"
+        (tk / "00-tech-design.md").write_text("# D\n\nStatus: ready\n", encoding="utf-8")
+        (tk / "03-t.md").write_text("# T\n\n## AC\n- x\n", encoding="utf-8")
+        (tk / "04-t.md").write_text("# T\n\nStatus: ready\n", encoding="utf-8")
+        rows = {r["id"]: r for r in sti.scope_tasks(self.home, git=False)["tasks"]}
+        self.assertIs(rows["00"].get("ticket"), False)
+        self.assertIs(rows["02"].get("ticket"), False)  # setUp: "no heading", no Status, no ## AC
+        self.assertNotIn("ticket", rows["03"])
+        self.assertNotIn("ticket", rows["04"])
+
     def test_finds_titles_and_dir(self):
         out, d = sti.find_tickets(self.c, ["01", "02-second"])
         self.assertEqual(out, {"01": "First thing", "02": "second"})
