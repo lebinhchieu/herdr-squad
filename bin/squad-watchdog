@@ -47,7 +47,9 @@ wording; with rows in goals.md and no open ticket the nudge names each open goal
 open goal (`goal <id> done`, or `goal <id> blocked: <reason>`; done when all its tickets passed); only the Manager writes goals.md.
 The Manager gets the nudge instead when the Team Lead is not in `herdr agent list` or its pane is `blocked`, and always the wake of a
 blocked Team Lead pane; the log line `route: ... -> <manager> (team lead absent|blocked)` says so. Nothing is sent into a
-`blocked` target pane (held, retried on a later pass). A goal home serves the goal Manager only, for the cold cache (its pass reads
+`blocked` target pane (held, retried on a later pass). The idle nudge and the blind note stay silent, held not dropped, while the
+Manager's pane is `blocked` or an open escalation's `Blocks:` names every waiting ticket; a `00-*` file or a numbered file with no `Status:`
+and no `## AC` is no ticket (ADR 0037, amendment 2026-12-16); one log line per spell says why. A goal home serves the goal Manager only, for the cold cache (its pass reads
 its own roster): it sends no 5 and 15 minute nudge (ADR 0037), the scopes' watchdogs wake their Team Leads; its blocked-pane wake covers
 only its own roster. One exception, the fallback (ADR 0037): when its own idle spell has lasted FALLBACK_MIN (20) minutes and a scope
 with a waiting ticket has sent no nudge since the spell began (read from that scope's watchdog.log), it sends ONE message per scope
@@ -118,6 +120,7 @@ from pathlib import Path
 
 PLUGIN = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PLUGIN / "bin"))
+import squadinbox  # noqa: E402
 import squadio  # noqa: E402
 import squadledger  # noqa: E402
 import squadboard_active as active  # noqa: E402
@@ -369,12 +372,49 @@ def scope_homes(home):
     return out
 
 
+def open_escalations(h):
+    """[{id, blocks}] of the unanswered `answer` items of the inbox at `h` (read only; an unreadable inbox is none)."""
+    try:
+        items = squadinbox.snapshot(str(h), False)["items"]
+    except Exception:
+        return []
+    return [{"id": i["id"], "blocks": i["blocks"]} for i in items if i["kind"] == "answer" and i["state"] == "open"]
+
+
+def names_task(blocks, task_id):
+    """The `Blocks:` text of an escalation names the task: one of its words (split on space , ; /, `#` and quotes cut) is that number."""
+    want = squadledger.key(task_id)
+    return any(squadledger.key(w.strip("#`'\"().:")) == want for w in re.split(r"[\s,;/]+", str(blocks or "")) if w)
+
+
+def escalation_holds(snap, scope=None):
+    """The id of an open escalation whose `Blocks:` names every waiting ticket (of `scope`, else of the home), else None
+    (ADR 0037, amended 2026-12-16). One that holds only some of them, or blocks nothing, leaves the nudge on. Goals recorded: None."""
+    if snap.get("goals"):
+        return None
+    wait = waiting_tickets(snap, scope)
+    esc = snap.get("esc") or {}
+    for e in [e for label in ([scope] if scope else list(esc)) for e in esc.get(label) or []]:
+        if wait and all(names_task(e["blocks"], t["id"]) for t in wait):
+            return e["id"]
+    return None
+
+
+def quiet_why(snap, manager, scope=None):
+    """Why the idle nudge stays silent now, or None: the Manager's pane is `blocked` (on Chieu), or an escalation holds all the
+    waiting work. Silent means held, not dropped: the nudge is still due once this clears."""
+    if manager and is_blocked(snap, manager, None):
+        return f"Manager {manager} is blocked (waiting on Chieu)"
+    eid = escalation_holds(snap, scope)
+    return f"escalation {eid} holds all waiting work" if eid else None
+
+
 def snapshot(home, herdr_json=None):
     """{ok, why, machine_working, agents: [{name, role, scope, owns, state}], tickets: [{scope, id, status}]}. state:
     working | idle | blocked | unknown (herdr gave a word we do not know) | gone (not in herdr) | retired (roster says so).
     One agent per name. machine_working: any agent of the whole herdr list (not only this squad) is working."""
     got, why = agents_mod.fetch({"ids": True, **({"herdr_json": herdr_json} if herdr_json else {})})
-    agents, tickets, seen = [], [], {}
+    agents, tickets, seen, esc = [], [], {}, {}
     names = set()
     for label, h in scope_homes(home):
         for r in active.roster_rows(h):
@@ -389,7 +429,10 @@ def snapshot(home, herdr_json=None):
                 state = got[r["name"]]["status"] if r["name"] in got else "gone"
             agents.append({"name": r["name"], "role": r["role"], "scope": label, "owns": r["owns"], "state": state})
         done = passed_keys(h)
+        esc[label] = open_escalations(h)
         for t in squadtickets.scope_tasks(h, git=False)["tasks"]:
+            if t.get("ticket") is False:
+                continue  # a design (`00-*`) or notes file: no work waits on it
             key = t.get("where") or (label, t["id"])  # scopes of a goal may share one ticket folder: one row per file
             if key in seen:
                 seen[key]["scopes"].append(label)
@@ -401,7 +444,7 @@ def snapshot(home, herdr_json=None):
     bg = {n: i["bg"] for n, i in (got or {}).items() if i["status"] == "idle" and i.get("bg")}  # whole herdr list
     goal_home = is_goal_home(home)
     return {"ok": got is not None, "why": why, "machine_working": machine, "bg": bg,
-            "herdr": {n: i["status"] for n, i in (got or {}).items()}, "list": got or {}, "agents": agents, "tickets": tickets,
+            "herdr": {n: i["status"] for n, i in (got or {}).items()}, "list": got or {}, "agents": agents, "tickets": tickets, "esc": esc,
             "goals": read_goals(home) or None, "own": home.name,  # None: no file or no row = no goals recorded
             "goal_home": goal_home, "scope_dirs": {l: str(h) for l, h in scope_homes(home)[1:]} if goal_home else {}}
 
@@ -493,7 +536,7 @@ def fallback_due(st, snap, now, last_nudge):
     done = list(sent.get("scopes") or []) if sent.get("since") == since else []
     due = []
     for label in snap.get("scope_dirs") or {}:
-        if label in done or not waiting_tickets(snap, label):
+        if label in done or not waiting_tickets(snap, label) or escalation_holds(snap, label):
             continue
         n = last_nudge(label)
         if n is None or n < since:
@@ -555,11 +598,11 @@ def decide(st, snap, now, sleep_enabled, sleep_after=SLEEP_AFTER_MIN * 60, bg_ma
     since = st.get("idle_since")
     if idle and since is None:
         since = st["idle_since"] = now
-        st["nudged"] = []
+        st["nudged"], st["quiet_logged"] = [], []
         events.append(("start", since))
     elif not idle and since is not None:
         events.append(("end", int((now - since) // 60)))
-        st["idle_since"], st["nudged"] = None, []
+        st["idle_since"], st["nudged"], st["quiet_logged"] = None, [], []
         since = None
     all_blocked = bool(snap.get("goals")) and bool(open_goals(snap)) and not active_goals(snap) and not working
     if all_blocked and not st.get("blocked_logged"):
@@ -1178,6 +1221,9 @@ def tick(home, manager, now=None, herdr_json=None, send=send, suspend_fn=None, t
             target, why = nudge_target(home, manager, team_lead, snap)
             if target is None:  # a goal home: no idle nudge, nothing to log
                 continue
+            if say_quiet(st, home, now, manager, snap, f"nudge {ev[1]} min"):  # held, not dropped: due again on the next pass
+                st["nudged"] = [m for m in st["nudged"] if m != ev[1]]
+                continue
             if why and is_blocked(snap, target, home):  # fallback into a blocked Manager pane: held, the key stays free
                 st["nudged"] = [m for m in st["nudged"] if m != ev[1]]
                 log(home, now, f"nudge {ev[1]} min held: {target} is blocked")
@@ -1203,6 +1249,9 @@ def tick(home, manager, now=None, herdr_json=None, send=send, suspend_fn=None, t
             log(home, now, text)
             target, why = nudge_target(home, manager, team_lead, snap)
             if target is None:
+                continue
+            if say_quiet(st, home, now, manager, snap, "blind"):
+                st["blind_logged"] = False
                 continue
             if is_blocked(snap, target, home):  # a prompt may be open: held, the flag stays free for the next pass
                 st["blind_logged"] = False
@@ -1259,11 +1308,30 @@ def tick(home, manager, now=None, herdr_json=None, send=send, suspend_fn=None, t
     return events
 
 
+def say_quiet(st, home, now, manager, snap, what, scope=None):
+    """True when the idle nudge `what` stays silent (`quiet_why`); writes ONE log line per spell and reason (state `quiet_logged`)."""
+    why = quiet_why(snap, manager, scope)
+    if why is None:
+        return False
+    key = f"{scope or ''}:{why}"
+    if key not in (st.get("quiet_logged") or []):
+        st["quiet_logged"] = (st.get("quiet_logged") or []) + [key]
+        log(home, now, f"{what} silent: {why}; sent once it clears and the team is still idle")
+    return True
+
+
 def fallback_pass(home, manager, snap, now, send, st):
     """Goal home only (ADR 0037, amended): send the fallback nudge to each scope `fallback_due` names. `st` is changed in place.
     A scope's Team Lead, else the goal Manager (one message for all such scopes); never into a `blocked` pane: held, retried later."""
+    if snap["ok"] and manager and is_blocked(snap, manager, home) and st.get("idle_since") is not None:
+        say_quiet(st, home, now, manager, snap, "fallback")  # the Manager is on Chieu: held; the scopes stay due
+        return
     new, due = fallback_due(st, snap, now, lambda label: scope_last_nudge(snap["scope_dirs"][label]))
     st.update(new)
+    if st.get("idle_since") is not None and now - st["idle_since"] >= FALLBACK_MIN * 60:
+        for label in snap.get("scope_dirs") or {}:
+            if waiting_tickets(snap, label) and escalation_holds(snap, label):
+                say_quiet(st, home, now, manager, snap, f"fallback {label}", label)
     if not due:
         return
     since = st["idle_since"]
