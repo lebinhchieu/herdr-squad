@@ -390,7 +390,7 @@ def names_task(blocks, task_id):
 def escalation_holds(snap, scope=None):
     """The id of an open escalation whose `Blocks:` names every waiting ticket (of `scope`, else of the home), else None
     (ADR 0037, amended 2026-12-16). One that holds only some of them, or blocks nothing, leaves the nudge on. Goals recorded: None."""
-    if snap.get("goals"):
+    if snap.get("goals") and scope is None:
         return None
     wait = waiting_tickets(snap, scope)
     esc = snap.get("esc") or {}
@@ -1246,12 +1246,12 @@ def tick(home, manager, now=None, herdr_json=None, send=send, suspend_fn=None, t
                 st["blind_logged"] = False
                 continue
             text = f"blind: {ev[1]} tickets, none with a status"
-            log(home, now, text)
             target, why = nudge_target(home, manager, team_lead, snap)
-            if target is None:
+            if target is not None and say_quiet(st, home, now, manager, snap, "blind"):
+                st["blind_logged"] = False  # held: no `blind:` line until it is sent or held for a blocked pane
                 continue
-            if say_quiet(st, home, now, manager, snap, "blind"):
-                st["blind_logged"] = False
+            log(home, now, text)
+            if target is None:
                 continue
             if is_blocked(snap, target, home):  # a prompt may be open: held, the flag stays free for the next pass
                 st["blind_logged"] = False
@@ -1323,7 +1323,8 @@ def say_quiet(st, home, now, manager, snap, what, scope=None):
 def fallback_pass(home, manager, snap, now, send, st):
     """Goal home only (ADR 0037, amended): send the fallback nudge to each scope `fallback_due` names. `st` is changed in place.
     A scope's Team Lead, else the goal Manager (one message for all such scopes); never into a `blocked` pane: held, retried later."""
-    if snap["ok"] and manager and is_blocked(snap, manager, home) and st.get("idle_since") is not None:
+    if (snap["ok"] and manager and is_blocked(snap, manager, home) and st.get("idle_since") is not None
+            and now - st["idle_since"] >= FALLBACK_MIN * 60 and any(waiting_tickets(snap, l) for l in snap.get("scope_dirs") or {})):
         say_quiet(st, home, now, manager, snap, "fallback")  # the Manager is on Chieu: held; the scopes stay due
         return
     new, due = fallback_due(st, snap, now, lambda label: scope_last_nudge(snap["scope_dirs"][label]))

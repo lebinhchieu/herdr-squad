@@ -1007,6 +1007,23 @@ class TeamLeadTest(unittest.TestCase):
         self.tick(18)
         self.assertEqual(len(self.nudges()), 2)
 
+    def test_02_the_blind_note_held_by_a_blocked_manager_logs_no_blind_line_each_pass(self):
+        (self.home / "tasks" / "03.md").write_text("# T\n\n## AC\n- x\n", encoding="utf-8")
+        self.up(t_mgr_s1="blocked")
+        for m in range(4):
+            self.tick(m)
+        self.assertEqual(self.log().count("blind:"), 0)
+        self.assertEqual(self.log().count("blind silent: Manager t-mgr-s1 is blocked"), 1)
+        self.up()
+        self.tick(4)
+        self.assertEqual([x for _m, x in self.sent if x.startswith("blind")], ["blind: 1 tickets, none with a status"])
+
+    def test_02_an_escalation_holds_a_scope_inside_a_goal_that_has_goals_recorded(self):
+        snap = {"goals": [("G1", "x", "in progress", "")], "tickets": [{"scope": "s1", "scopes": ["s1"], "id": "03", "status": "ready"}],
+                "esc": {"s1": [{"id": "E1", "blocks": "03"}]}}
+        self.assertIsNone(W.escalation_holds(snap))  # the goal home's own nudge: goals decide
+        self.assertEqual(W.escalation_holds(snap, "s1"), "E1")  # a scope's fallback: its tickets decide
+
     def test_ac3_a_blocked_developer_wakes_the_team_lead_and_a_blocked_team_lead_the_manager(self):
         self.tickets(t03="building")
         self.up(t_dev_s1="blocked")

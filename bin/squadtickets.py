@@ -18,7 +18,7 @@ from pathlib import Path
 SOURCES = ("scope", "plan")
 NUM_FILE = re.compile(r"^(\d+)(?:-.*)?\.md$")
 NOT_TASK = re.compile(r"\.(coach|summary)\.md$", re.I)   # notes next to a task, never a task
-AC_HEADING = re.compile(r"^#{1,6}[ \t]+AC\b", re.M)   # `## AC`: the mark of a ticket that has no `Status:` line
+AC_HEADING = re.compile(r"^#{1,6}[ \t]+(?:ACs?\b|Acceptance)", re.M)   # `## AC`: the mark of a ticket that has no `Status:` line
 TEXT_MAX = 256 * 1024   # read at most this many bytes of any ticket or plan file
 
 
