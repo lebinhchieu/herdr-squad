@@ -86,6 +86,60 @@ class DuplicateRoster(Base):
         self.assertEqual(d["scope"]["partial_reasons"].count("no_transcript:dev-y"), 1)
 
 
+class RetiredAgents(Base):
+    """An agent with a `spawn` row in usage-events.jsonl and no roster row still counts (a role edits the row out by hand)."""
+
+    def spawn(self, agent, sid, role="dev", raw=None):
+        with open(self.fx.home / "usage-events.jsonl", "a", encoding="utf-8") as f:
+            f.write(raw if raw is not None else json.dumps({"ts": "2026-10-01T09:00:00Z", "agent": agent, "role": role,
+                                                            "rule": "spawn", "scope": "sc", "session": sid}) + "\n")
+
+    def gone(self, agent="dev-gone", **kw):
+        """A session of `agent` written, its roster row edited out, its spawn logged."""
+        sid = self.fx.session(agent, [[peer(0), asst(10, usage={"output_tokens": 1000}), tool_result(25), system(30)]], role="dev", **kw)
+        self.fx.rows.pop()
+        self.fx.write_roster()
+        self.spawn(agent, sid)
+        return sid
+
+    def test_counts_cost_role_and_agents_total(self):
+        self.fx.session("dev1", [[asst(0), asst(5)]], status="live")
+        before = self.data()["totals"]["cost_usd"]
+        self.gone()
+        d = self.data()
+        self.assertEqual(d["sources"]["agents_total"], 2)
+        self.assertEqual(sorted(r["name"] for r in d["roles"]), ["dev-gone", "dev1"])
+        self.assertGreater(d["totals"]["cost_usd"], before)
+        self.assertEqual([r["sessions"] for r in d["roles"] if r["name"] == "dev-gone"], [1])
+
+    def test_agent_in_roster_and_log_is_one_and_several_spawns_are_one(self):
+        sid = self.fx.session("dev1", [[asst(0), asst(5)]])
+        self.spawn("dev1", sid)
+        self.gone()
+        self.spawn("dev-gone", "never-written")
+        d = self.data()
+        self.assertEqual(d["sources"]["agents_total"], 2)
+        self.assertEqual(sorted(r["name"] for r in d["roles"]), ["dev-gone", "dev1"])
+
+    def test_missing_or_corrupt_log_is_todays_output(self):
+        self.fx.session("dev1", [[asst(0), asst(5)]])
+        base = self.data()
+        for raw in (None, "not json\n[1]\n{\"rule\": \"spawn\"}\n"):
+            if raw is not None:
+                self.spawn("x", "y", raw=raw)
+            self.assertEqual(self.data()["sources"]["agents_total"], base["sources"]["agents_total"])
+            self.assertEqual(self.data()["totals"]["cost_usd"], base["totals"]["cost_usd"])
+
+    def test_status_is_fresh_not_stale_because_of_them(self):
+        import squadreport_build as build
+        self.fx.session("dev1", [[asst(0), asst(5)]])
+        self.gone()
+        d = json.loads(json.dumps(sr.base_data(self.run_collect())))
+        self.assertIsNone(build.stale_reason(self.fx.home, d))
+        self.spawn("dev-gone-2", "z")      # a new retired agent after the build: stale
+        self.assertEqual(build.stale_reason(self.fx.home, d), "roster changed")
+
+
 class RealDataShape(unittest.TestCase):
     """AC16: read-only build of two real scopes (skipped when this squad's scopes are not on the machine)."""
     KEYS = {"id", "returns", "flag", "rework_s", "rework_cost_usd"}

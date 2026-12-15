@@ -434,6 +434,30 @@ class UndercountTest(UsageBase):
         lst = [l.split() for l in self.run_cli("--squad-dir", str(self.squad), "--sessions", "ux").stdout.splitlines()[1:]]
         self.assertEqual([(x[0], x[1]) for x in lst], [("1", "40k"), ("2", "50k")])
 
+    def test_retired_agents_from_spawn_rows_follow_the_live_rows_and_list_sessions(self):
+        self.named("live-s", "ux", [turn(0, "a", ctx=(2, 40_000, 0))])
+        self.named("gone-1", "old-dev", [turn(0, "b", ctx=(2, 30_000, 0))])
+        self.named("gone-2", "old-dev", [turn(0, "c", ctx=(2, 80_000, 0), base=T0 + timedelta(days=1))])
+        self.roster(("ux", "live-s"))
+        self.spawn_event("ux", "live-s")                  # in the roster and the log: one row
+        self.spawn_event("old-dev", "gone-1")
+        self.spawn_event("old-dev", "gone-2", ts="2026-10-02T09:00:00Z")   # several spawns: one agent
+        r = self.run_cli("--squad-dir", str(self.squad))
+        lines = r.stdout.splitlines()
+        self.assertEqual([l.split()[0] for l in lines[1:3]], ["ux", "old-dev"])
+        self.assertEqual(lines[2].split()[1], "(retired)")
+        self.assertEqual(sum(l.startswith(("ux ", "old-dev ")) for l in lines), 2)
+        out = self.run_cli("--squad-dir", str(self.squad), "--sessions", "old-dev").stdout.splitlines()[1:]
+        self.assertEqual([(l.split()[0], l.split()[1]) for l in out], [("1", "30k"), ("2", "80k")])
+
+    def test_a_corrupt_log_lists_only_the_roster(self):
+        self.named("live-s", "ux", [turn(0, "a", ctx=(2, 40_000, 0))])
+        self.roster(("ux", "live-s"))
+        with open(self.squad / "usage-events.jsonl", "w", encoding="utf-8") as f:
+            f.write('garbage\n[1]\n{"rule": "spawn"}\n{"rule": "spawn", "agent": 3}\n')
+        rows, _ = self.table()
+        self.assertEqual([k for k in rows if k != "note:"], ["ux"])
+
     def test_no_spawn_event_with_a_transcript_keeps_no_transcript_and_the_footer(self):
         self.spawn_event("ux", "never-written")
         self.spawn_event("ux", "x", rule="respawn")

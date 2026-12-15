@@ -28,6 +28,31 @@ def find_transcript(session):
     return Path(hits[0]) if hits else None
 
 
+def retired_agents(log, known):
+    """Agents with a `spawn` row in usage-events.jsonl and no name in `known` (the roster's agents): the retired ones.
+    Returns [{"name", "role", "sessions"}] in order of first spawn; sessions are newest first, one name is one agent.
+    A missing or unreadable log, a corrupt or non-object line, or a spawn without a name gives none of it."""
+    try:
+        lines = Path(log).read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return []
+    out = {}
+    for line in lines:
+        try:
+            o = json.loads(line)
+        except ValueError:
+            continue
+        name = o.get("agent") if isinstance(o, dict) and o.get("rule") == "spawn" else None
+        if not isinstance(name, str) or not name or name in known:
+            continue
+        a = out.setdefault(name, {"name": name, "role": "", "sessions": []})
+        if isinstance(o.get("role"), str) and o["role"]:
+            a["role"] = o["role"]
+        if isinstance(o.get("session"), str) and o["session"]:
+            a["sessions"].insert(0, o["session"])
+    return list(out.values())
+
+
 def agent_name(path, limit=50):
     """The agentName of a transcript's `agent-name` record (written at the top), or None."""
     with open(path, encoding="utf-8", errors="replace") as f:
