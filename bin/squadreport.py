@@ -183,6 +183,20 @@ def _roster(path):
     return rows
 
 
+def _retired(home, roster):
+    """Roster-shaped rows of agents with a `spawn` row in the scope's usage-events.jsonl and no roster row, status
+    `retired`: one row per name, its session the newest spawn session, `spawns` all of them. No log: none."""
+    return [{"name": a["name"], "role": a["role"], "scope": Path(home).name, "owns": "", "status": "retired",
+             "session": a["sessions"][0] if a["sessions"] else "", "spawns": a["sessions"]}
+            for a in st.retired_agents(Path(home) / "usage-events.jsonl", {r["name"] for r in roster})]
+
+
+def roster_with_retired(home):
+    """The scope's roster rows, then its retired agents ([COST-3]: a role may edit a row out by hand)."""
+    rows = _roster(Path(home) / "roster.md")
+    return rows + _retired(home, rows)
+
+
 def _scope_field(scope_md, key):
     p = Path(scope_md)
     if p.exists():
@@ -255,12 +269,13 @@ def _config_dir(d):
                 os.environ["CLAUDE_CONFIG_DIR"] = old
 
 
-def _find_sessions(name, session, extra_dirs):
-    """Transcript paths of an agent from its roster session, over the default and any extra config dirs."""
+def _find_sessions(name, session, extra_dirs, spawns=()):
+    """Transcript paths of an agent from its roster session, over the default and any extra config dirs. `spawns`: more
+    session ids to try, for a retired agent, the first with a transcript anchors the search."""
     paths = []
     for d in [None] + list(extra_dirs):
         with _config_dir(d):
-            roster_path = st.find_transcript(session) if session else None
+            roster_path = next(filter(None, (st.find_transcript(x) for x in [session, *spawns] if x)), None)
             found, _ = st.agent_sessions(name, roster_path)
             paths += [str(p) for p in found]
     return sorted(set(paths))
@@ -379,7 +394,7 @@ def collect(scope_home, squad_dir, plugin_root, final=False, deadline=None):
     prices = cfg.get("prices") or {}
     msgs = read_messages(scope_home / "messages.jsonl")
     escs = read_escalations(scope_home / "inbox.jsonl")
-    roster = _roster(scope_home / "roster.md")
+    roster = roster_with_retired(scope_home)
     running = not final and scope_home.parent.name != "_done"
     reasons = ["running"] if running else []
     unpriced, agents = set(), {}
@@ -391,7 +406,7 @@ def collect(scope_home, squad_dir, plugin_root, final=False, deadline=None):
     by_name = {}
     for row in roster:  # a name listed twice is one agent: keep the row that finds transcripts, else one with a session
         _check(deadline)
-        paths = _find_sessions(row["name"], row["session"], extra)
+        paths = _find_sessions(row["name"], row["session"], extra, row.get("spawns", ()))
         old = by_name.get(row["name"])
         if old is None or (not old[1] and paths) or (not old[1] and not old[0]["session"] and row["session"]):
             by_name[row["name"]] = (row, paths)

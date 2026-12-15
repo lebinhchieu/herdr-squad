@@ -33,7 +33,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import squadio  # noqa: E402
-from squadtranscript import agent_sessions, context_of, find_transcript, is_expiry, read_lines, read_session  # noqa: E402
+from squadtranscript import agent_sessions, context_of, find_transcript, is_expiry, read_lines, read_session, retired_agents  # noqa: E402
 
 LINE = 600_000               # [COST-3]: one fixed respawn line for every session (Chieu, 2026-11-28)
 ACTION_TOOLS = ("Edit", "Write", "NotebookEdit", "SendMessage")  # a call that edits, writes or sends a message
@@ -161,6 +161,23 @@ def roster_sessions(roster):
         return []
     si, ai = rows[0].index("Session"), rows[0].index("Agent")
     return [(r[ai], r[si]) for r in rows[2:] if len(r) > si and r[si]]
+
+
+def roster_names(roster):
+    """Every agent named in roster.md, with a session id or not."""
+    rows = table_rows(roster.read_text(encoding="utf-8"))
+    if not rows or "Agent" not in rows[0]:
+        return set()
+    ai = rows[0].index("Agent")
+    return {r[ai] for r in rows[2:] if len(r) > ai and r[ai]}
+
+
+def retired(squad_dir):
+    """[(name, newest spawn session)] of agents with a `spawn` row in usage-events.jsonl and no roster row, after the
+    live rows. A missing or corrupt log gives none."""
+    squad_dir = Path(squad_dir)
+    return [(a["name"], a["sessions"][0] if a["sessions"] else "")
+            for a in retired_agents(squad_dir / "usage-events.jsonl", roster_names(squad_dir / "roster.md"))]
 
 
 def roster_get(roster, name):
@@ -329,10 +346,11 @@ def agent_paths(name, sid, squad_dir=None):
 def sessions_report(squad_dir, name):
     """Per-session list of one agent, oldest first: peak ctx, turns and last turn of each session. Same summarize as the
     table row; the turns add up to the row's turns and the last session's peak is the row's peak ctx."""
+    gone = dict(retired(squad_dir))
     sid = dict(roster_sessions(squad_dir / "roster.md")).get(name)
-    if not sid:
+    if not sid and name not in gone:
         sys.exit(f"{name} has no session id in roster.md")
-    ss = agent_summaries(agent_paths(name, sid, squad_dir)[0])
+    ss = agent_summaries(agent_paths(name, sid or gone[name], squad_dir)[0])
     if not ss:
         print(f"{name}: no transcript")
         return
@@ -345,7 +363,9 @@ def sessions_report(squad_dir, name):
 
 
 def report(squad_dir):
-    entries = roster_sessions(squad_dir / "roster.md")
+    live = roster_sessions(squad_dir / "roster.md")
+    gone = dict(retired(squad_dir))
+    entries = live + list(gone.items())
     if not entries:
         sys.exit("no session ids in roster.md")
     head = ("agent", "model/effort", "turns", "peak ctx", "max peak", "last ctx", "1st act", "act turn", "line", "out", "expiries", "compactions", "subagents", "sessions")
@@ -354,14 +374,15 @@ def report(squad_dir):
         if name in seen:
             continue
         seen.add(name)
+        label = f"{name} (retired)" if name in gone else name
         paths, found, certain = agent_paths(name, sid, squad_dir)
         if not found and not certain:
             unsure.append(name)
         s = summarize_agent(paths)
         if not s:
-            body.append((name, "no transcript", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-"))
+            body.append((label, "no transcript", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-"))
             continue
-        body.append((name, f"{s['model']}/{s['effort']}", s["turns"], fmt_k(s["peak"]), fmt_k(s["max_peak"]), fmt_k(s["last"]),
+        body.append((label, f"{s['model']}/{s['effort']}", s["turns"], fmt_k(s["peak"]), fmt_k(s["max_peak"]), fmt_k(s["last"]),
                      "-" if s["first_action"] is None else fmt_k(s["first_action"]), s["act_turn"] or "-", fmt_k(respawn_line(s)),
                      fmt_k(s["out"]), s["expiries"], s["compactions"],
                      str(s["subagents"]) if s["subagents"] < 1000 else fmt_k(s["subagents"]), s["sessions"]))

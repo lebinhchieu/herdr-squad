@@ -171,7 +171,7 @@ def stale_reason(home, data):
     had = [(i["id"], i["raised_at"], i["answered_at"]) for i in data.get("totals", {}).get("po_wait", {}).get("items", [])]
     if now != had:
         return "escalations changed"
-    if len(sr._roster(home / "roster.md")) != src.get("agents_total"):
+    if len(sr.roster_with_retired(home)) != src.get("agents_total"):
         return "roster changed"
     return None
 
