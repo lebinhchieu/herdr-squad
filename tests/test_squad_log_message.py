@@ -216,10 +216,10 @@ class LogMessageTest(unittest.TestCase):
             self.assertFalse(lock.exists())
 
     # ---- task state (ticket 02): the hook hands each record to squad-task ----
-    def task_hook(self, text, sender="dev-1", msg_id="m", env_extra=None):
+    def task_hook(self, text, sender="dev-1", msg_id="m", env_extra=None, **payload_args):
         env = {k: v for k, v in os.environ.items() if not k.startswith(("SQUAD_", "SCOPE_DIR", "GOAL_DIR"))}
         env.update(SQUAD_NAME=sender, SQUAD_DIR=str(self.sd), SCOPE_DIR=str(self.sc), **(env_extra or {}))
-        r = winlaunch.run_script(SCRIPT, input=json.dumps(payload(text, msg_id=msg_id)), text=True, encoding="utf-8",
+        r = winlaunch.run_script(SCRIPT, input=json.dumps(payload(text, msg_id=msg_id, **payload_args)), text=True, encoding="utf-8",
                                  env=env, capture_output=True, timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr)  # T1: always exit 0
         ctx = json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"] if r.stdout.strip() else ""
@@ -275,6 +275,51 @@ class LogMessageTest(unittest.TestCase):
                 self.task_hook(f"FAIL 07: bad {sha}", sender="qa-w", msg_id=f"f{i}")
         ctx = self.task_hook("FAIL 07: bad ccc3333", sender="qa-w", msg_id="f2")
         self.assertIn("task 07 has 3 returns", ctx)
+
+    def test_a_verdict_to_two_recipients_gives_one_third_return_notice(self):  # ticket 01 AC2
+        self.project("| qa-w | qa-whitebox | sc1 |  | live | s |\n")
+        (self.sc / "scope.md").write_text("team: team-lead\n", encoding="utf-8")
+        for i, sha in enumerate(("aaa1111", "bbb2222", "ccc3333")):
+            self.task_hook(f"HANDIN 07: branch b, commit {sha}", msg_id=f"h{i}")
+            if i < 2:
+                self.task_hook(f"FAIL 07: bad {sha}", sender="qa-w", msg_id=f"f{i}")
+        notices = [("has 3 returns" in self.task_hook("FAIL 07: bad ccc3333", sender="qa-w", msg_id=f"c{i}", to=to))
+                   for i, to in enumerate(("dev-1", "tl-1"))]
+        self.assertEqual(notices, [True, False])
+
+    def test_a_pass_to_a_retired_developer_fails_but_the_copy_to_the_team_lead_passes_the_task(self):  # ticket 01 AC5
+        self.project("| dev-1 | dev | sc1 |  | retired | s |\n| tl-1 | team-lead | sc1 |  | live | s |\n"
+                     "| qa-w | qa-whitebox | sc1 |  | live | s |\n")
+        self.task_hook("HANDIN 02: branch b, commit abc1234", msg_id="h", to="qa-w")
+        self.task_hook("PASS 02: abc1234 ok", sender="qa-w", msg_id="p1", to="dev-1", success=False)  # the send failed
+        self.assertEqual([r["type"] for r in self.records_of(self.sc)], ["HANDIN"])
+        self.task_hook("PASS 02: abc1234 ok", sender="qa-w", msg_id="p2", to="tl-1")
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("SQUAD_", "SCOPE_DIR", "GOAL_DIR"))}
+        out = winlaunch.run_script(BIN / "squad-task", args=["show", "02", "--scope-home", str(self.sc)], text=True,
+                                   encoding="utf-8", env=env, capture_output=True, timeout=30).stdout
+        self.assertIn("passed", out)
+        led = winlaunch.run_script(BIN / "squad-ledger", args=["--home", str(self.sc), "--json"], text=True,
+                                   encoding="utf-8", env=env, capture_output=True, timeout=30).stdout
+        self.assertEqual(json.loads(led)[0]["verdicts"], {"qa-w": "PASS"})
+
+    def records_of(self, home):
+        return [json.loads(l) for l in (home / "messages.jsonl").read_text(encoding="utf-8").splitlines()]
+
+    def test_a_uds_recipient_is_logged_by_roster_name_or_kept_with_a_hint(self):  # ticket 01 AC3
+        self.project("| qa-b | qa-blackbox | sc1 |  | live | sess-b |\n| tl-1 | team-lead | sc1 |  | live | sess-t |\n")
+        cfg = Path(self.tmp.name) / "cfg"
+        (cfg / "sessions").mkdir(parents=True)
+        (cfg / "sessions" / "11.json").write_text(json.dumps(
+            {"pid": 11, "sessionId": "sess-t", "messagingSocketPath": "/run/u/cc-socks/11.sock"}), encoding="utf-8")
+        extra = {"CLAUDE_CONFIG_DIR": str(cfg)}
+        ctx = self.task_hook("STATUS 02: x", sender="qa-b", msg_id="u1", env_extra=extra, to="uds:/run/u/cc-socks/11.sock")
+        self.assertEqual(ctx, "")
+        ctx = self.task_hook("STATUS 02: y", sender="qa-b", msg_id="u2", env_extra=extra, to="uds:/run/u/cc-socks/99.sock")
+        recs = self.records_of(self.sc)
+        self.assertEqual((recs[0]["to"], recs[0]["to_address"]), ("tl-1", "uds:/run/u/cc-socks/11.sock"))
+        self.assertEqual(recs[1]["to"], "uds:/run/u/cc-socks/99.sock")  # still logged, address kept
+        self.assertIn("not an agent name", ctx)
+        self.assertIn("live: qa-b, tl-1", ctx)
 
     def test_no_qa_team_valid_evidence_passes_and_a_missing_image_is_w9(self):  # T19, AC4
         self.project("| dev-1 | dev | sc1 |  | live | s |\n")

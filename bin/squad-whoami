@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """For the bash hooks: read a hook payload on stdin, print one KEY=value line for each squad variable the session
-id of the payload has in roster.md (squadsession.resolve), nothing when there is no match. Always exits 0."""
+id of the payload has in roster.md (squadsession.resolve), nothing when there is no match. Always exits 0.
+
+`squad-whoami --address uds:<socket> --roster <roster.md>`: print `NAME=<roster name>` of the session that owns the
+socket, or nothing; then `NAMES=<live roster names, comma separated>` (the names to send to)."""
 import json
 import os
 import sys
@@ -10,8 +13,22 @@ import squadio  # noqa: E402
 import squadsession  # noqa: E402
 
 
+def address_main(argv):
+    try:
+        addr, roster = argv[argv.index("--address") + 1], argv[argv.index("--roster") + 1]
+        name = squadsession.resolve_address(addr, roster)
+        if name:
+            print("NAME=%s" % name)
+        print("NAMES=%s" % ",".join(squadsession.live_names(roster)))
+    except Exception:
+        pass
+    return 0
+
+
 def main():
     squadio.utf8_stdio()
+    if "--address" in sys.argv[1:]:
+        return address_main(sys.argv[1:])
     try:
         payload = json.loads(sys.stdin.read())
         found = squadsession.resolve(dict(os.environ), payload) if isinstance(payload, dict) else None

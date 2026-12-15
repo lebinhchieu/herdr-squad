@@ -18,4 +18,4 @@ topic: notes
 roles: team-lead
 topic: notes
 
-You are not copied on `HANDIN`, `PASS` or `FAIL` (read `squad-ledger`), yet still will cross your respawn line ([COST-3]). On respawn read your notes, the plan, `roster.md` and `herdr agent list`.
+You are not copied on `HANDIN` (read `squad-ledger`); `PASS` and `FAIL` come to you by name, yet still will cross your respawn line ([COST-3]). On respawn read your notes, the plan, `roster.md` and `herdr agent list`.

@@ -136,7 +136,7 @@ topic: messages
 
 Answer "who owns X" from `roster.md`.
 
-`HANDIN`, `PASS` and `FAIL` go to the Developer and the checkers only; you are not copied. Run `squad-ledger` (`--task NN` for one) when you act on your own messages, at health checks and at iteration end.
+`HANDIN` goes to the checkers only, not to you. A checker's `PASS` and `FAIL` come to you and to the Developer, by roster name ([REV-12]). Run `squad-ledger` (`--task NN` for one) when you act on your own messages, at health checks and at iteration end.
 
 ## MSG-20 Questions on the architecture
 roles: manager, team-lead, tech-lead, qa-whitebox, architect

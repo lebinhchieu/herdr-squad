@@ -57,6 +57,13 @@ class LedgerTest(unittest.TestCase):
         return subprocess.run([sys.executable, str(LEDGER), "--home", str(self.home), *args], text=True,
                               encoding="utf-8", env=env, capture_output=True, timeout=10)
 
+    def test_a_verdict_sent_to_two_recipients_counts_once(self):  # ticket 01 AC2
+        self.write([hi("05", "aaaaaaa"), rec("FAIL", "qaw", "dev", "FAIL 05: aaaaaaa AC1"),
+                    rec("FAIL", "qaw", "tl", "FAIL 05: aaaaaaa AC1"), rec("FAIL", "qaw", "dev", "FAIL 05: aaaaaaa AC2")])
+        row = json.loads(self.ledger("--task", "05", "--json").stdout)[0]
+        self.assertEqual((row["returns"], row["fail_messages"]), (1, 2))  # the AC2 message is another verdict
+        self.assertEqual([e["acs"] for e in row["history"]], [["AC1"], ["AC2"]])
+
     def test_json_matches_expected(self):
         r = self.ledger("--json")
         self.assertEqual(r.returncode, 0, r.stderr)
