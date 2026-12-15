@@ -35,6 +35,25 @@ record=$(jq -c --arg from "$SQUAD_NAME" --arg ts "$(date -u +%Y-%m-%dT%H:%M:%S.%
      text: $text, iteration: $iteration}' <<<"$input" 2>/dev/null) || exit 0
 [[ -n $record ]] || exit 0
 
+bindir=$(dirname "$(readlink -f "$0")")
+# A `uds:` socket recipient is no roster name ([CORE-2]): log the roster name of the session that owns the socket
+# (the address stays in `to_address`); when none matches keep the address and tell the sender which names to use.
+hint=
+to=$(jq -r '.to // empty' <<<"$record" 2>/dev/null) || to=
+if [[ $to == uds:* ]]; then
+  who=
+  if [[ -f $home/roster.md ]] && command -v python3 >/dev/null; then
+    who=$("$bindir/squad-whoami" --address "$to" --roster "$home/roster.md" 2>/dev/null) || who=
+  fi
+  name=$(sed -n 's/^NAME=//p' <<<"$who" | head -n 1)
+  if [[ -n $name ]]; then
+    record=$(jq -c --arg n "$name" '.to_address = .to | .to = $n' <<<"$record" 2>/dev/null) || exit 0
+  else
+    names=$(sed -n 's/^NAMES=//p' <<<"$who" | head -n 1)
+    hint="recipient $to is a socket address, not an agent name, and matches no agent of this roster: send to a name from roster.md${names:+ (live: ${names//,/, })} [CORE-2]"
+  fi
+fi
+
 log=$home/messages.jsonl
 
 # 3rd return: the first FAIL on the 3rd failing sha of a task tells its sender to raise it ([LC-7b]).
@@ -92,6 +111,8 @@ if [[ -n ${SCOPE_DIR:-} || -z ${GOAL_DIR:-} ]] && command -v python3 >/dev/null;
     | jq -r '.hookSpecificOutput.additionalContext // empty' 2>/dev/null) || task_ctx=
   [[ -z $task_ctx ]] || notice=${notice:+$notice$'\n\n'}$task_ctx
 fi
+
+[[ -z $hint ]] || notice=${notice:+$notice$'\n\n'}$hint
 
 if [[ -n $notice ]]; then
   jq -nc --arg c "$notice" '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $c}}' 2>/dev/null || true

@@ -116,7 +116,7 @@ roles: qa-whitebox, qa-blackbox
 when: handin-target = qas
 topic: review
 
-Send `PASS` or `FAIL` to the Developer only.
+Send `PASS` or `FAIL` to the Developer and to the Team Lead, each by its agent name in `roster.md`, in the same turn with the same text. Never address a `uds:` socket. The Developer may already be retired; the Team Lead's copy is the one `squad-ledger` can always read.
 
 ## REV-13c Hand in, Team Lead
 roles: dev

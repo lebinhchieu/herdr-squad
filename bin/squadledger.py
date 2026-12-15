@@ -3,7 +3,8 @@
 Row keys (always present, null when empty): task, sha, branch, handin_from, verdicts ({checker: PASS|FAIL} on
 the current sha), returns, fail_messages, blocked (open BLOCKED texts), ask_rounds. Task IDs 3 and 03 are one row.
 
-A return = a handed-in sha with at least one FAIL (two checkers failing one sha = one return).
+A return = a handed-in sha with at least one FAIL (two checkers failing one sha = one return). A verdict sent to
+two recipients (the Developer and the Team Lead, REV-12) is two records with one sender and one text: it counts once.
 
 history(records, task) lists every PASS and FAIL of one task in order, from any sender, with sha, cause and the
 criteria named; it is separate from build(), so the rows above stay as they are.
@@ -93,7 +94,7 @@ def _scan(records):
             continue
         st = tasks.setdefault(t, {"task": r["task"], "handin": None, "cur": None, "verdicts": {},
                                   "fail_shas": [], "fail_messages": 0, "blocked": [], "asks": [],
-                                  "history": []})
+                                  "history": [], "seen": set()})
         text = r.get("text") or ""
         hand = parse_handin(text) if typ == "HANDIN" else None
         if hand and hand["evidence"]:
@@ -107,7 +108,12 @@ def _scan(records):
             if sha:  # a new sha starts with no verdicts
                 st["verdicts"].setdefault(sha, {})
             st["blocked"] = [b for b in st["blocked"] if b["from"] != r.get("from")]
+            st["seen"] = set()
         elif typ in ("PASS", "FAIL"):
+            copy = (r.get("from"), typ, text)  # the same verdict sent to a second recipient
+            if copy in st["seen"]:
+                continue
+            st["seen"].add(copy)
             named = [k for w in HEX.findall(text.lower()) for k in st["verdicts"]
                      if k.startswith(w) or w.startswith(k)]
             sha = named[0] if named else st["cur"] or "?"
