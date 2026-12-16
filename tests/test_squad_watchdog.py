@@ -361,9 +361,9 @@ class WatchdogTest(unittest.TestCase):
 
     # watchdog-blind 03 AC2 + T2/T3 (real status_of: State: lines)
     def test_blind_is_logged_and_sent_once_per_spell_and_again_in_a_new_one(self):
-        (self.home / "tasks" / "03.md").write_text("# T\n\nno status here\n", encoding="utf-8")
+        (self.home / "tasks" / "03.md").write_text("# T\n\nno status here\n\n## AC\n- x\n", encoding="utf-8")
         for n in ("04", "05"):
-            (self.home / "tasks" / f"{n}.md").write_text("# T\n\nnothing\n", encoding="utf-8")
+            (self.home / "tasks" / f"{n}.md").write_text("# T\n\nnothing\n\n## AC\n- x\n", encoding="utf-8")
         self.agents(t_mgr_s1="idle", t_dev_s1="idle", t_qa_s1="idle", t_tl_s1="idle")
         self.tick(0)
         self.tick(1)
@@ -377,7 +377,7 @@ class WatchdogTest(unittest.TestCase):
         self.tick(2)
         for n in ("04", "05"):
             (self.home / "tasks" / f"{n}.md").unlink()
-        (self.home / "tasks" / "03.md").write_text("# T\n\nnone\n", encoding="utf-8")
+        (self.home / "tasks" / "03.md").write_text("# T\n\nnone\n\n## AC\n- x\n", encoding="utf-8")
         self.tick(3)
         self.assertEqual(len([x for _m, x in self.sent if x.startswith("blind")]), 1 + 1)
         self.assertIn("blind: 1 tickets, none with a status", self.log())
@@ -389,7 +389,7 @@ class WatchdogTest(unittest.TestCase):
         (self.home / "tasks" / "04.md").write_text("# T\n\nState: ready\n", encoding="utf-8")  # 02: a State: line is a status
         self.tick(1)  # one has a status
         self.assertNotIn("blind", self.log())
-        (self.home / "tasks" / "03.md").write_text("# T\n\nnone\n", encoding="utf-8")
+        (self.home / "tasks" / "03.md").write_text("# T\n\nnone\n\n## AC\n- x\n", encoding="utf-8")
         goals = self.home / "goals.md"
         goals.write_text("| # | Goal | Status |\n|---|---|---|\n| G1 | x | in progress |\n", encoding="utf-8")
         self.tick(2)  # goals recorded
@@ -940,10 +940,89 @@ class TeamLeadTest(unittest.TestCase):
         self.up(t_tl_s1="blocked", t_mgr_s1="blocked")
         self.tick(20)
         self.assertEqual(self.sent, [])
-        self.assertIn("held: t-mgr-s1 is blocked", self.log())
+        self.assertIn("silent: Manager t-mgr-s1 is blocked", self.log())
         self.up(t_tl_s1="blocked")
         self.tick(21)
         self.assertEqual(len(self.sent), 2)  # 5 and 15 both due and now sent
+
+    # plugin-proposals 02: nothing that can move, no nudge
+    def escalate(self, blocks, answer=""):
+        (self.home / "escalations.md").write_text(
+            "| # | Date | Question | Options | Recommendation | Blocks | Answer |\n|---|---|---|---|---|---|---|\n"
+            f"| 1 | 2026-12-16 | push? | | | {blocks} | {answer} |\n", encoding="utf-8")
+
+    def nudges(self):
+        return [t for _, t in self.sent if t.startswith("WATCHDOG")]
+
+    def test_02_ac1_a_design_file_or_a_file_with_no_ticket_marks_never_wait(self):
+        (self.home / "tasks" / "00-tech-design.md").write_text("# Design\n\nno status\n", encoding="utf-8")
+        (self.home / "tasks" / "00-notes.md").write_text("# N\n\nStatus: ready\n", encoding="utf-8")  # `00-*` even with a status
+        (self.home / "tasks" / "04-notes.md").write_text("# Notes\n\njust notes\n", encoding="utf-8")  # no Status, no ## AC
+        self.up()
+        for m in (0, 5, 15):
+            self.tick(m)
+        self.assertEqual(self.sent, [])
+        self.assertFalse((self.home / "watchdog.log").exists())  # no idle spell opened, nothing logged
+
+    def test_02_ac2_a_ticket_with_ac_but_no_status_still_waits(self):
+        (self.home / "tasks" / "00-tech-design.md").write_text("# Design\n", encoding="utf-8")
+        (self.home / "tasks" / "03-t.md").write_text("# T\n\n## AC\n- AC1: x\n", encoding="utf-8")
+        self.up()
+        self.tick(0)
+        self.tick(5)
+        self.assertEqual(len(self.nudges()), 1)
+        self.assertIn("Waiting: 03 no status", self.nudges()[0])
+
+    def test_02_ac3_ac5_a_blocked_manager_holds_the_nudge_one_line_per_spell_and_it_comes_when_free(self):
+        self.tickets(t03="ready")
+        self.up(t_mgr_s1="blocked")
+        for m in (0, 5, 6, 15):
+            self.tick(m)
+        self.assertEqual(self.nudges(), [])  # the 10-minute WAKE of the blocked pane is a different pass (AC6)
+        self.assertEqual(self.log().count("silent: Manager t-mgr-s1 is blocked"), 1)  # AC5: 5 and 15 min and later passes, one line
+        self.up()
+        self.tick(16)
+        self.assertEqual(len(self.nudges()), 2)  # both due ones, once the Manager is free
+
+    def test_02_ac4_ac5_an_escalation_silences_only_when_its_blocks_names_every_waiting_task(self):
+        self.tickets(t03="ready", t04="building")
+        self.up()
+        self.escalate("03 and 04")
+        self.tick(0)
+        self.tick(5)
+        self.tick(15)
+        self.assertEqual(self.nudges(), [])
+        self.assertEqual(self.log().count("silent: escalation E1 holds all waiting work"), 1)
+        self.escalate("task 03")  # holds only some: the nudge is on
+        self.tick(16)
+        self.assertEqual(len(self.nudges()), 2)
+        self.sent.clear()
+        (self.home / "watchdog.state.json").write_text(json.dumps({"idle_since": T0, "nudged": []}), encoding="utf-8")
+        self.escalate("")  # blocks nothing
+        self.tick(17)
+        self.assertEqual(len(self.nudges()), 2)
+        self.sent.clear()
+        (self.home / "watchdog.state.json").write_text(json.dumps({"idle_since": T0, "nudged": []}), encoding="utf-8")
+        self.escalate("03, 04", answer="yes")  # answered: no longer holds
+        self.tick(18)
+        self.assertEqual(len(self.nudges()), 2)
+
+    def test_02_the_blind_note_held_by_a_blocked_manager_logs_no_blind_line_each_pass(self):
+        (self.home / "tasks" / "03.md").write_text("# T\n\n## AC\n- x\n", encoding="utf-8")
+        self.up(t_mgr_s1="blocked")
+        for m in range(4):
+            self.tick(m)
+        self.assertEqual(self.log().count("blind:"), 0)
+        self.assertEqual(self.log().count("blind silent: Manager t-mgr-s1 is blocked"), 1)
+        self.up()
+        self.tick(4)
+        self.assertEqual([x for _m, x in self.sent if x.startswith("blind")], ["blind: 1 tickets, none with a status"])
+
+    def test_02_an_escalation_holds_a_scope_inside_a_goal_that_has_goals_recorded(self):
+        snap = {"goals": [("G1", "x", "in progress", "")], "tickets": [{"scope": "s1", "scopes": ["s1"], "id": "03", "status": "ready"}],
+                "esc": {"s1": [{"id": "E1", "blocks": "03"}]}}
+        self.assertIsNone(W.escalation_holds(snap))  # the goal home's own nudge: goals decide
+        self.assertEqual(W.escalation_holds(snap, "s1"), "E1")  # a scope's fallback: its tickets decide
 
     def test_ac3_a_blocked_developer_wakes_the_team_lead_and_a_blocked_team_lead_the_manager(self):
         self.tickets(t03="building")
@@ -980,7 +1059,7 @@ class TeamLeadTest(unittest.TestCase):
 
     def test_tickets_with_no_readable_status_wait_so_the_idle_spell_starts_and_nudges_but_a_passed_one_never_waits(self):
         for n in ("03", "04", "05"):  # the 2026-12-05 stall: a status the old reader could not see, so nobody was ever told
-            (self.home / "tasks" / f"{n}.md").write_text("# T\n\nno status line\n", encoding="utf-8")
+            (self.home / "tasks" / f"{n}.md").write_text("# T\n\nno status line\n\n## AC\n- x\n", encoding="utf-8")
         self.up()
         snap = W.snapshot(self.home, str(self.herdr))
         self.assertEqual([t["status"] for t in snap["tickets"]], ["", "", ""])

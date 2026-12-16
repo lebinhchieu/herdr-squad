@@ -133,3 +133,48 @@ def fill(env, payload):
         if not env.get(k):
             env[k] = v
     return env
+
+
+def _session_of_socket(path, config_dir=None):
+    """Session id of the Claude Code process whose messaging socket is `path` (its `sessions/<pid>.json`), else None."""
+    import json
+    base = Path(config_dir or os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "sessions"
+    try:
+        files = sorted(base.glob("*.json"))
+    except OSError:
+        return None
+    for f in files:
+        try:
+            d = json.loads(f.read_text(encoding="utf-8", errors="replace"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(d, dict) and d.get("messagingSocketPath") == path and isinstance(d.get("sessionId"), str):
+            return d["sessionId"]
+    return None
+
+
+def live_names(roster):
+    """Agent names of the roster rows that are not retired."""
+    names = []
+    try:
+        for line in Path(roster).read_text(encoding="utf-8", errors="replace").splitlines():
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            if line.lstrip().startswith("|") and len(cells) >= 5 and NAME_RE.match(cells[0]) and cells[0].strip("-") \
+                    and not cells[4].lower().startswith("retired"):
+                names.append(cells[0])
+    except OSError:
+        pass
+    return names
+
+
+def resolve_address(address, roster, config_dir=None):
+    """Roster name of a `uds:<socket>` recipient: the session that owns the socket, looked up in `roster` (a roster.md
+    path). None when the address is no socket, the socket is unknown or its session is not on this roster. Never raises."""
+    try:
+        if not isinstance(address, str) or not address.startswith("uds:"):
+            return None
+        sid = _session_of_socket(address[4:], config_dir)
+        row = _row(Path(roster), sid) if sid else None
+        return row[0] if row else None
+    except Exception:
+        return None

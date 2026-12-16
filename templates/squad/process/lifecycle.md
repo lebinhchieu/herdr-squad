@@ -175,7 +175,7 @@ Write each `tasks/<id>.md` from the Manager's plan, in the plan's order and with
 roles: team-lead
 topic: lifecycle
 
-Move task state as `HANDIN`, `PASS` and `FAIL` messages arrive (read `squad-ledger`; you are not copied). You never reorder the plan: when a gap needs a new order, send the Manager an `ASK`. State lives in the plan file, the roster and your notes, not in memory.
+Move task state as `HANDIN`, `PASS` and `FAIL` messages arrive (read `squad-ledger`; `PASS` and `FAIL` reach you by name, `HANDIN` does not). You never reorder the plan: when a gap needs a new order, send the Manager an `ASK`. State lives in the plan file, the roster and your notes, not in memory.
 
 ## LC-18 Dev work
 roles: dev
@@ -211,7 +211,7 @@ roles: dev
 when: handin-target = qas
 topic: lifecycle
 
-On every `PASS` send the Team Lead `STATUS NN: passed <sha>`; stay until the Team Lead retires you ([LC-20f]).
+On each `PASS`, also sent to the Team Lead, send it `STATUS NN: passed <sha>`; stay until the Team Lead retires you ([LC-20f]).
 
 ## LC-20f Retire after the evidence check, Team Lead
 roles: team-lead

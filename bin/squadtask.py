@@ -308,8 +308,10 @@ def check(event, before, ctx):
                 w.append("W6 passed by hand; evidence check not ok")
         elif slot != "evidence":
             sha = event.get("sha")
-            if not before.get("sha") or (sha and not _same_sha(sha, before["sha"])):
-                w.append("W5 PASS on a sha that is not the current hand-in")
+            if not before.get("sha"):
+                w.append("W5 PASS on sha %s but no hand-in is recorded" % (sha or "(none named)"))
+            elif sha and not _same_sha(sha, before["sha"]):
+                w.append("W5 PASS on a sha that is not the current hand-in: expected %s, got %s" % (before["sha"], sha))
     elif ev == "merged" and not (before.get("merged_ts") or is_passed(before, chk)):
         w.append("W7 merged before it passed")
     return w

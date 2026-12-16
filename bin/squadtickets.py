@@ -8,6 +8,8 @@ Sources, in this order (SOURCES); the first one with at least one task wins:
   plan      a plan table (plan.md, tasks/plan.md): id = first cell, title = second cell
 A row: id, title, status (first word, lowercase), where (repo-relative posix path), abs (only inside the roots), source.
 `repo_root` and `git` are kept for the callers and unused: no ticket is read from the project, so no git call is made.
+A row of a file that is no ticket carries `"ticket": False` (the key is absent on a ticket): a number `00` (the design file) or a file with
+no `Status:` line and no `## AC` heading. The watchdog never counts such a row as waiting work (ADR 0037, amended 2026-12-16).
 find_tickets(c, raw_tokens) stays as a thin adapter ({NN: title}, dir). Never raises; reads at most 30 lines for a status.
 """
 import re
@@ -16,6 +18,7 @@ from pathlib import Path
 SOURCES = ("scope", "plan")
 NUM_FILE = re.compile(r"^(\d+)(?:-.*)?\.md$")
 NOT_TASK = re.compile(r"\.(coach|summary)\.md$", re.I)   # notes next to a task, never a task
+AC_HEADING = re.compile(r"^#{1,6}[ \t]+(?:ACs?\b|Acceptance)", re.M)   # `## AC`: the mark of a ticket that has no `Status:` line
 TEXT_MAX = 256 * 1024   # read at most this many bytes of any ticket or plan file
 
 
@@ -88,6 +91,8 @@ def _row_text(nn, stem, text, where, source, f=None, roots=()):
     row = {"id": nn, "title": title_of(text, nn, stem), "status": status_of(text), "where": where, "source": source}
     if not any(x.startswith("# ") for x in (text or "").splitlines()):
         row["untitled"] = True   # the title is the file name (the panel shows it in italics)
+    if int(nn) == 0 or not (row["status"] or AC_HEADING.search(text or "")):
+        row["ticket"] = False   # a design or notes file: it holds no work to wait for
     if f is not None:
         try:
             real = f.resolve()
@@ -147,7 +152,7 @@ def _scope_rows(home, root, roots):
         for f in _files(d):
             r = _row(f, root, roots, "scope")
             old = best.get(r["id"])
-            if old is None or (not old["status"] and r["status"]):
+            if old is None or (not old["status"] and r["status"]) or (old.get("ticket") is False and r.get("ticket") is not False):
                 best[r["id"]] = r
     return list(best.values())
 

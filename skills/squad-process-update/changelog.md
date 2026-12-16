@@ -1,3 +1,23 @@
+## v48 — 2026-12-16
+
+Plugin 0.12.5. Three proposals from the versioning-review Coach (squad general), scope plugin-proposals. A checker's `PASS` and `FAIL` go to the Developer and the Team Lead by roster name; the watchdog stops nudging while the PO holds the next step; `squad-usage` and `squad-report` count agents whose roster row is gone. Rules REV-12, MSG-19, LC-17, LC-20b and NOTE-3 changed.
+
+changed:
+- REV-12: `PASS` and `FAIL` go to the Developer and to the Team Lead, each by its agent name in `roster.md`, same turn, same text; never a `uds:` socket. why: a `PASS` to a retired Developer failed and the Team Lead, not copied, never saw it.
+- MSG-19: `HANDIN` goes to the checkers only; `PASS` and `FAIL` also reach the Team Lead. why: it still said the Team Lead was not copied on verdicts.
+- LC-17: the Team Lead reads `PASS` and `FAIL` by name; `HANDIN` does not reach it. why: same.
+- LC-20b: the Developer's `STATUS NN: passed <sha>` follows a `PASS` that was also sent to the Team Lead. why: same.
+- NOTE-3 and the Team Lead role file (`agents/team-lead.md`): "not copied" applies to `HANDIN` only. why: same.
+- `squad-log-message` resolves a `uds:` recipient to its roster name (the record keeps the address in `to_address`); when it cannot, the record keeps the address and the sender gets a hint naming the roster names to use. New `squad-whoami --address` and `squadsession.resolve_address` do it.
+- `squad-ledger` counts a verdict sent to two recipients once: the same `returns` and one history entry, so the 3-returns notice of `squad-log-message` fires once.
+- The W5 warning of `squad-task` (shown by `squad-log-message`) prints `expected <sha>, got <sha>`; with no hand-in recorded it says so.
+- Watchdog (ADR 0037 amended): `00-*` files and numbered files with no `Status:` and no AC or Acceptance heading never wait; a ticket with `## AC` but no `Status:` still waits. The nudge, the blind note and the goal-home fallback are silent while the Manager's pane is `blocked`; the nudge is also silent while an unanswered escalation whose `Blocks:` names every waiting task is open (per scope in the fallback); one that holds only some tasks leaves it on. Each silence writes one log line per spell saying why. Cold-cache and blocked-pane passes are unchanged. why: 3 of 4 nudges in the Coach's scope named a design file or a passed task; two fell while the PO held the next step.
+- `squad-usage` lists agents found in `spawn` rows of `usage-events.jsonl` with no roster row after the live rows, labelled `retired`; `--sessions NAME` works for them. `squad-report` counts their cost, role and sessions in the totals and in `agents_total`; `squad-report status` does not call a fresh report stale because of them. New `bin/squadtranscript.py` helper. A missing or corrupt `usage-events.jsonl` gives the old output. why: in the Coach's scope the report counted 3 agents and $4.59; 20 sessions were missing.
+
+The general squad's overlay rule SQ-1 (`until: plugin-01`) can go: item 1 (REV-12 and the verdict recipients) landed in this version.
+
+Deploy (Chieu): merge; `claude plugin update` to 0.12.5; run `/squad:squad-process-update` for each squad so its pin and open homes carry the changed rules; remove SQ-1 from the `general` squad overlay. Rollback: revert the merge.
+
 ## v47 — 2026-12-12
 
 Plugin 0.12.4. No squad role has the advisor tool; a hard task gets one Opus High subagent instead (ADR 0045). Rules LC-25, LC-26, COST-11, ITER-17, SIZE-9a and WHO-2d changed; start-up text START-3b changed.

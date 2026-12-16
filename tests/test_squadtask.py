@@ -135,15 +135,15 @@ class Warnings(Base):
         self.assertEqual(self.state("03")["owner"], "dev-c")
         w = squadtask.from_message(self.home, {"from": "qaw", "type": "PASS", "task": "03", "text": "PASS 03: sha 1234567 ok"},
                                    role="qa-whitebox")  # W5 through the hook path: a sha never handed in
-        self.assertEqual(w, ["W5 PASS on a sha that is not the current hand-in"])
+        self.assertEqual(w, ["W5 PASS on a sha that is not the current hand-in: expected aaaaaaa, got 1234567"])
         n = len(self.events())
         _, w = self.rec("03", "pass", by="mgr", role="dev", slot=None)  # W4: other role, nothing written
         self.assertEqual(w, ["W4 not a checker; not counted"])
         self.assertEqual(len(self.events()), n)
         _, w = self.rec("04", "pass", by="qaw", slot="qaw")  # W5: no hand-in yet
-        self.assertEqual(w, ["W5 PASS on a sha that is not the current hand-in"])
+        self.assertEqual(w, ["W5 PASS on sha (none named) but no hand-in is recorded"])
         _, w = self.rec("03", "pass", by="qaw", slot="qaw", sha="zzzzzzz")
-        self.assertEqual(w, ["W5 PASS on a sha that is not the current hand-in"])
+        self.assertEqual(w, ["W5 PASS on a sha that is not the current hand-in: expected aaaaaaa, got zzzzzzz"])
         _, w = self.rec("03", "pass", by="mgr", slot="override")  # W6: manual override, QAs missing
         self.assertEqual(w, ["W6 passed by hand; 1 of 2 QAs PASS"])
         self.assertEqual(squadtask.word(self.state("03"), squadtask.checkers(self.home)), "passed")
