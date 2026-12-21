@@ -5,7 +5,7 @@ roles: manager
 topic: iterations
 
 Each iteration has `iterations/<n>.md`.
-1. **Goal check:** the Manager and PO agree the goal in the iteration file; the PO confirms the team.
+1. **Goal check:** the Manager and PO agree the goal in the iteration file; the team goes ahead with a notice ([ITER-19]).
 2. **Plan:** the roles on the team talk freely; requirements, AC and tasks land in files.
 3. **Build and verify:** event-driven; Developers build, QA checks, gaps go to owners.
 4. **Retro:** the Manager writes the friction (loops, blocked panes, returns, unclear ownership) into the iteration file.
@@ -86,6 +86,7 @@ roles: process-coach
 topic: iterations
 
 - Propose to create, edit or remove rules and skills as overlay operations ([ITER-14]); a tool or role-card finding goes under `## Plugin proposals`. Edit no file but your proposals file.
+- A plugin proposal starts with `Seen in: <scope>: <signal>`, a product scope, not the plugin's own repo (ADR 0047). Without one it goes under `## Backlog`.
 - Never read raw transcripts or propose without an evidence row. Before an add read the `process-log.md` removals and refusals and the release notes: a refused or removed idea returns only with new evidence, cited.
 
 ## ITER-10 Accepting proposals
@@ -142,7 +143,7 @@ topic: iterations
 The PO is away while the file `<home>/away` exists (home = your `$SCOPE_DIR`, else `$GOAL_DIR`; present is enough, the content is not read). While away:
 - Keep going on every clear point. A question another role can settle goes to its owner; never wait for the PO.
 - A question only the PO can settle, that blocks no other ticket, is `squad-inbox park --text "<q>" --blocks "<work>"`; work on the other tickets.
-- An "Always goes to PO" item ([WHO-1e], [WHO-1d], [WHO-3b], [WHO-5]) and a team change that needs the PO's yes go to the inbox with `--blocks` naming only the work they hold; all other work goes on. A merge, push or deploy waits for the PO's request in chat ([MRG-1], [ITER-5]).
+- An "Always goes to PO" item ([WHO-1e], [WHO-1d], [WHO-3b], [WHO-5]) goes to the inbox with `--blocks` naming only the work they hold; all other work goes on. A merge, push or deploy waits for the PO's request in chat ([MRG-1], [ITER-5]).
 - Note each decision you made for the PO in the iteration file, one line: what, why.
 - When `away` is deleted, write ONE `squad-inbox add --kind read` item: decisions made, parked questions, key decisions waiting.
 
@@ -161,12 +162,16 @@ topic: iterations
 | Close a passed scope, 0 open findings | routine | goes ahead, `[info]` notice |
 | Start the next scope already in the agreed plan | routine | goes ahead, `[info]` notice |
 | Full `--tz` suite on the final sha | ask, non-blocking | asked, work goes on |
+| The team, at the start or changed | routine | goes ahead, `[info]` notice |
+| The plan, at the start or changed inside the brief and AC | routine | goes ahead, `[info]` notice |
 | Merge, push, deploy | always asks | ([MRG-1], [ITER-5]) |
-| Team, plan or scope change | always asks | the PO's call |
+| A scope outside the agreed plan, a goal's split | always asks | the PO's call |
+| A product, data or irreversible choice | always asks | the PO's call |
 
-- A routine gate goes ahead. Then send one `squad-inbox add --kind read` (not `answer`) whose verdict line is `[info] <scope> closed; say undo` or `[info] <scope> started; say undo`.
+- A routine gate goes ahead. Then send one `squad-inbox add --kind read` (not `answer`) whose verdict line is `[info] <scope> closed; say undo`, `[info] <scope> started; say undo`, `[info] <scope> team: <roles>; say undo` or `[info] <scope> plan: <what changed>; say undo`.
 - Undo is yours, on the PO's word "undo" in chat: for a close `mv scopes/_done/<scope> scopes/` and respawn the roles needed; for a start retire the roles and move it back. The notice says what undo does not bring back (`squad-close` removed the worktrees of merged, clean branches).
-- Routine means exactly the two rows. "Close" only when every checker passed every task, the promotion passed ([PROMO-4]) and no open inbox item or finding is left; anything else keeps its check-in ([CLOSE-1]).
+- Undo of a team change: run the reverse `squad-team` command and respawn as it prints. Undo of a plan change: restore the previous plan from the iteration file.
+- Routine means exactly the rows marked routine (ADR 0046). "Close" only when every checker passed every task, the promotion passed ([PROMO-4]) and no open inbox item or finding is left; anything else keeps its check-in ([CLOSE-1]).
 - Full-suite ask: the suite owner sends `ASK <task>: full suite? <why>`; you add an `answer` item with no `--blocks` (`--blocks ""`, [ITER-4]). Nothing waits on it: tasks go on and the scope may pass and close. The suite owner runs `--tz` the moment the PO says yes.
 - A check-in or merge item carries `[warn] full suite: not answered` in its verdict line while the answer is missing.
 - With `away` set nothing here changes ([ITER-17]).

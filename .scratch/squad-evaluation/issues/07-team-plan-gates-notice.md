@@ -1,6 +1,6 @@
 # 07 Team and plan changes go ahead with a notice
 
-Status: ready-for-agent
+Status: done
 Blocked by: none
 Aim: Chieu is stopped only for merge, push, deploy and new scopes
 Estimate: 1h 30m
@@ -19,3 +19,4 @@ Chieu's answer 4 (2026-12-21): team changes, plan changes and closing a scope go
 Files: `docs/adr/00NN-team-and-plan-gates-go-ahead.md`, `templates/squad/process/iterations.md` (ITER-19), `sizes.md` line 136, `bin/squad-team`, tests the grep finds.
 
 ## Comments
+- 2026-12-21: built on branch `squad-eval-fixes`. ADR 0046. Wider than T2: the team and plan at the scope's start go ahead too (the evaluation's idea 6), not only later changes. Kept as asks: a goal's split into scopes and any product, data or irreversible choice. `squad-team remove` still needs `--at-boundary`; its message now names undo. README and CONTEXT.md wording follow. Ships in 0.12.6 / v49 with 01-05. Tests: test_squad_team, test_rules_wording, test_templates, test_processlint, test_rules_contract, test_process_writing, test_sizes, test_dev_rules_size, test_instructions, test_old_language_inventory: OK.

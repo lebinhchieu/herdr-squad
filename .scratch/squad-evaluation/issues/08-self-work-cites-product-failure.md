@@ -1,6 +1,6 @@
 # 08 Squad self-work cites a product failure
 
-Status: ready-for-agent
+Status: done
 Blocked by: none
 Aim: squad-repo work pays for itself in product work
 Estimate: 1h
@@ -20,3 +20,4 @@ Files: the new ADR, the Process Coach rule file, `CLAUDE.md`.
 
 ## Comments
 - 2026-12-21: T3 is in: the project `CLAUDE.md` has a "Standing decisions" section that asks for `Seen in:` on new tickets (Chieu asked for the decisions at project level, not in user memory).
+- 2026-12-21: built. ADR 0047; ITER-9 gets the `Seen in:` bullet (a Coach plugin proposal without it goes to `## Backlog`). Ships in 0.12.6 / v49. Tests: test_sizes, test_small_files_equivalence and the rule tests: OK.

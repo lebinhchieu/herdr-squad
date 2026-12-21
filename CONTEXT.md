@@ -13,7 +13,7 @@ The role that runs one scope (a lone task) or one goal (several scopes): propose
 _Avoid_: orchestrator, lead
 
 **BA**:
-The role that owns the business need and the business AC of one scope. Optional: on the team when the Manager proposes it and the PO confirms.
+The role that owns the business need and the business AC of one scope. Optional: on the team when the Manager picks it; the PO gets a notice and may undo (ADR 0046).
 _Avoid_: analyst, product owner
 
 **Team Lead**:
@@ -47,11 +47,11 @@ The role that checks the running app does what the business asked, without readi
 _Avoid_: tester, acceptance tester
 
 **UI/UX Designer**:
-The role that delivers a design (screens, states, flows, optional HTML prototype) for a scope's UI tasks before they are built. It joins only when the PO confirms it for the team (`designer`), delivers a design only, and does not check the built UI.
+The role that delivers a design (screens, states, flows, optional HTML prototype) for a scope's UI tasks before they are built. It joins only when the Manager puts it on the team (`designer`, with a notice to the PO), delivers a design only, and does not check the built UI.
 _Avoid_: UX, designer (alone), design reviewer
 
 **Architect**:
-The role that designs a scope's architecture before the plan: components, boundaries, contracts, constraints, and the list of irreversible choices with options and a recommendation. It writes `architecture.md` and ADR drafts, never code, and checks no built code. It joins only when the PO confirms it for the team (`architect`), sits above the Tech Lead and, with none, above the Developer's design notes, proposes irreversible choices but never decides them (the PO does), and retires once `architecture.md` is `Status: final`.
+The role that designs a scope's architecture before the plan: components, boundaries, contracts, constraints, and the list of irreversible choices with options and a recommendation. It writes `architecture.md` and ADR drafts, never code, and checks no built code. It joins only when the Manager puts it on the team (`architect`, with a notice to the PO), sits above the Tech Lead and, with none, above the Developer's design notes, proposes irreversible choices but never decides them (the PO does), and retires once `architecture.md` is `Status: final`.
 _Avoid_: system designer, tech lead (the Tech Lead owns per-task design, quality and security inside the architecture)
 
 **Developer**:
@@ -85,7 +85,7 @@ The group of agents that delivers one scope.
 _Avoid_: squad (a squad is the whole)
 
 **Team**:
-The optional roles of one scope, on the `team:` line of `scope.md`: any subset of `ba`, `tech-lead`, `qa-white`, `qa-black`, `designer`, `architect` (the Manager, the Team Lead and Developers are always there). The Manager proposes each role with its signal; the PO confirms. The keys `qa-white`/`qa-black` name the QA whitebox and QA blackbox roles; the term QA stays. Every subset is valid. Bigger work is a goal. Replaces the S, M, L presets (ADR 0018).
+The optional roles of one scope, on the `team:` line of `scope.md`: any subset of `ba`, `tech-lead`, `qa-white`, `qa-black`, `designer`, `architect` (the Manager, the Team Lead and Developers are always there). The Manager picks each role with its signal and sends the team as a notice; the PO may undo (ADR 0046). The keys `qa-white`/`qa-black` name the QA whitebox and QA blackbox roles; the term QA stays. Every subset is valid. Bigger work is a goal. Replaces the S, M, L presets (ADR 0018).
 _Avoid_: tier, preset
 
 **Duty owner**:
@@ -232,7 +232,7 @@ A session whose 1h prompt cache has expired; its next turn rewrites the whole co
 Two meanings. Of a **Home**: nobody is working while work waits (idle spell, nudges, **Sleep-when-idle**). Of one agent: its last main-thread turn is at least 55 min old (the **Cold cache** pass). The "idle" entries elsewhere in this file are the first meaning or transcript buckets.
 
 **Goal check**:
-The start of an iteration, where the Manager and PO agree the iteration's goal and the PO confirms the scope's team.
+The start of an iteration, where the Manager and PO agree the iteration's goal and the Manager sends the scope's team as a notice (ADR 0046).
 _Avoid_: kickoff
 
 **Check-in**:

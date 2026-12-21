@@ -4,7 +4,7 @@
 roles: manager
 topic: sizes
 
-The Manager proposes every optional role, picks and non-picks, in one table in one inbox item, with a signal per row and the team's models ([START-3b]). Nothing is spawned before the PO confirms; `team:` in `scope.md` records the confirmed team. Each scope of a goal gets its own table. When signals disagree, task count loses; when unsure, add the role.
+The Manager proposes every optional role, picks and non-picks, in one table in one inbox item, with a signal per row and the team's models ([START-3b]). The team goes ahead with an `[info]` notice ([ITER-19]); `team:` in `scope.md` records it. Each scope of a goal gets its own table. When signals disagree, task count loses; when unsure, add the role.
 
 | Role | Propose when | If the signals are silent |
 |---|---|---|
@@ -135,8 +135,8 @@ The BA writes a question for an outside decision maker to the open-points place 
 roles: manager
 topic: sizes
 
-- **Add:** on a late signal the Manager adds the role on its own: business doubt (BA), risk flag or migration (Tech Lead, QA whitebox if absent), user-visible change (QA blackbox). UI work (Designer) and an irreversible choice (Architect) wait for the PO's yes. Report it at the check-in.
-- Run `squad-team add <role>` (`--po-ok` for the Designer or Architect, after the PO's yes): it edits `team:` and prints who to respawn. The Manager writes the `## Handover` when a duty owner changes and logs the change in the iteration file; the Team Lead spawns the joiner from the Handover and respawns the listed roles.
+- **Add:** on a late signal the Manager adds the role on its own: business doubt (BA), risk flag or migration (Tech Lead, QA whitebox if absent), user-visible change (QA blackbox). UI work (Designer) and an irreversible choice (Architect) too. Send the `[info]` notice ([ITER-19]).
+- Run `squad-team add <role>`: it edits `team:` and prints who to respawn. The Manager writes the `## Handover` when a duty owner changes and logs the change in the iteration file; the Team Lead spawns the joiner from the Handover and respawns the listed roles.
 
 ## SIZE-14 Late signal found while building
 roles: manager
