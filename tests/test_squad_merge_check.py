@@ -208,3 +208,35 @@ class MergeCheck(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MergeGate(unittest.TestCase):
+    """squad-merge-gate (evaluation ticket 03): the Manager's `git merge` needs a sha squad-merge-check accepts."""
+    setUp, tearDown, g, passed = MergeCheck.setUp, MergeCheck.tearDown, MergeCheck.g, MergeCheck.passed
+
+    def gate(self, cmd, role="manager", cwd=None, scope=True):
+        env = clean_env(SQUAD_ROLE=role, SQUAD_NAME="mgr", **GIT_ENV)
+        if scope:
+            env["SCOPE_DIR"] = str(self.home)
+        payload = {"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": str(cwd or self.repo), "session_id": "x"}
+        r = subprocess.run([sys.executable, str(BIN / "squad-merge-gate")], input=json.dumps(payload), capture_output=True,
+                           text=True, encoding="utf-8", env=env, cwd=str(cwd or self.repo))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)["hookSpecificOutput"]["permissionDecisionReason"] if r.stdout.strip() else None
+
+    def test_a_passed_sha_merges_and_a_not_passed_one_is_refused(self):
+        self.passed(qab=False)
+        why = self.gate("git merge --no-ff -m 'merge 05' %s" % BR)
+        self.assertIn("refused [MRG-2]", why)
+        self.assertIn("VERDICT: refuse", why)
+        squadtask.record(self.home, "05", "pass", by="qab", slot="qab", sha=self.sha)
+        self.assertIsNone(self.gate("cd %s && git merge --no-ff %s" % (self.repo, BR), cwd=self.repo.parent))
+
+    def test_abort_other_roles_worktrees_and_no_scope(self):
+        self.assertIsNone(self.gate("git merge --abort"))
+        self.assertIsNone(self.gate("git merge %s" % BR, role="dev"))
+        wt = self.repo.parent / "wt"
+        self.g("worktree", "add", "-q", "-b", "side", str(wt))
+        self.assertIsNone(self.gate("git merge %s" % BR, cwd=wt))  # SAFE-1: a merge inside a worktree branch
+        self.assertIn("no scope home", self.gate("git merge %s" % BR, scope=False))  # cannot check: refused
+        self.assertIn("name the branch or sha", self.gate("git merge"))

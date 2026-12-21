@@ -10,7 +10,7 @@ The Manager proposes every optional role, picks and non-picks, in one table in o
 |---|---|---|
 | BA | open business question, unclear or contradicting AC, an outside decision maker's answer needed, output other teams see | out: the ticket is the AC |
 | Tech Lead | a risk flag, cross-repo work, design choices several Developers depend on | out: the Developer's design notes |
-| Team Lead | 4 or more tasks, order matters, parallel Developers | out: the Manager plans |
+| Team Lead | always on the team (ADR 0030); the Manager plans, the Team Lead coordinates | in: never out |
 | QA whitebox | any task changes code or tests | in; out only for 2 tasks or fewer, one repo, no user-visible change, no risk flag, existing tests cover it |
 | QA blackbox | a task changes what a person observes (screen, CLI or hook output, exit code, generated file or report, message to the PO), or a Designer is on the team | out: state "no observable change" |
 | Designer | UI screens, states or flows are built or changed | out |
@@ -135,7 +135,7 @@ The BA writes a question for an outside decision maker to the open-points place 
 roles: manager
 topic: sizes
 
-- **Add:** on a late signal the Manager adds the role on its own: business doubt (BA), risk flag or migration (Tech Lead, QA whitebox if absent), user-visible change (QA blackbox), 4 or more tasks or order that matters (Team Lead). UI work (Designer) and an irreversible choice (Architect) wait for the PO's yes. Report it at the check-in.
+- **Add:** on a late signal the Manager adds the role on its own: business doubt (BA), risk flag or migration (Tech Lead, QA whitebox if absent), user-visible change (QA blackbox). UI work (Designer) and an irreversible choice (Architect) wait for the PO's yes. Report it at the check-in.
 - Run `squad-team add <role>` (`--po-ok` for the Designer or Architect, after the PO's yes): it edits `team:` and prints who to respawn. The Manager writes the `## Handover` when a duty owner changes and logs the change in the iteration file; the Team Lead spawns the joiner from the Handover and respawns the listed roles.
 
 ## SIZE-14 Late signal found while building
@@ -207,7 +207,8 @@ The first present role in each chain owns the duty. Every chain ends at the Mana
 
 | Duty | Owner chain |
 |---|---|
-| Plan, Developer spawning, routine messages, 3 returns | Team Lead, then Manager |
+| Plan, task order | Manager |
+| Developer spawning, routine messages, 3 returns | Team Lead, then Manager |
 | Design notes | Tech Lead, then Developer (inside `architecture.md` with an Architect) |
 | Technical AC | Tech Lead, then QA whitebox with the Developer, then Developer |
 | Business AC | BA (with QA blackbox when present), then the ticket as written |

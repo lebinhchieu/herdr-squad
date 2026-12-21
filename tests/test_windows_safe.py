@@ -16,7 +16,7 @@ from test_crlf_squad_files import ROSTER
 CALL = 'open(path, "w", encoding="utf-8", newline="\\n")'
 # Claude Code runs these itself; nobody types them, so they get no .cmd launcher.
 HOOKS = {"squad-" + n for n in ("away-hook", "handin-gate", "lazy-hook", "log-message", "manager-guard",
-                                "merge-record", "notify", "path-guard", "usage-hook")}
+                                "merge-gate", "merge-record", "notify", "path-guard", "usage-hook")}
 SUBPROCESS_CALLS = {"run", "Popen", "check_output", "check_call", "call"}
 WRITE_CHARS = set("wax+")
 

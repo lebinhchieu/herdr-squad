@@ -221,6 +221,31 @@ class RespawnTest(unittest.TestCase):
         self.put_notes("dev-1")  # touched now: no warning
         self.assertNotIn("10 minutes", self.respawn().stderr)
 
+    def test_a_running_subagent_refuses_the_respawn_and_force_goes_on(self):  # evaluation ticket 05
+        cfg = self.root / "cfg"
+        proj = cfg / "projects" / "p"
+        proj.mkdir(parents=True)
+        ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        rows = [{"type": "assistant", "timestamp": ts, "message": {"content": [
+                    {"type": "tool_use", "id": "tu1", "name": "Agent", "input": {"description": "review"}}]}},
+                {"type": "user", "timestamp": ts, "toolUseResult": {"status": "async_launched", "agentId": "ab12"},
+                 "message": {"content": [{"type": "tool_result", "tool_use_id": "tu1", "content": "launched"}]}}]
+        (proj / "old-sid.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+        self.env["CLAUDE_CONFIG_DIR"] = str(cfg)
+        r = self.respawn()
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("dev-1 has a subagent running (ab12)", r.stderr)
+        self.assertFalse(self.log.exists() and self.log.read_text(encoding="utf-8").strip())  # no rename, no spawn, no close
+        note = {"type": "user", "timestamp": ts, "message": {"content": "<task-notification>\n<task-id>ab12</task-id>\n<status>completed</status>"}}
+        done = proj / "done.jsonl"
+        done.write_text("".join(json.dumps(r) + "\n" for r in rows + [note]), encoding="utf-8")
+        sys.path.insert(0, str(BIN))
+        import squadtranscript
+        self.assertIsNone(squadtranscript.subagent_running(done))  # the notice ends it
+        r = self.respawn("--force")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("agent start dev-1", self.log.read_text(encoding="utf-8"))
+
     def test_force_skips_the_old_notes_warning(self):
         notes = self.squad / "roles" / "dev-1.notes.md"
         old = notes.stat().st_mtime - 60 * 60

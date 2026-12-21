@@ -29,7 +29,7 @@ roles: manager
 topic: merge
 phase: merge
 
-Check the target as in [GOAL-7] and that both checkers passed the sha. Refuse, with the reason, if the project root has uncommitted changes or the sha was not passed. Use `git merge --no-ff`.
+Check the target as in [GOAL-7] and that every checker of the task passed the sha (`squad-merge-check` lists them). Refuse, with the reason, if the project root has uncommitted changes or the sha was not passed. Use `git merge --no-ff`. A hook refuses a `git merge` that `squad-merge-check` does not accept; in a goal, prefix it with `SCOPE_DIR=<scope home>`.
 
 ## MRG-3 Conflict or failure
 roles: manager

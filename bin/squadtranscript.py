@@ -5,6 +5,7 @@ Env: CLAUDE_CONFIG_DIR (default ~/.claude).
 import glob
 import json
 import os
+import re
 from datetime import datetime
 from pathlib import Path
 
@@ -211,11 +212,74 @@ def prompt_seen(session, head):
     return "seen" if esc in text else "missing"
 
 
+SUBAGENT_QUIET_S = 1800     # a subagent whose transcript has not moved this long is taken as gone (a crash leaves no notice)
+TASK_ID = re.compile(r"<task-id>([A-Za-z0-9_-]+)</task-id>")
+
+
+def _texts(content):
+    if isinstance(content, str):
+        yield content
+    elif isinstance(content, list):
+        for b in content:
+            if isinstance(b, dict):
+                if isinstance(b.get("text"), str):
+                    yield b["text"]
+                if b.get("type") == "tool_result":
+                    yield from _texts(b.get("content"))
+
+
+def subagent_running(path, now=None):
+    """The id of a subagent the main thread of transcript `path` started and has not heard back from, else None.
+    Foreground: an Agent/Task tool_use with no tool_result yet. Background: a tool_result whose toolUseResult says
+    `async_launched` (its agentId), until a `<task-notification>` naming that id (completed, failed or killed). One that
+    went quiet (its subagents/agent-<id>.jsonl, else its start, older than SUBAGENT_QUIET_S) does not count."""
+    now = now if now is not None else datetime.now().timestamp()
+    calls, bg = {}, {}  # tool_use id -> start ts; agent id -> start ts
+    for o in read_lines(path):
+        if o.get("isSidechain"):
+            continue
+        ts = parse_ts(o["timestamp"]).timestamp() if isinstance(o.get("timestamp"), str) else now
+        msg, att = o.get("message"), o.get("attachment")
+        content = msg.get("content") if isinstance(msg, dict) else None
+        if isinstance(att, dict) and att.get("type") == "queued_command":
+            content = att.get("prompt")
+        for b in content if isinstance(content, list) else ():
+            if not isinstance(b, dict):
+                continue
+            if b.get("type") == "tool_use" and b.get("name") in ("Agent", "Task"):
+                calls[b.get("id")] = ts
+            elif b.get("type") == "tool_result" and b.get("tool_use_id") in calls:
+                calls.pop(b.get("tool_use_id"))
+                r = o.get("toolUseResult")
+                if isinstance(r, dict) and r.get("status") == "async_launched" and r.get("agentId"):
+                    bg[r["agentId"]] = ts
+        for t in _texts(content):
+            for aid in TASK_ID.findall(t):
+                bg.pop(aid, None)
+    side = Path(str(path)[:-len(".jsonl")]) / "subagents"  # <session>/subagents/agent-<id>.jsonl
+    for aid, start in list(bg.items()) + [(k, v) for k, v in calls.items()]:
+        f = side / ("agent-%s.jsonl" % aid)
+        try:
+            last = f.stat().st_mtime
+        except OSError:
+            last = start
+        if now - last < SUBAGENT_QUIET_S:
+            return aid
+    return None
+
+
 if __name__ == "__main__":
     import sys
+    # squadtranscript.py subagent-running <session>: prints the id of a running subagent, or nothing (squad-respawn)
+    if len(sys.argv) == 3 and sys.argv[1] == "subagent-running":
+        path = find_transcript(sys.argv[2]) if sys.argv[2] else None
+        aid = subagent_running(path) if path else None
+        if aid:
+            print(aid)
+        sys.exit(0)
     # squadtranscript.py prompt-seen <session> <prompt text>: prints seen | missing | none (squad-spawn's start check)
     if len(sys.argv) == 4 and sys.argv[1] == "prompt-seen":
         print(prompt_seen(sys.argv[2], prompt_head(sys.argv[3])))
         sys.exit(0)
-    print("usage: squadtranscript.py prompt-seen <session> <prompt text>", file=sys.stderr)
+    print("usage: squadtranscript.py prompt-seen <session> <prompt text> | subagent-running <session>", file=sys.stderr)
     sys.exit(2)

@@ -123,7 +123,7 @@ def check(target, base_ref, scope):
     lines.append("log: %d commit(s)" % len(log))
     lines += ["  " + x for x in log]
 
-    # MRG-2: both checkers passed this sha, or the evidence-only sha after it
+    # MRG-2: every checker passed this sha, or the evidence-only sha after it
     mine = []
     for st in states.values():
         br = st.get("branch")

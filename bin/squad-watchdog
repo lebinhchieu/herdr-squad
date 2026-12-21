@@ -16,7 +16,8 @@ Updated |`, Status `in progress`, `done` or `blocked` (any other word counts as 
 the inbox item id). With at least one row the watchdog follows the goals:
   - Idle = nobody in the roster, the Manager not counted, is `working` in herdr while a goal is `in progress` (a `blocked` goal gets no nudge: it waits on Chieu). The start of an idle spell is logged with
     every agent's state. After 5 and after 15 minutes of the same spell a message (`herdr agent prompt`) lists each `in progress`
-    goal and asks to check and solve; who gets it is under "Who is told". Only `blocked` goals open: one log line, no nudge, the watchdog keeps running.
+    goal and asks to check and solve; who gets it is under "Who is told". A send that fails is due again on the next pass, up to
+    3 sends per mark (`given up after 3 failures` is logged once). Only `blocked` goals open: one log line, no nudge, the watchdog keeps running.
   - Every goal `done`: nothing stops it. "done" means the tasks passed, not merged, and the Manager's cold cache still needs the
     watchdog (ADR 0037, amending 0028). It ends by the stop rule below.
 No goals file, or a table without rows (a scope inside a goal, or from before goals): the old check. Idle = nobody `working` (the Manager not
@@ -93,7 +94,8 @@ Files in <home>: watchdog.log (one line per event, UTC), watchdog.state.json (st
 Cold cache: a session idle for an hour loses its 1h prompt cache. After each pass of the idle/wake events, for the agents of its
 own roster that herdr reports idle: at COLD_IDLE_MIN (55) minutes since the last main-thread turn, a context over COLD_CTX (50k)
 and open work (a Manager and a Team Lead need none), the agent is told to write its notes; once the notes file is newer than
-that prompt the watchdog runs `squad-respawn <name> --lazy` (never `--force`). No notes after COLD_RETRY_S (120) seconds: up to
+that prompt the watchdog runs `squad-respawn <name> --lazy` (never `--force`). An agent with a subagent still running is skipped
+(`skipped: subagent running`; the sleep phase skips it too), since a respawn closes its pane. No notes after COLD_RETRY_S (120) seconds: up to
 COLD_PROMPTS (2) prompts, then it gives up for that spell. A blocked pane, a background shell and a small context are logged,
 never touched. A pending prompt is dropped as stale (`stale prompt dropped`) when the roster's session is no longer the one
 prompted (the entry's `session`), or that session got another prompt since; notes written then are no answer.
@@ -132,6 +134,7 @@ import squadtranscript  # noqa: E402
 import squadtickets  # noqa: E402
 
 NUDGES = (5, 15)            # minutes of an idle spell
+NUDGE_TRIES = 3              # sends of one nudge mark before it is given up (a failed send is due again next pass)
 FALLBACK_MIN = 20           # a goal home nudges a scope's Team Lead after this long, when the scope's own watchdog did not
 BG_MAX_MIN = 60            # minutes a background-shell token counts as working
 SLEEP_AFTER_MIN = 5         # minutes the whole machine must be quiet before the PC sleeps
@@ -598,11 +601,11 @@ def decide(st, snap, now, sleep_enabled, sleep_after=SLEEP_AFTER_MIN * 60, bg_ma
     since = st.get("idle_since")
     if idle and since is None:
         since = st["idle_since"] = now
-        st["nudged"], st["quiet_logged"] = [], []
+        st["nudged"], st["quiet_logged"], st["nudge_fails"] = [], [], {}
         events.append(("start", since))
     elif not idle and since is not None:
         events.append(("end", int((now - since) // 60)))
-        st["idle_since"], st["nudged"], st["quiet_logged"] = None, [], []
+        st["idle_since"], st["nudged"], st["quiet_logged"], st["nudge_fails"] = None, [], [], {}
         since = None
     all_blocked = bool(snap.get("goals")) and bool(open_goals(snap)) and not active_goals(snap) and not working
     if all_blocked and not st.get("blocked_logged"):
@@ -878,6 +881,12 @@ def out_of_quota(session):
     return bool(last and last.get("isApiErrorMessage") is True and last.get("error") == "rate_limit")
 
 
+def subagent_of(session, now):
+    """The id of a subagent still running in `session` (squadtranscript.subagent_running), else None."""
+    path = squadtranscript.find_transcript(session) if session else None
+    return squadtranscript.subagent_running(path, now) if path else None
+
+
 def switch_held(home, now):
     return any(h["file"].name == "switch.hold" for h in squadhold.holds(home, now))
 
@@ -892,6 +901,9 @@ def sleep_skip(a, now):
         return "account switch hold"
     if out_of_quota(a["session"]):
         return "out of quota"
+    sub = subagent_of(a["session"], now)
+    if sub:
+        return f"subagent running ({sub})"
     turn = last_turn(a["session"])
     if turn is None:
         return "no transcript"
@@ -1107,6 +1119,10 @@ def cold_cache_pass(home, manager, team_lead, snap, now, send, respawn_fn, beat=
         if name in snap["bg"]:
             once(e, "bg", f"unavoidable: background shell {name}")
             continue
+        sub = subagent_of(sessions[name], now)
+        if sub:  # a respawn would close the pane and kill it; the notice that ends it is a new turn, so a new spell
+            once(e, "subagent", f"skipped: subagent running {name} ({sub})")
+            continue
         if not pending:
             if ctx <= ctx_min:
                 once(e, "small", f"skipped: small context {name} (ctx {ctx // 1000}k)")
@@ -1233,6 +1249,13 @@ def tick(home, manager, now=None, herdr_json=None, send=send, suspend_fn=None, t
             text = (team_lead_nudge_text if target == team_lead else nudge_text)(ev[1], ev[2], snap)
             ok, why = send(target, text)
             log(home, now, f"nudge {ev[1]} min to {target}: " + ("sent: " if ok else f"NOT sent ({why}): ") + text)
+            if not ok:  # due again on the next pass, at most NUDGE_TRIES sends per mark in one idle spell
+                fails = st.setdefault("nudge_fails", {})
+                fails[str(ev[1])] = fails.get(str(ev[1]), 0) + 1
+                if fails[str(ev[1])] < NUDGE_TRIES:
+                    st["nudged"] = [m for m in st["nudged"] if m != ev[1]]
+                else:
+                    log(home, now, f"nudge {ev[1]} min to {target}: given up after {NUDGE_TRIES} failures")
         elif kind == "end":
             log(home, now, f"idle end after {ev[1]} min. Agents: {states_text(snap)}")
         elif kind == "down":

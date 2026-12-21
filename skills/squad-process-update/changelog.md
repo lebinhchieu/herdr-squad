@@ -1,3 +1,17 @@
+## v49 — 2026-12-21
+
+Plugin 0.12.6. Five fixes from the outside evaluation (`.scratch/squad-evaluation/`, tickets 01-05). A `PASS` naming a sha no hand-in has no longer counts; a nudge that failed to send is sent again; the Manager's `git merge` needs a sha `squad-merge-check` accepts; a respawn waits for a running subagent. Rules SIZE-1, SIZE-13, SIZE-22 and MRG-2 changed.
+
+changed:
+- SIZE-1: the Team Lead row says always on the team (ADR 0030), never out. SIZE-13: a late "4 or more tasks" signal no longer adds a Team Lead. SIZE-22: Plan and task order belong to the Manager; Developer spawning, routine messages and 3 returns stay "Team Lead, then Manager". why: the three lines contradicted ADR 0030 and `who.md`.
+- MRG-2: "every checker of the task passed the sha (`squad-merge-check` lists them)", in place of "both checkers"; a hook refuses a `git merge` that `squad-merge-check` does not accept, and in a goal the command takes a `SCOPE_DIR=<scope home>` prefix. why: a scope may have one QA or none (ADR 0036), and the merge was guarded by prose only.
+- `squad-task`: a `PASS` naming a sha that no hand-in has is stored under that sha and does not count for the current hand-in; W5 now ends `; not counted`. A `FAIL` still lands on the current hand-in. `squad-ledger` (old scopes) does the same for a `PASS`. why: such a `PASS` passed the current sha, which the reviewer may never have seen.
+- Watchdog: a 5 or 15 minute nudge whose send failed is due again on the next pass, at most 3 sends per mark in one idle spell (`given up after 3 failures` is logged once). why: a failed send kept its mark and the nudge never went out.
+- New PreToolUse hook `squad-merge-gate` (Bash): for the Manager, `git merge` runs `squad-merge-check <target>` first and is denied on a refuse, and also when the check cannot run (no scope home, no target, a tool error). `--abort`, `--quit` and merges inside a linked worktree are never checked. Chieu's yes stays the rule (MRG-1).
+- `squad-respawn` refuses (exit 1) while the agent's session has a subagent running: a foreground Agent call with no result, or a background one with no `<task-notification>` yet, written to in the last 30 minutes. `--force` skips it. The watchdog's cold-cache pass (`skipped: subagent running`) and the sleep notes phase skip such an agent. New `squadtranscript.subagent_running` and `squadtranscript.py subagent-running <session>`. why: a Developer's review subagent was killed by a respawn.
+
+Deploy (Chieu): merge; `claude plugin update` to 0.12.6; run `/squad:squad-process-update` for each squad so its pin and open homes carry the changed rules. Running sessions get the new hook at their next start. Rollback: revert the merge.
+
 ## v48 — 2026-12-16
 
 Plugin 0.12.5. Three proposals from the versioning-review Coach (squad general), scope plugin-proposals. A checker's `PASS` and `FAIL` go to the Developer and the Team Lead by roster name; the watchdog stops nudging while the PO holds the next step; `squad-usage` and `squad-report` count agents whose roster row is gone. Rules REV-12, MSG-19, LC-17, LC-20b and NOTE-3 changed.

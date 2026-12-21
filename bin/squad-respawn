@@ -53,6 +53,7 @@ row=$("$bin/squad-usage" --squad-dir "$home" --get "$name")
 role=${row%%$'\t'*}
 rest=${row#*$'\t'}
 scope=${rest%%$'\t'*}
+old_session=${rest#*$'\t'}; [[ $old_session != "$rest" ]] || old_session=""
 role=$(tr 'A-Z ' 'a-z-' <<<"$role")
 # A Team Lead respawns pod roles and itself, never the Manager, the Coach or another Team Lead: refuse before any event or rename.
 if [[ ${SQUAD_ROLE:-} == team-lead ]]; then
@@ -106,6 +107,15 @@ if [[ $force != 1 ]]; then
     mt=$(stat -c %Y "$notes" 2>/dev/null || stat -f %m "$notes" 2>/dev/null) || mt=""
     age=">10"; [[ $mt =~ ^[0-9]+$ ]] && age=$(( ($(date +%s) - mt) / 60 ))
     echo "warning: $notes is $age min old (more than 10 minutes); rewrite it before the new session reads it (squad-process rule NOTE-1)" >&2
+  fi
+fi
+# A subagent still running in the old session dies with its pane: wait for it (the cold-cache pass and the sleep phase skip
+# such an agent too). --force skips this; a dry run says so and goes on.
+if [[ $force != 1 && -n $old_session ]]; then
+  sub=$(python3 "$bin/squadtranscript.py" subagent-running "$old_session" 2>/dev/null) || sub=""
+  if [[ -n $sub ]]; then
+    echo "$name has a subagent running ($sub); wait for its result, then run squad-respawn again; --force skips this check" >&2
+    [[ $dry == 1 ]] || exit 1
   fi
 fi
 if [[ -f $notes ]] && (( $(wc -l <"$notes") > 100 )); then
