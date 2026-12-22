@@ -5,7 +5,7 @@
   "permissions": {
     "additionalDirectories": ["/tmp"],
     "allow": [
-      "SendMessage", "ListAgents", "Bash(squad-process rule:*)", "Bash(squad-process who:*)", "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git branch:*)", "Bash(echo:*)", "Bash(squad-respawn:*)",
+      "SendMessage", "ListAgents", "Bash(squad-task claim:*)", "Bash(squad-task handin:*)", "Bash(squad-task pass:*)", "Bash(squad-task fail:*)", "Bash(squad-task show:*)", "Bash(squad-process rule:*)", "Bash(squad-process who:*)", "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git branch:*)", "Bash(echo:*)", "Bash(squad-respawn:*)",
       "Bash(squad-spawn dev:*)", "Bash(squad-spawn ba:*)", "Bash(squad-spawn tech-lead:*)", "Bash(squad-spawn qa-whitebox:*)", "Bash(squad-spawn qa-blackbox:*)", "Bash(squad-spawn designer:*)", "Bash(squad-spawn architect:*)", "Bash(squad-retire:*)", "Bash(herdr agent list:*)", "Bash(herdr agent get:*)", "Bash(herdr agent read:*)", "Bash(rm -rf /tmp/*)", "Bash(rm -r /tmp/*)", "Bash(rm /tmp/*)", "Bash(rmdir /tmp/*)", "Read(//tmp/**)", "Edit(//tmp/**)", "Write(//tmp/**)", "Bash(squad-tmp:*)"
     ],
     "ask": [

@@ -262,8 +262,8 @@ class StoreAndHook(Base):
             return subprocess.run([sys.executable, str(CLI), *a, "--scope-home", str(self.home)], text=True,
                                   capture_output=True, timeout=20)
         self.assertEqual(run("claim", "integration", "--owner", "dev").returncode, 0)
-        self.assertEqual(run("handin", "promotion", "--sha", "abc1234").returncode, 0)
-        self.assertEqual(run("handin", "integration", "--sha", "abc1234").returncode, 0)
+        self.assertEqual(run("handin", "promotion", "--sha", "abc1234", "--force").returncode, 0)
+        self.assertEqual(run("handin", "integration", "--sha", "abc1234", "--force").returncode, 0)
         for bad in ("SQ-10", "12x", "Integration"):
             self.assertEqual(run("claim", bad, "--owner", "dev").returncode, 2, bad)
         rows = {r["task"]: r for r in json.loads(run("show", "--json").stdout)}
@@ -374,6 +374,122 @@ class NoQaEvidence(Base):
         self.assertEqual(self.word(), "passed")
         self.handin(self.commit("![a](img/a.png)\n"))
         self.assertEqual(self.events()[-1]["slot"], "evidence")
+
+
+class Commands(unittest.TestCase):
+    """ADR 0050: handin, pass and fail check, record and name the recipients; the message then only notifies."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve() / "proj"
+        self.sd = self.root / ".claude" / "squads" / "sq"
+        self.home = self.sd / "scopes" / "s1"
+        (self.home / "tasks" / "01").mkdir(parents=True)
+        (self.home / "scope.md").write_text("team: team-lead, qa-white, qa-black\n", encoding="utf-8")
+        (self.home / "roster.md").write_text(ROSTER, encoding="utf-8")
+        (self.home / "tasks" / "01.md").write_text("# 01\n\nStatus: ready-for-agent\n", encoding="utf-8")
+        (self.home / "tasks" / "01" / "evidence.md").write_text("## Behaviour\nok\n", encoding="utf-8")
+        self.git("init", "-q", "-b", "main")
+        self.git("commit", "-q", "--allow-empty", "-m", "base")
+        self.wt = self.root / ".worktrees" / "sq" / "s1" / "dev"
+        self.git("worktree", "add", "-q", str(self.wt), "-b", "squad/sq/s1/dev")
+        self.sha = self.commit()
+
+    def git(self, *a, cwd=None):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=str(cwd or self.root), check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    def commit(self):
+        self.git("commit", "-q", "--allow-empty", "-m", "work", cwd=self.wt)
+        return self.git("rev-parse", "--short=10", "HEAD", cwd=self.wt)
+
+    def run_(self, who, role, *a, cwd=None):
+        e = {k: v for k, v in os.environ.items() if not k.startswith(("SQUAD_", "SCOPE_", "GOAL_", "GIT_"))}
+        return subprocess.run([sys.executable, str(CLI), *a], cwd=str(cwd or self.root), text=True, capture_output=True, timeout=30,
+                              env={**e, "SQUAD_NAME": who, "SQUAD_ROLE": role, "SCOPE_DIR": str(self.home)})
+
+    def state(self):
+        return squadtask.fold(squadtask.read_events(self.sd, "s1")).get("1")
+
+    def events(self):
+        return [e["ev"] for e in squadtask.read_events(self.sd, "s1")]
+
+    def message(self, who, typ, text):
+        return squadtask.from_message(self.home, {"from": who, "type": typ, "task": "01", "text": text})
+
+    def test_handin_records_the_commit_and_names_the_checkers_and_its_message_adds_nothing(self):
+        r = self.run_("dev", "dev", "handin", "01", "--sha", "HEAD", cwd=self.wt)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("to: qaw, qab\n", r.stdout)
+        text = r.stdout.splitlines()[-1]
+        self.assertTrue(text.startswith("HANDIN 01: branch squad/sq/s1/dev, commit %s." % self.sha), text)
+        self.assertEqual((self.state()["sha"], self.state()["branch"]), (self.sha, "squad/sq/s1/dev"))
+        n = self.events()
+        self.assertEqual(self.message("dev", "HANDIN", text), [])
+        self.assertEqual(self.events(), n)
+        self.assertIsNone(squadtask.handin_gate(self.home, text))
+
+    def test_a_commit_that_does_not_exist_is_refused_and_a_worktree_commit_is_found_from_the_root(self):
+        r = self.run_("dev", "dev", "handin", "01", "--sha", "abc1234")
+        self.assertEqual((r.returncode, self.events()), (1, []))
+        self.assertIn("no commit abc1234", r.stderr)
+        self.assertEqual(self.run_("tl", "team-lead", "handin", "01", "--sha", self.sha).returncode, 0)
+
+    def test_a_commit_already_on_main_warns(self):  # a document task recorded against whatever HEAD was
+        r = self.run_("tl", "team-lead", "handin", "01", "--sha", "HEAD")
+        self.assertIn("warning: W10", r.stdout)
+
+    def test_a_task_with_no_commit_is_handed_in_by_its_files(self):
+        doc = self.home / "tasks" / "01" / "proposal.md"
+        doc.write_text("one\n", encoding="utf-8")
+        r = self.run_("dev", "dev", "handin", "01", "--files")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        sha = self.state()["sha"]
+        self.assertEqual(squadledger.parse_handin(r.stdout.splitlines()[-1])["sha"], sha)
+        (self.home / "tasks" / "01" / "evidence.md").write_text("## Behaviour\nok\n## Review\nfine\n", encoding="utf-8")
+        self.assertEqual(self.run_("qaw", "qa-whitebox", "pass", "01", "--sha", sha).returncode, 0)  # the review text is no change
+        doc.write_text("two\n", encoding="utf-8")
+        r = self.run_("qab", "qa-blackbox", "pass", "01", "--sha", sha)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("files changed", r.stderr)
+
+    def test_verdicts_need_the_handed_in_sha_and_the_checker_itself(self):
+        self.assertEqual(self.run_("qaw", "qa-whitebox", "pass", "01", "--sha", self.sha).returncode, 1)  # nothing handed in
+        self.run_("dev", "dev", "handin", "01", "--sha", self.sha)
+        new = self.commit()
+        n = self.events()
+        for who, role, args in (("qaw", "qa-whitebox", ["--sha", new]), ("dev", "dev", ["--sha", self.sha, "--slot", "qaw"]),
+                                ("tl", "team-lead", ["--sha", self.sha, "--slot", "qaw"])):
+            self.assertEqual(self.run_(who, role, "pass", "01", *args).returncode, 1, args)
+        self.assertEqual(self.run_("qaw", "qa-whitebox", "pass", "01").returncode, 2)  # no --sha
+        self.assertEqual(self.events(), n)
+        r = self.run_("qaw", "qa-whitebox", "fail", "01", "--sha", self.sha, "--why", "AC2: wrong total")
+        self.assertIn("to: dev, tl\nFAIL 01: sha %s. AC2: wrong total" % self.sha, r.stdout)
+        self.assertEqual(self.message("qaw", "FAIL", r.stdout.splitlines()[-1]), [])
+        self.assertEqual(self.state()["returns"], 1)
+
+    def test_a_message_without_the_command_is_still_recorded(self):
+        self.message("dev", "HANDIN", "HANDIN 01: branch squad/sq/s1/dev, commit %s" % self.sha)
+        self.message("qaw", "PASS", "PASS 01: sha %s" % self.sha)
+        self.assertEqual(self.state()["verdicts"], {"qaw": "PASS"})
+        self.run_("qaw", "qa-whitebox", "fail", "01", "--sha", self.sha)
+        self.message("qaw", "PASS", "PASS 01: sha %s, my FAIL was wrong" % self.sha)  # a new verdict, not the recorded one
+        self.assertEqual(self.state()["verdicts"], {"qaw": "PASS"})
+
+    def test_gate_refuses_a_handin_message_that_names_no_commit(self):
+        why = squadtask.handin_gate(self.home, "HANDIN 01: tasks/01/proposal.md is ready. No branch or commit.")
+        self.assertIn("squad-task handin 01 --sha HEAD", why)
+        self.assertIn("--files", why)
+
+    def test_a_pair_passes_only_on_its_reviewer(self):  # SIZE-26: the hand-in never fills the slot by itself
+        (self.home / "scope.md").write_text("team: none\nmode: pair\n", encoding="utf-8")
+        (self.home / "roster.md").write_text("\n".join(ROSTER.splitlines()[:3]) + "\n", encoding="utf-8")
+        r = self.run_("mgr", "manager", "handin", "01", "--sha", self.sha, "--branch", "squad/sq/s1/dev")
+        self.assertEqual((r.returncode, self.events()), (0, ["handin"]))
+        self.assertNotIn("SendMessage", r.stdout)
+        self.run_("mgr", "manager", "pass", "01", "--sha", self.sha, "--slot", "evidence")
+        self.assertTrue(squadtask.is_passed(self.state(), squadtask.checkers(self.home)))
 
 
 if __name__ == "__main__":

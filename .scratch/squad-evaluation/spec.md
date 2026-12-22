@@ -1,6 +1,6 @@
 # Squad evaluation: five fixes, a benchmark, and Chieu's four decisions
 
-Status: needs-triage
+Status: done
 
 Raised by Chieu, 2026-12-21, from the outside evaluation (`~/workspace/chat/squad-evaluation.html`, score 6/10).
 
@@ -73,3 +73,4 @@ Tickets 01-05 ship together as plugin 0.12.6 with changelog v49 (the next number
 - Making the repo private, moving `.scratch/` or rewriting history: the repo stays public.
 
 ## Comments
+- 2026-12-22: tickets 01-09 done. Chieu asked for ideas 3 and 4 in chat: built as ADR 0050 and ADR 0051. Idea 5 (a real-run gate) is still out.

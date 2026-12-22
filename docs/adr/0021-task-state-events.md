@@ -1,6 +1,6 @@
 # 0021: Task state is an event file in the squad folder, not lines in the ticket file
 
-Status: accepted
+Status: accepted. Amended by 0050: `squad-task handin`, `pass` and `fail` refuse what cannot be true.
 
 ## Context
 The board showed a wrong stage, owner and last active, because state was read from one scope's `messages.jsonl` only and nothing recorded claim, passed or merged. A first plan wrote `Status:`, `Owner:`, `Branch:`, `Sha:` and `Updated:` lines into the ticket file.

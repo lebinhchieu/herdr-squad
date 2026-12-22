@@ -1,6 +1,6 @@
 ## v50 — 2026-12-22
 
-Plugin 0.13.0. Less coordination (ADR 0048): a small lone scope runs as a pair, with no Team Lead or Coach, and an unsure role stays out of the team. Reports use list prices. Rules SIZE-25, SIZE-26 and SIZE-27 are new; SIZE-1, START-19 and START-19c changed. The dashboard (`squad-board`) and its demo are removed (ADR 0049).
+Plugin 0.13.0. Less coordination (ADR 0048): a small lone scope runs as a pair, with no Team Lead or Coach, and an unsure role stays out of the team. Reports use list prices. Rules SIZE-25, SIZE-26 and SIZE-27 are new; SIZE-1, START-19 and START-19c changed. The dashboard (`squad-board`) and its demo are removed (ADR 0049). `squad-task handin`, `pass` and `fail` check and record a task's state (ADR 0050), and the watchdog names the next step and who owes it (ADR 0051); rules REV-12, REV-13b, REV-13c, REV-13d, REV-19b, REV-1b and LC-27 changed.
 
 changed:
 - SIZE-25, SIZE-26, SIZE-27 (new, Manager, lone scopes): at most 3 small tasks in one repo with no risk flag, no screen change and clear AC run as a pair of the Manager's own subagents; how to run it, and when to turn it into a team. why: the Team Lead was 11% of product spend since 2026-11-21, and a pair matched the squad on small tickets.
@@ -11,6 +11,8 @@ changed:
 - `squad-start` no longer prints a `squad-board` line on stderr; the `/squads` pane no longer offers the Board command, and its rule 1 step reads `Cannot read <source>`. why: the command is gone.
 - START-19c: the three plan fields stay; the text no longer names the board. why: same.
 - Shared code moved: `squadboard_list`, `_agents`, `_git`, `_time` are now `squadfacts`, `squadagents`, `squadgit`, `squadtime`. why: the `/squads` pane and the watchdog use them.
+- REV-12, REV-13b, REV-13c, REV-13d, REV-19b, LC-27: run `squad-task handin|pass|fail NN --sha <sha>`, then send the text it prints to the names it prints; `handin NN --files` for a task with no commit. A wrong sha is refused, and so is a `HANDIN` message with no commit. Role settings allow the commands. why: a document scope recorded three hand-ins on one unrelated commit.
+- Watchdog: nudges end with `Next: <task> <what> (<who>)`; new switch `squad-watchdog dispatch on|log|off`, `log` by default. why: a Team Lead was nudged twice about tasks that waited on Chieu.
 - `squad-process`, `squad-start`, `squad-watchdog` and `squad-label` write no `__pycache__` in `bin/`. The `squad-inbox` cache test now checks a private copy of `bin/`. why: files left by any squad tool or hook failed the suite.
 
 Deploy (Chieu): stop a running `squad-board`; merge; run `/squad:squad-process-update` for each squad. Rollback: revert the merge.

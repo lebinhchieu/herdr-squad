@@ -1115,6 +1115,82 @@ class TeamLeadTest(unittest.TestCase):
         self.assertEqual(W.default_manager(self.home), "t-mgr-g1")
 
 
+class DispatchTest(unittest.TestCase):
+    """ADR 0051: the idle nudge names what each task waits for and who owes it; `on` prompts that agent itself."""
+
+    tickets, agents, log = WatchdogTest.tickets, WatchdogTest.agents, WatchdogTest.log
+    up = TeamLeadTest.up
+
+    def setUp(self):
+        TeamLeadTest.setUp(self)
+        self.notices = []
+        self.tickets(t03="ready", t04="ready")
+
+    def tick(self, minutes, ok=lambda name: True):
+        return W.tick(self.home, "t-mgr-s1", now=T0 + minutes * MIN, herdr_json=str(self.herdr),
+                      send=lambda m, text: (self.sent.append((m, text)) or (ok(m), "refused")),
+                      notify=lambda title, body: (self.notices.append(body) or (True, "")))
+
+    def ev(self, nn, ev, by, **kw):
+        W.squadtask.record(self.home, nn, ev, by=by, **kw)
+
+    def handed_in(self):
+        self.ev("03", "handin", "t-dev-s1", sha="aaaaaa1")
+        self.ev("04", "claim", "t-dev-s1")
+
+    def test_log_mode_is_the_default_and_only_logs_and_names_the_owner(self):
+        self.handed_in()
+        self.up(t_qa_s1="idle")
+        for m in (0, 5):
+            self.tick(m)
+        self.assertEqual([m for m, _ in self.sent], ["t-tl-s1"])
+        self.assertIn("Next: 03 check aaaaaa1 (t-qa-s1); 04 build it and hand in (t-dev-s1).", self.sent[0][1])
+        self.assertIn("dispatch (log only): 03 check aaaaaa1 (t-qa-s1)", self.log())
+        self.assertIn("Would prompt t-qa-s1, t-dev-s1", self.log())
+
+    def test_on_prompts_the_owners_then_the_team_lead_then_tells_chieu_once(self):
+        W.set_dispatch(self.home, "on")
+        self.handed_in()
+        self.up(t_qa_s1="idle")
+        for m in (0, 5):
+            self.tick(m)
+        self.assertEqual([m for m, _ in self.sent], ["t-qa-s1", "t-dev-s1"])
+        self.assertIn("03 check aaaaaa1", self.sent[0][1])
+        self.assertIn("`BLOCKED 03: <why>` to t-tl-s1", self.sent[0][1])
+        self.tick(15)
+        self.assertEqual([m for m, _ in self.sent][2:], ["t-tl-s1"])
+        for m in (30, 31):
+            self.tick(m)
+        self.assertEqual(len(self.notices), 1)
+        self.assertIn("03 check aaaaaa1 (t-qa-s1)", self.notices[0])
+
+    def test_on_nudges_the_team_lead_when_the_owner_is_gone_or_the_prompt_failed(self):
+        W.set_dispatch(self.home, "on")
+        self.handed_in()
+        self.up()  # t-qa-s1 is not in herdr
+        self.tick(0)
+        self.tick(5, ok=lambda name: name == "t-tl-s1")
+        self.assertEqual([m for m, _ in self.sent], ["t-dev-s1", "t-tl-s1"])
+
+    def test_on_sends_nothing_when_every_task_waits_on_chieu(self):  # seen live 2026-12-22: two nudges that could move nothing
+        W.set_dispatch(self.home, "on")
+        (self.home / "tasks" / "04.md").write_text("# T\n\nStatus: ready\nBlocked by: 03\n", encoding="utf-8")
+        self.ev("03", "blocked", "t-tl-s1", why="BLOCKED 03: waits for the PO's approval")
+        self.up(t_qa_s1="idle")
+        for m in (0, 5, 15, 30):
+            self.tick(m)
+        self.assertEqual(self.sent, [])
+        self.assertIn("(Chieu); 04 waits on 03", self.notices[0])
+
+    def test_no_task_events_is_the_old_nudge(self):
+        W.set_dispatch(self.home, "on")
+        self.up(t_qa_s1="idle")
+        for m in (0, 5):
+            self.tick(m)
+        self.assertEqual([m for m, _ in self.sent], ["t-tl-s1"])
+        self.assertNotIn("Next:", self.sent[0][1])
+
+
 class ColdCacheTest(unittest.TestCase):
     """Warm-cache ticket 03: the cold-cache pass (design notes C4 and "Cold-cache pass"). `send` and `respawn` are fakes."""
 

@@ -8,7 +8,7 @@
       "SendMessage",
       "ListAgents",
       "Bash(squad-respawn:*)",
-      "Bash(squad-process rule:*)",
+      "Bash(squad-task handin:*)", "Bash(squad-task show:*)", "Bash(squad-process rule:*)",
       "Bash(squad-process who:*)",
       "Bash(echo:*)",
       "Bash(git log:*)",

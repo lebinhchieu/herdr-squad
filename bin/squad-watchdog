@@ -7,6 +7,7 @@
   squad-watchdog stop --home DIR [--if-pod-gone] [--gone NAME] [--agent NAME]   end the running watchdog (its tab closes); squad-retire calls it once every agent of the home's roster is gone
   squad-watchdog sleep on|off [--home DIR]                      the opt-in switch for sleep-when-idle (off by default)
   squad-watchdog wake on|off [--home DIR]                       the switch for event wake-ups to the Team Lead or Manager (on by default)
+  squad-watchdog dispatch on|log|off [--home DIR]               who gets the idle message: the agent that owes the next step (`on`), or only log it (`log`, the default)
   squad-watchdog status [--home DIR]                            print the switches, the last state and the log tail
 
 Start: a home's watchdog starts at the first non-Manager `squad-spawn` into it (a scope inside a goal also starts the goal's), at a
@@ -56,6 +57,14 @@ only its own roster. One exception, the fallback (ADR 0037): when its own idle s
 with a waiting ticket has sent no nudge since the spell began (read from that scope's watchdog.log), it sends ONE message per scope
 and spell to that scope's Team Lead (the goal Manager when that Team Lead is absent or blocked); log line `fallback ...`. It never
 nudges a goal that waits on Chieu with no waiting ticket, and nothing goes into a `blocked` pane.
+
+Dispatcher (ADR 0051; a scope home only): at an idle nudge the watchdog reads from the task events what each open task waits for and
+who owes it (`squadtask.next_step`: a QA with no verdict, the Developer after a FAIL, the Team Lead for a task nobody has; an open
+inbox item or a block raised by the Team Lead or Manager waits on Chieu). The nudge names it (`Next: ...`). Switch file
+watchdog.dispatch: `log` (no file) writes one line per nudge, `dispatch (log only): ...`, and sends as before. `on`: at 5 minutes each
+idle agent that owes a step is prompted itself; the Team Lead is nudged only for its own steps, for an agent that is gone or blocked,
+or when a prompt was not sent; nothing is sent when every task waits on Chieu; 15 minutes goes to the Team Lead as before; at
+NOTICE_MIN (30) Chieu gets one desktop notice per spell. It respawns nobody. `off`: no line, no `Next:`.
 
 Wake-up (on by default; to the Manager, or the Team Lead of a scope home): one message per event, never repeated: a pane
 stays `blocked` for 10 minutes (the text says "Chieu's to answer"; the watchdog never reads, relays or approves a prompt).
@@ -110,6 +119,8 @@ SQUAD_WATCHDOG_COLD_PROMPTS (2), SQUAD_WATCHDOG_COLD_RETRY_S (120); a bad value 
 """
 import argparse
 import copy
+import importlib.machinery
+import importlib.util
 import json
 import os
 import re
@@ -134,6 +145,8 @@ import squadtranscript  # noqa: E402
 import squadtickets  # noqa: E402
 
 NUDGES = (5, 15)            # minutes of an idle spell
+NOTICE_MIN = 30             # dispatch `on`: minutes of an idle spell before Chieu gets a desktop notice
+DISPATCH = "watchdog.dispatch"
 NUDGE_TRIES = 3              # sends of one nudge mark before it is given up (a failed send is due again next pass)
 FALLBACK_MIN = 20           # a goal home nudges a scope's Team Lead after this long, when the scope's own watchdog did not
 BG_MAX_MIN = 60            # minutes a background-shell token counts as working
@@ -214,6 +227,21 @@ def wake_on(home):
 def set_wake(home, on):
     with open(home / WAKE, "w", encoding="utf-8", newline="\n") as fh:
         fh.write("# event wake-ups to the Manager; `on` or `off`\n" + ("on\n" if on else "off\n"))
+
+
+def dispatch_mode(home):
+    """The dispatcher switch: <home>/watchdog.dispatch holds `on`, `log` or `off`. No file or another word = log."""
+    try:
+        lines = (home / DISPATCH).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return "log"
+    words = [w for w in (l.split("#")[0].strip().lower() for l in lines) if w in ("on", "log", "off")]
+    return words[-1] if words else "log"
+
+
+def set_dispatch(home, mode):
+    with open(home / DISPATCH, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write("# who gets the idle message (ADR 0051); `on`, `log` or `off`\n" + mode + "\n")
 
 
 def clean(text, cap=TEXT_CAP):
@@ -470,6 +498,85 @@ def waiting(snap):
 def states_text(snap):
     busy = set(snap.get("busy") or [])
     return ", ".join(f"{a['name']} " + ("busy (bg shell)" if a["name"] in busy else a["state"]) for a in snap["agents"]) or "no agent in the roster"
+
+
+def owed(home, snap):
+    """[(task id, what it waits for, who)] of the open tickets of scope `home`; who = [agent], "chieu", or None (it waits on
+    another task). [] when the scope has no task events (an old squad): then nothing is known."""
+    states = squadtask.fold(squadtask.read_events(squadtask.squad_dir_of(home), squadtask.slug_of(home)))
+    if not states:
+        return []
+    chk = squadtask.checkers(home)
+    live = [a for a in snap["agents"] if a["state"] not in ("gone", "retired")]
+    lead = [a["name"] for a in live if a["role"] == "team-lead"] or [a["name"] for a in live if a["role"] == "manager"]
+    manager = [a["name"] for a in live if a["role"] == "manager"] or lead
+    role = {a["name"]: a["role"] for a in snap["agents"]}
+    out = []
+    for t in snap["tickets"]:
+        if t.get("passed"):
+            continue
+        item = next((e["id"] for e in (snap.get("esc") or {}).get(home.name) or [] if names_task(e["blocks"], t["id"])), None)
+        if item:
+            out.append((t["id"], f"Chieu's answer to {item}", "chieu"))
+            continue
+        ids = squadtask.blocked_by(home, None, t["id"])
+        step = squadtask.next_step(states.get(squadledger.key(t["id"])), chk,
+                                   squadtask.open_blockers(ids, states, {i: chk for i in ids}), squadtickets.status_of(squadtask.ticket_text(home, None, t["id"])))
+        if step is None:
+            continue
+        what, who = step
+        if what.startswith("blocked: "):  # the Team Lead answers a Developer or QA; what it or the Manager raised is Chieu's
+            who = "chieu" if who and role.get(who[0]) in ("team-lead", "manager") else "team-lead"
+        out.append((t["id"], clean(what, 120), {"team-lead": lead, "manager": manager}.get(who, who) if isinstance(who, str) else who))
+    return out
+
+
+def owed_text(rows):
+    return "; ".join(f"{i} {what}" + (f" ({'Chieu' if who == 'chieu' else ', '.join(who)})" if who else "") for i, what, who in rows)
+
+
+def dispatch_plan(rows, snap, team_lead):
+    """Pure: -> (direct {agent: [(task, what)]}, lead?). `direct`: idle agents other than the Team Lead that owe a step. lead?: the
+    Team Lead must act too: a step of its own, or one owed by an agent that is not idle in herdr (gone, blocked)."""
+    direct, lead = {}, False
+    for task, what, who in rows:
+        for name in who if isinstance(who, list) else []:
+            if name != team_lead and snap.get("herdr", {}).get(name) == "idle":
+                direct.setdefault(name, []).append((task, what))
+            else:
+                lead = True
+    return direct, lead
+
+
+def step_text(since, minutes, steps, lead):
+    return (f"WATCHDOG: nobody has worked for {minutes} minutes (since {hhmm(since)}) and the next step is yours: "
+            + "; ".join(f"{task} {what}" for task, what in steps) + ". Do it now, or send "
+            + f"`BLOCKED {steps[0][0]}: <why>` to {lead}. If you already did it, run the `squad-task` command for it.")
+
+
+def tell_chieu(title, body):
+    """One desktop notice -> (ok, why). herdr shows it, or squad-notify's own route when herdr's toasts are off."""
+    try:
+        loader = importlib.machinery.SourceFileLoader("squad_notify", str(PLUGIN / "bin" / "squad-notify"))
+        n = importlib.util.module_from_spec(importlib.util.spec_from_loader("squad_notify", loader))
+        loader.exec_module(n)
+        if n.WINDOWS or not n.delivery_off(os.environ.get("HERDR_CONFIG_PATH") or n.config_path(os.environ)):
+            r = subprocess.run([squadio.herdr_bin(), "notification", "show", title, "--body", body], capture_output=True, timeout=10)
+            return r.returncode == 0, "herdr refused"
+        return n.deliver(title, body, n.find_clients()) > 0, "no herdr window found"
+    except Exception as e:  # a notice never stops the pass
+        return False, f"{type(e).__name__}: {e}"
+
+
+def notice_pass(home, snap, st, now, notify):
+    """dispatch `on`: one desktop notice to Chieu per idle spell of NOTICE_MIN minutes. `st` is changed in place."""
+    since = st.get("idle_since")
+    if since is None or now - since < NOTICE_MIN * 60 or st.get("chieu_told") == since or is_goal_home(home):
+        return
+    st["chieu_told"] = since
+    body = clean(f"Idle for {int((now - since) // 60)} min. " + (owed_text(owed(home, snap)) or tickets_text(snap)), 200)
+    ok, why = notify(f"Squad {home.name}", body)
+    log(home, now, "notice to Chieu: " + ("sent: " if ok else f"NOT sent ({why}): ") + body)
 
 
 def tickets_text(snap):
@@ -1173,7 +1280,7 @@ def cold_cache_pass(home, manager, team_lead, snap, now, send, respawn_fn, beat=
         write_cold(home, cold)
 
 
-def tick(home, manager, now=None, herdr_json=None, send=send, suspend_fn=None, team_lead=None, respawn=respawn, claim=True):
+def tick(home, manager, now=None, herdr_json=None, send=send, suspend_fn=None, team_lead=None, respawn=respawn, claim=True, notify=tell_chieu):
     """One pass: read, decide, act, log, save. Returns the events. A scope home tells its Team Lead (default
     <squad>-tl-<scope>) and falls back to the Manager; a goal home sends no idle nudge (ADR 0037). claim=False (the `tick`
     command): the beat and pid on disk are kept, so a one-off pass never takes the home from the running watchdog."""
@@ -1246,7 +1353,24 @@ def tick(home, manager, now=None, herdr_json=None, send=send, suspend_fn=None, t
                 continue
             if why:
                 log(home, now, f"route: {ev[1]} min idle -> {target} ({why})")
+            mode = dispatch_mode(home)
+            rows = owed(home, snap) if mode != "off" else []
+            if rows:
+                direct, lead = dispatch_plan(rows, snap, team_lead)
+                if mode == "log":
+                    would = ", ".join([*direct, *([target] if lead or not direct else [])]) if direct or lead else "nobody"
+                    log(home, now, f"dispatch (log only): {owed_text(rows)}. Would prompt {would}")
+                elif ev[1] == NUDGES[0]:
+                    for name, steps in direct.items():
+                        text = step_text(ev[2], ev[1], steps, target)
+                        ok, why = send(name, text)
+                        log(home, now, f"dispatch {ev[1]} min to {name}: " + ("sent: " if ok else f"NOT sent ({why}): ") + text)
+                        lead = lead or not ok
+                if mode == "on" and not lead and (ev[1] == NUDGES[0] or not direct):
+                    log(home, now, f"dispatch {ev[1]} min: {target} not nudged, no step is its own: {owed_text(rows)}")
+                    continue
             text = (team_lead_nudge_text if target == team_lead else nudge_text)(ev[1], ev[2], snap)
+            text += f" Next: {owed_text(rows)}." if rows else ""
             ok, why = send(target, text)
             log(home, now, f"nudge {ev[1]} min to {target}: " + ("sent: " if ok else f"NOT sent ({why}): ") + text)
             if not ok:  # due again on the next pass, at most NUDGE_TRIES sends per mark in one idle spell
@@ -1303,6 +1427,8 @@ def tick(home, manager, now=None, herdr_json=None, send=send, suspend_fn=None, t
         ok, why = (suspend_fn or suspend)()
         if not ok:
             log(home, time.time(), f"suspend failed ({why})")
+    if snap["ok"] and not held and not sleeping and dispatch_mode(home) == "on":
+        notice_pass(home, snap, st, now, notify)
     held = held or active_holds(home, now)  # one may have appeared during the pass or the suspend
     silent = silent or bool(held)
     if held:
@@ -1527,6 +1653,9 @@ def main():
     s = sub.add_parser("wake")
     s.add_argument("switch", choices=("on", "off"))
     s.add_argument("--home")
+    s = sub.add_parser("dispatch")
+    s.add_argument("switch", choices=("on", "log", "off"))
+    s.add_argument("--home")
     s = sub.add_parser("status")
     s.add_argument("--home")
     a = p.parse_args()
@@ -1566,12 +1695,16 @@ def main():
         set_wake(home, a.switch == "on")
         print(f"wake-ups to the Manager: {a.switch}")
         return 0
+    if a.cmd == "dispatch":
+        set_dispatch(home, a.switch)
+        print(f"dispatch: {a.switch}")
+        return 0
     st = read_state(home)
     beat = st.get("beat")
     goals = read_goals(home)
     print(f"last pass: {iso(beat) if beat else 'never'}; idle since: {iso(st['idle_since']) if st.get('idle_since') else '-'}; "
           f"open goals: {'no goals file' if goals is None else sum(g[2] != 'done' for g in goals)}; "
-          f"sleep-when-idle: {'ON' if sleep_on(home) else 'off'}; wake-ups: {'on' if wake_on(home) else 'off'}")
+          f"sleep-when-idle: {'ON' if sleep_on(home) else 'off'}; wake-ups: {'on' if wake_on(home) else 'off'}; dispatch: {dispatch_mode(home)}")
     try:
         print("".join((home / LOG).read_text(encoding="utf-8").splitlines(True)[-10:]), end="")
     except OSError:
