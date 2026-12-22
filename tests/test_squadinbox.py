@@ -707,10 +707,14 @@ class BareIdTest(Base):
 
 class NoBytecodeTest(Base):
     def test_no_pyc(self):  # AC15
-        r = subprocess.run([sys.executable, "-B", CLI, "--home", str(self.home), "list"], capture_output=True, env=env())  # a real process
+        """A real `squad-inbox` process leaves no cache. In a copy of bin/: hooks of open sessions may write one in the real one."""
+        copy = Path(self.home).parent / "plugin" / "bin"
+        shutil.copytree(ROOT / "bin", copy, ignore=shutil.ignore_patterns("__pycache__"))
+        e = {k: v for k, v in env().items() if k != "PYTHONDONTWRITEBYTECODE"}
+        r = subprocess.run([sys.executable, str(copy / "squad-inbox"), "--home", str(self.home), "list"], capture_output=True, env=e)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(list((ROOT / "bin").rglob("*.pyc")), [])
-        self.assertEqual(list((ROOT / "bin").rglob("__pycache__")), [])
+        self.assertEqual(list(copy.rglob("__pycache__")), [])
+
 
 
 if __name__ == "__main__":

@@ -1,26 +1,19 @@
-## v51 — 2026-12-22
-
-Plugin 0.14.0. The dashboard (`squad-board`) and its demo are removed (ADR 0049). Rule START-19c changed.
-
-changed:
-- `squad-board`, `squad-board --demo`, `templates/board/` and their tests are deleted. why: Chieu does not use the dashboard.
-- `squad-start` no longer prints a `squad-board` line on stderr; the `/squads` pane no longer offers the Board command, and its rule 1 step reads `Cannot read <source>`. why: the command is gone.
-- START-19c: the three plan fields stay; the text no longer names the board. why: same.
-- Shared code moved: `squadboard_list`, `_agents`, `_git`, `_time` are now `squadfacts`, `squadagents`, `squadgit`, `squadtime`. why: the `/squads` pane and the watchdog use them.
-
-Deploy (Chieu): stop a running `squad-board`; merge; `claude plugin update` to 0.14.0; run `/squad:squad-process-update` for each squad. Rollback: revert the merge.
-
 ## v50 — 2026-12-22
 
-Plugin 0.13.0. Less coordination (ADR 0048): a small lone scope runs as a pair, with no Team Lead or Coach, and an unsure role stays out of the team. Reports use list prices. Rules SIZE-25, SIZE-26 and SIZE-27 are new; SIZE-1 and START-19 changed.
+Plugin 0.13.0. Less coordination (ADR 0048): a small lone scope runs as a pair, with no Team Lead or Coach, and an unsure role stays out of the team. Reports use list prices. Rules SIZE-25, SIZE-26 and SIZE-27 are new; SIZE-1, START-19 and START-19c changed. The dashboard (`squad-board`) and its demo are removed (ADR 0049).
 
 changed:
 - SIZE-25, SIZE-26, SIZE-27 (new, Manager, lone scopes): at most 3 small tasks in one repo with no risk flag, no screen change and clear AC run as a pair of the Manager's own subagents; how to run it, and when to turn it into a team. why: the Team Lead was 11% of product spend since 2026-11-21, and a pair matched the squad on small tickets.
 - SIZE-1, START-19: when unsure, leave the role out ([SIZE-13] adds it late); a risk flag still adds its roles. why: "when unsure, add the role" filled small teams.
 - `squad-path-guard`: a subagent of the Manager may write in this squad's worktrees. `settings/manager.json` allows `git add`, `git commit`, `squad-task` and `squad-evidence`. why: the pair's Developer runs inside the Manager's session.
 - `templates/report/config.json`: list prices, with `claude-opus-5-6` and `claude-sonnet-5-6` added. why: 5.6 was priced as Opus 5 and Sonnet 5, and the fitted 5.5 prices had reads too dear and writes too cheap. Costs in new reports do not compare with older ones.
+- `squad-board`, `squad-board --demo`, `templates/board/` and their tests are deleted. why: Chieu does not use the dashboard.
+- `squad-start` no longer prints a `squad-board` line on stderr; the `/squads` pane no longer offers the Board command, and its rule 1 step reads `Cannot read <source>`. why: the command is gone.
+- START-19c: the three plan fields stay; the text no longer names the board. why: same.
+- Shared code moved: `squadboard_list`, `_agents`, `_git`, `_time` are now `squadfacts`, `squadagents`, `squadgit`, `squadtime`. why: the `/squads` pane and the watchdog use them.
+- `squad-process`, `squad-start`, `squad-watchdog` and `squad-label` write no `__pycache__` in `bin/`. The `squad-inbox` cache test now checks a private copy of `bin/`. why: files left by any squad tool or hook failed the suite.
 
-Deploy (Chieu): merge; `claude plugin update` to 0.13.0; run `/squad:squad-process-update` for each squad. Rollback: revert the merge.
+Deploy (Chieu): stop a running `squad-board`; merge; run `/squad:squad-process-update` for each squad. Rollback: revert the merge.
 
 ## v49 — 2026-12-21
 
