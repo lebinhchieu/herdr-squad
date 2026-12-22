@@ -4,13 +4,15 @@
 roles: manager
 topic: sizes
 
-The Manager proposes every optional role, picks and non-picks, in one table in one inbox item, with a signal per row and the team's models ([START-3b]). The team goes ahead with an `[info]` notice ([ITER-19]); `team:` in `scope.md` records it. Each scope of a goal gets its own table. When signals disagree, task count loses; when unsure, add the role.
+The Manager proposes every optional role, picks and non-picks, in one table in one inbox item, with a signal per row and the team's models ([START-3b]). The team goes ahead with an `[info]` notice ([ITER-19]); `team:` in `scope.md` records it. Each scope of a goal gets its own table.
+
+A small lone scope runs as a pair, with no team ([SIZE-25]). When signals disagree, task count loses. When unsure, leave the role out ([SIZE-13] adds it late), except on a risk flag.
 
 | Role | Propose when | If the signals are silent |
 |---|---|---|
 | BA | open business question, unclear or contradicting AC, an outside decision maker's answer needed, output other teams see | out: the ticket is the AC |
 | Tech Lead | a risk flag, cross-repo work, design choices several Developers depend on | out: the Developer's design notes |
-| Team Lead | always on the team (ADR 0030); the Manager plans, the Team Lead coordinates | in: never out |
+| Team Lead | always on the team (ADR 0030), except in a pair; it coordinates | in: never out |
 | QA whitebox | any task changes code or tests | in; out only for 2 tasks or fewer, one repo, no user-visible change, no risk flag, existing tests cover it |
 | QA blackbox | a task changes what a person observes (screen, CLI or hook output, exit code, generated file or report, message to the PO), or a Designer is on the team | out: state "no observable change" |
 | Designer | UI screens, states or flows are built or changed | out |
@@ -250,3 +252,34 @@ when: promote-owner = qa-white
 topic: sizes
 
 Keep `promote.md` in your scope folder: each lasting decision, glossary term, business rule or ADR candidate the ticket and tests show, with its `project.md` target file and exact wording.
+
+## SIZE-25 Pair scope
+roles: manager
+when: goal = no
+topic: sizes
+
+Run the scope as a **pair** when it has at most 3 small tasks, one repo, no risk flag ([SIZE-1]), no screen change, clear AC, and no role asked for in the brief.
+
+- A pair is a Developer and a fresh reviewer, both your subagents. Spawn no Team Lead, Coach or other session; the Team Lead's steps are yours.
+- Write `team: none` and `mode: pair` in `scope.md`; send `[info] <scope> team: pair; say undo` ([ITER-19]).
+
+## SIZE-26 Running a pair
+roles: manager
+when: goal = no
+topic: sizes
+
+One task at a time; `<sha>` is the Developer's last commit.
+1. Write `tasks/NN.md`: AC, touched files and tests ([LC-9b]), design notes if there is a choice.
+2. `git -C <repo> worktree add <project>/.worktrees/<squad>/<scope>/pair-NN -b squad/<squad>/<scope>/pair-NN <base>`; `squad-task claim NN --owner $SQUAD_NAME --branch <branch>`.
+3. **Developer** subagent (`sonnet`, `medium`, no fork), given the ticket, worktree and `project.md`: commits only there, never pushes; runs the test files it touched; writes `tasks/NN/evidence.md` (`## Behaviour`, `## Tests`); replies with the sha.
+4. `squad-task handin NN --sha <sha> --branch <branch>`.
+5. **Reviewer** subagent (`sonnet`, `high`, no fork, new each time), given the ticket, worktree and `<base>..<sha>`: checks every AC, bugs and missing tests; runs the covering tests; edits no code; writes `## Review`; replies `PASS <sha>` or `FAIL <sha>` with findings.
+6. **FAIL:** `squad-task fail NN --sha <sha> --slot evidence`; the same Developer fixes; back to step 4. The next reviewer reads the findings and the fix diff.
+7. **PASS** for that sha: `squad-evidence check tasks/NN` exits 0, then `squad-task pass NN --sha <sha> --slot evidence`.
+
+## SIZE-27 Leaving a pair
+roles: manager
+when: goal = no
+topic: sizes
+
+On a late signal ([SIZE-13]), a second `FAIL` on one task or a fourth task: delete `mode: pair`, set `team:` with QA whitebox at least, write the `## Handover` ([SIZE-16]), send the notice and spawn the Team Lead. The new team checks every task, passed ones too.

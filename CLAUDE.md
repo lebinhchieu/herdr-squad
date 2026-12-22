@@ -57,6 +57,6 @@ Single-context: one `CONTEXT.md` and `docs/adr/` at the repo root.
 Chieu, 2026-12-21, after the outside evaluation (`.scratch/squad-evaluation/spec.md`):
 
 - Change the squad plugin only for a failure seen in product work (a scope outside this repo). New tickets here carry a `Seen in:` line naming that scope and its signal. Security fixes and crashes seen here are exempt and say so.
-- The light team (a Developer and one fresh reviewer, no always-on Team Lead) is decided only after the benchmark (ticket 06). Until then ADR 0030 stands.
+- A small lone scope runs as a pair (a Developer and one fresh reviewer, no Team Lead); every other scope keeps ADR 0030 (ADR 0048, Chieu, 2026-12-22). No more benchmark runs or model comparisons.
 - Team changes, plan changes and closing a scope go ahead with a notice and an undo (ticket 07). Merge, push, deploy and a scope outside the agreed plan still ask.
 - The GitHub repo stays public. Keep client and project names out of committed files.

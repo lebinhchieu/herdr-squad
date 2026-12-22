@@ -1,6 +1,6 @@
 # 06 Benchmark: one session vs pair vs squad
 
-Status: needs-triage
+Status: done
 Type: research
 Blocked by: 01, 02, 03, 04, 05
 Aim: know, with numbers, whether the full squad beats a cheaper setup on product work
@@ -46,3 +46,4 @@ All arms use the same model settings as the squad's Developer (`settings/dev.jso
 - T4 Chieu picks the 6 tickets (one inbox item with a proposed list).
 
 ## Comments
+- 2026-12-21: run (Chieu: arm C from history, the 6 proposed tickets, cap $100, results in the product squad folder). Spend $20.31. Summary: `../benchmark-results.md`. Changed from the AC: one judge per ticket scored all three diffs (6 runs, not 18); the hidden check (the squad's merged tests on the arms' commits) was not run.

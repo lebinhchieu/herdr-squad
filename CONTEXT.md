@@ -88,6 +88,9 @@ _Avoid_: squad (a squad is the whole)
 The optional roles of one scope, on the `team:` line of `scope.md`: any subset of `ba`, `tech-lead`, `qa-white`, `qa-black`, `designer`, `architect` (the Manager, the Team Lead and Developers are always there). The Manager picks each role with its signal and sends the team as a notice; the PO may undo (ADR 0046). The keys `qa-white`/`qa-black` name the QA whitebox and QA blackbox roles; the term QA stays. Every subset is valid. Bigger work is a goal. Replaces the S, M, L presets (ADR 0018).
 _Avoid_: tier, preset
 
+**Pair**:
+A small lone scope run by the Manager with two subagents of its own, a Developer and a fresh reviewer: `team: none` and `mode: pair` in `scope.md` (ADR 0048, SIZE-25). It has no Team Lead, no Process Coach and no pod.
+
 **Duty owner**:
 The role that owns one duty (business AC, code check, behaviour check, suite run and so on) on a given team: the first present role in that duty's fallback chain, every chain ending at the Manager or the Developer. One table (`DUTIES`) derives it; rules target it with a duty fact in `when:`.
 _Avoid_: responsible role

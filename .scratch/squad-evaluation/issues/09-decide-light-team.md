@@ -1,6 +1,6 @@
 # 09 Decide the light team
 
-Status: needs-triage
+Status: done
 Type: grilling
 Blocked by: 06
 Aim: Chieu decides the default team with the benchmark numbers in front of him
@@ -16,3 +16,5 @@ Chieu's answer 3 (2026-12-21): decide after the benchmark. A light default team 
 - A visual page with the options and a copy box.
 
 ## Comments
+- 2026-12-21: unblocked: ticket 06 is done (`../benchmark-results.md`).
+- 2026-12-22: Chieu stopped the comparison and asked for the best optimization of the squad. Built: ADR 0048, plugin 0.13.0, changelog v50 (pair scopes; an unsure role stays out; list prices in reports).

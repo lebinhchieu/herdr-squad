@@ -1,3 +1,15 @@
+## v50 — 2026-12-22
+
+Plugin 0.13.0. Less coordination (ADR 0048): a small lone scope runs as a pair, with no Team Lead or Coach, and an unsure role stays out of the team. Reports use list prices. Rules SIZE-25, SIZE-26 and SIZE-27 are new; SIZE-1 and START-19 changed.
+
+changed:
+- SIZE-25, SIZE-26, SIZE-27 (new, Manager, lone scopes): at most 3 small tasks in one repo with no risk flag, no screen change and clear AC run as a pair of the Manager's own subagents; how to run it, and when to turn it into a team. why: the Team Lead was 11% of product spend since 2026-11-21, and a pair matched the squad on small tickets.
+- SIZE-1, START-19: when unsure, leave the role out ([SIZE-13] adds it late); a risk flag still adds its roles. why: "when unsure, add the role" filled small teams.
+- `squad-path-guard`: a subagent of the Manager may write in this squad's worktrees. `settings/manager.json` allows `git add`, `git commit`, `squad-task` and `squad-evidence`. why: the pair's Developer runs inside the Manager's session.
+- `templates/report/config.json`: list prices, with `claude-opus-5-6` and `claude-sonnet-5-6` added. why: 5.6 was priced as Opus 5 and Sonnet 5, and the fitted 5.5 prices had reads too dear and writes too cheap. Costs in new reports do not compare with older ones.
+
+Deploy (Chieu): merge; `claude plugin update` to 0.13.0; run `/squad:squad-process-update` for each squad. Rollback: revert the merge.
+
 ## v49 — 2026-12-21
 
 Plugin 0.12.6. Five fixes from the outside evaluation (`.scratch/squad-evaluation/`, tickets 01-05). A `PASS` naming a sha no hand-in has no longer counts; a nudge that failed to send is sent again; the Manager's `git merge` needs a sha `squad-merge-check` accepts; a respawn waits for a running subagent. Two of Chieu's answers to it: the team and the plan go ahead with a notice (ADR 0046), and plugin work cites a product failure (ADR 0047). Rules SIZE-1, SIZE-13, SIZE-22, MRG-2, ITER-1, ITER-9, ITER-17, ITER-19, START-3, START-19 and TEAM-7 changed.
