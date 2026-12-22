@@ -1,5 +1,5 @@
 """squad-tree (ticket 02): the data of the /squads pane. Golden against the committed fixtures, read-only, discovery,
-facts equal the board's, light rows, one herdr call, next-step rules, broken files, command texts run for real.
+facts equal squadfacts' rows, light rows, one herdr call, next-step rules, broken files, command texts run for real.
 
     python3 tests/test_squadtree.py --regen     rewrite hooks/squads/fixtures/tree.json and tree-herdr-down.json
 """
@@ -20,9 +20,8 @@ from squadtest import BIN, ROOT, clean_env
 sys.path.insert(0, str(BIN))
 sys.path.insert(0, str(Path(__file__).resolve().parent / "fixtures" / "squads-tree"))
 import build  # noqa: E402
-import squadboard  # noqa: E402
-import squadboard_list as L  # noqa: E402
 import squadcommands  # noqa: E402
+import squadfacts as L  # noqa: E402
 import squadtree  # noqa: E402
 
 CLI = str(BIN / "squad-tree")
@@ -111,14 +110,14 @@ class TreeTests(unittest.TestCase):
         before, git_before = snapshot(sc.repo), subprocess.run(["git", "status", "--porcelain"], cwd=str(sc.repo), capture_output=True, text=True).stdout
         data = sc.run("--repo", str(sc.repo), "--json").stdout
         r = subprocess.run([sys.executable, str(ROOT / "hooks" / "squads" / "pane-text"), "-", "40", "100", "--press",
-                            "plugin/goal:g1,c3:board:head,back,plugin/scope:fix,back", "--filter", "api"],
+                            "plugin/goal:g1,c3:report:head,back,plugin/scope:fix,back", "--filter", "api"],
                            input=data, capture_output=True, text=True, encoding="utf-8", cwd=str(sc.repo), timeout=300)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("api", r.stdout)
         self.assertEqual(snapshot(sc.repo), before)
         self.assertEqual(subprocess.run(["git", "status", "--porcelain"], cwd=str(sc.repo), capture_output=True, text=True).stdout, git_before)
 
-    def test_T1_4b_field_shape_and_facts_equal_the_board(self):
+    def test_T1_4b_field_shape_and_facts_equal_the_rows(self):
         six = {"needs_you", "stuck", "tasks_done", "tasks_total", "agents_working", "last_active"}
         for s, n in nodes(self.tree_up):
             self.assertTrue(n["name_safe"])
@@ -131,9 +130,9 @@ class TreeTests(unittest.TestCase):
                 self.assertTrue(n["closed_at"])
             if n["kind"] == "goal":
                 self.assertIn("scopes", n)
-        # the same numbers as the board's rows for the same input
-        squad = squadboard.squads_of(self.up.repo)[1]
-        sel = {"squads": [squad], "params": {}}
+        # the same numbers as squadfacts' rows for the same input
+        squad = L.squads_of(self.up.repo)[1]
+        sel = {}
         for s, n in nodes(self.tree_up):  # herdr: the same stub as the CLI run
             if s["name"] != "plugin" or n["kind"] != "scope" or n["facts"] is None:
                 continue
@@ -204,7 +203,7 @@ class TreeTests(unittest.TestCase):
 
     def test_T1_5_light_rows_read_no_inbox_and_no_git(self):
         with unittest.mock.patch.object(L.squadinbox, "snapshot", side_effect=AssertionError("inbox")) as snap, \
-                unittest.mock.patch.object(L.squadboard_git, "branch_refs", side_effect=AssertionError("git")):
+                unittest.mock.patch.object(L.squadgit, "branch_refs", side_effect=AssertionError("git")):
             # a squad with only closed work: every row is light
             only_done = Scratch(True)
             try:
@@ -319,7 +318,7 @@ class TreeTests(unittest.TestCase):
         # not run (they write, start or never exit): every flag of the text is in the tool's usage
         for _, n in nodes(self.tree_up):
             for c in n["commands"]:
-                if c["id"] in ("board", "report", "sleep", "new-work", "new-scope", "retire", "close-goal", "close-squad"):
+                if c["id"] in ("report", "sleep", "new-work", "new-scope", "retire", "close-goal", "close-squad"):
                     tool = shlex.split(c["text"])[0]
                     usage = subprocess.run([tool, "--help"], capture_output=True, text=True, encoding="utf-8", env=env)
                     text = usage.stdout + usage.stderr
@@ -336,7 +335,7 @@ class NextStepTests(unittest.TestCase):
     def test_T1_8_one_test_per_rule_and_the_order_cases(self):
         r = lambda **f: self.step(**f)["rule"]  # noqa: E731
         self.assertEqual(r(needs_you=None), 1)
-        self.assertEqual(self.step(agents_working=None)["text"], "Cannot read herdr: open board")
+        self.assertEqual(self.step(agents_working=None)["text"], "Cannot read herdr")
         self.assertEqual(r(needs_you=1, stuck=2), 2)  # AC2.1
         self.assertEqual(self.step(needs_you=1)["text"], "Answer 1 question")
         self.assertEqual(r(stuck=2), 3)

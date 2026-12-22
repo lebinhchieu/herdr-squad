@@ -31,7 +31,7 @@ Options:
   --prompt TEXT    First message to send once the session is ready
   --model M        Model override (default: scope.md "model <role>: <model> <effort>", else settings/<role>.json "model", else Claude's default)
   --effort E       Effort override (low|medium|high|xhigh|max; default: scope.md line, else settings/<role>.json "effortLevel")
-  --task NN        (NN: a ticket number, integration or promotion) builds the first prompt from the ticket (dev and checkers); a dev also claims ticket NN for this Developer once it is up (squad-task claim, so the board shows
+  --task NN        (NN: a ticket number, integration or promotion) builds the first prompt from the ticket (dev and checkers); a dev also claims ticket NN for this Developer once it is up (squad-task claim, so the /squads pane shows
                    it `in progress`). Also read from env SQUAD_SPAWN_TASK. A claim problem warns, never fails the spawn.
                    Another role: warning, ignored. No claim with --worktree (a respawn).
   --lazy           Start the session and send it nothing (squad-respawn --lazy): no prompt, no first-prompt wait, and

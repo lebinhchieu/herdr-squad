@@ -1,7 +1,7 @@
 """Numbered pick lists for squad-start: which squad, then which goal or lone scope.
 
 A light read on purpose: folder names, first lines and mtimes only. No herdr, git, inbox or process call (that is what makes
-/squads slow), and no import of the board modules. Lists go to a stream the caller names (stderr for a pick, stdout for --list).
+/squads slow), and no import of the row facts module. Lists go to a stream the caller names (stderr for a pick, stdout for --list).
 """
 import os
 import re

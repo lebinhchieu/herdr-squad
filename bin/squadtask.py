@@ -44,7 +44,7 @@ def is_task_id(s):
 # ---- where things are ----------------------------------------------------------------------------------------
 
 def slug_of(scope_home):
-    """The slug of a scope's events: its folder name. Same rule as the board."""
+    """The slug of a scope's events: its folder name."""
     return Path(str(scope_home)).name
 
 
@@ -201,8 +201,8 @@ def fold(events):
 
 
 def word(state, chk, blocked_by_open=(), ticket_status=""):
-    """Board word of one ticket (states.md s2 precedence, first match). No git here: `sha changed after PASS` needs
-    the branch tip and stays with the board reader."""
+    """State word of one ticket (states.md s2 precedence, first match). No git here: `sha changed after PASS` needs
+    the branch tip and is not derived here."""
     if not state:
         if ticket_status == "wontfix":
             return "wontfix"

@@ -195,7 +195,7 @@ You alone write `goals.md` in your folder (scope or goal), one table: `| # | Goa
 roles: manager, team-lead
 topic: starting
 
-The board's plan panel reads three plain fields of each task, so write them at the plan.
+Each task carries three plain fields, so write them at the plan. The inbox plan line reads `Aim:` and `Depends on:`.
 
 | Field | Where | Who |
 |---|---|---|
@@ -203,7 +203,7 @@ The board's plan panel reads three plain fields of each task, so write them at t
 | `Estimate:` `30m`, `1h`, `1h 30m` or `.5h` (Developer build plus checks) | `tasks/NN.md`; goal.md column `Est` | Tech Lead, else Manager |
 | `Depends on:` the task numbers, or `none` | `tasks/NN.md`; goal.md column `Depends on` | as today |
 
-A missing field shows `–` on the board; it never blocks work.
+A missing field never blocks work.
 
 ## START-20 Architect start
 roles: architect

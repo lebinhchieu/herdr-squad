@@ -255,7 +255,7 @@ Acceptance criteria a task must pass. **Business AC** is agreed by the BA and QA
 _Avoid_: requirements, definition of done
 
 **Passed**:
-A task is passed when every non-retired QA on the team sent `PASS` for its current sha; with no QA on the team, when the `HANDIN` evidence check (`squad-evidence check`) exits 0. No role confirms it. Passed is not done: only a merged task is done. A tip that moved after the PASS reads "sha changed after PASS"; a commit that touches only the ticket's evidence folder does not move it. The watchdog and the board read `passed` from the event store, else from ledger verdicts, never from the ticket `Status:` word.
+A task is passed when every non-retired QA on the team sent `PASS` for its current sha; with no QA on the team, when the `HANDIN` evidence check (`squad-evidence check`) exits 0. No role confirms it. Passed is not done: only a merged task is done. A tip that moved after the PASS reads "sha changed after PASS"; a commit that touches only the ticket's evidence folder does not move it. The watchdog reads `passed` from the event store, else from ledger verdicts, never from the ticket `Status:` word.
 _Avoid_: done, finished, complete, ready for review
 
 **Finding**:
@@ -267,10 +267,10 @@ A finding that does not block the `PASS`: listed under `Follow-ups` in the verdi
 _Avoid_: nit, nice-to-have, backlog item
 
 **Merged**:
-A passed task whose branch is in `main`. The board derives it from git; `squad-merge-record` or `squad-task merged NN` records it when git cannot show it.
+A passed task whose branch is in `main`. The Squads pane derives it from git; `squad-merge-record` or `squad-task merged NN` records it when git cannot show it.
 
 **Task event**:
-A fact about one ticket (claim, handin, pass, fail, blocked, decision, merged), appended to `task-events/<slug>.jsonl` by the `squad-task` module; the board derives every state word from the events.
+A fact about one ticket (claim, handin, pass, fail, blocked, decision, merged), appended to `task-events/<slug>.jsonl` by the `squad-task` module; every state word is derived from the events.
 
 **Evidence**:
 A file that proves a task works, such as a QA report or a Developer's run output.
@@ -284,11 +284,11 @@ _Avoid_: evidence dir, proof folder
 `evidence/<NN>/checks.md` in the scope folder: one row per AC, columns Dev, QA whitebox and QA blackbox. Each role fills only its own column, with a command and its result, never code. `squad-evidence checks <file>` checks the table; once `## Checks` is in `evidence.md`, `squad-evidence check` also requires every QA cell (`-` is allowed).
 
 **Plan fields**:
-Three plain lines of a task file the plan panel reads: `Aim:` (one line, at most 60 characters, no bare IDs), `Estimate:` (`30m`, `1h 30m`) and `Depends on:`. A missing field shows `–` and never blocks work ([START-19c]).
+Three plain lines of a task file: `Aim:` (one line, at most 60 characters, no bare IDs), `Estimate:` (`30m`, `1h 30m`) and `Depends on:`. A missing field never blocks work ([START-19c]).
 _Avoid_: plan metadata
 
 **Plan line**:
-The one grey line under an inbox item's title, `scope 13 of 15 · aim · next: name`, built by `squadplan.plan_line_parts` from the item's `--blocks` and sent as the `plan` field of `squad-inbox list --json` (additive, contract version 1, `null` when `--blocks` names nothing in the plan). The pane and the board only draw it.
+The one grey line under an inbox item's title, `scope 13 of 15 · aim · next: name`, built by `squadplan.plan_line_parts` from the item's `--blocks` and sent as the `plan` field of `squad-inbox list --json` (additive, contract version 1, `null` when `--blocks` names nothing in the plan). The pane only draws it.
 _Avoid_: breadcrumb
 
 **Bare ID**:
@@ -362,47 +362,15 @@ The option whose key the Manager's `--rec` text starts with, exactly one existin
 **Colour meaning**:
 In the inbox green = passed, recommended, delivered; red = blocks work, failed, error; amber = warning, waiting, not verified; dim = metadata. One meaning per colour on every screen, as theme keys (`success`, `error`, `warning`, dim), never RGB; structure is carried by weight and shape, and meaning is never by colour alone. `blocks X` is red while the work is still blocked (open, or answered and waiting) and dim once released (delivered, answered in chat, withdrawn, read).
 
-## Dashboard
-
-**Dashboard**:
-The PO's read-only local page (`squad-board`) for one goal or one scope at a time. It reads the squad's files, git, herdr and transcripts; the one file it writes is `board-ui.json`. Where the PO must act, it shows the command to copy.
-_Avoid_: board (alone; the old live board was removed by 0009), monitor, console
-
-**Picker**:
-The first screen of the dashboard: the list of the squad's open goals and scopes, each with a few facts (needs you, stuck, tasks done, last active), and a Done list. The dashboard shows nothing else until the PO chooses one.
-_Avoid_: home page, overview, all view
-
-**Choice**:
-The one goal or scope the dashboard shows. Squad-wide items (a permission prompt) show under every choice.
-_Avoid_: filter, selection (a filter hides rows; a choice picks the folder that is read)
-
-**Panel**:
-One block of the dashboard (Needs you, Tasks, Agents now, Files, Scopes of this goal, Work time). Its height is its content height, capped; the PO sets only its order, width and visibility.
-_Avoid_: widget, card
-
-**Grid column**:
-One column of the dashboard's page grid. The count (2, 4 or 6) follows the window width and text size; the PO does not set it.
-_Avoid_: column (alone; iteration 2 had PO-chosen columns, now retired)
-
-**Span**:
-How many grid columns a panel takes. The PO sets it by dragging the panel's right edge; a panel has a smallest span it cannot go under.
-_Avoid_: width (alone; the saved width is the tracks)
-
-**Tracks**:
-A panel's saved width as twelfths of the row (1..12, in `board-ui.json`), so it keeps its share when the window changes. Written only after the PO resizes the panel; a value above 12 reads as 12, the full width.
-_Avoid_: pixels, columns
-
-**Demo board**:
-`squad-board --demo`: the dashboard on a temporary copy of the test fixture, labelled DEMO, with sample data. Nothing real is read or written, and the copy is removed on exit.
-_Avoid_: sandbox, test board
+## Squads pane
 
 **Needs you**:
-The dashboard's squad-wide count of what waits on the PO: open questions, answers to read, tasks ready to merge and permission prompts; items outside the choice show as "N more need you in <name>". A parked question is not counted.
+The count of what waits on the PO on a Squads pane row: open questions plus answers to read, from the inbox. A parked question is not counted.
 _Avoid_: notifications, todo list
 
 **Squads pane**:
-The `/squads` mod pane: a read-only, list-only index of every squad, goal and scope of the active repo, each row with the board list's six facts and a Next step; the picked row shows its commands. It writes nothing and runs no command; a click copies one. Data comes from `squad-tree` (ADR 0026). `/squad` opens it for the session's own squad (`SQUAD_DIR`); a plain session gets a notice (ADR 0040).
-_Avoid_: board (it shows one choice; the pane shows all), inbox
+The `/squads` mod pane: a read-only, list-only index of every squad, goal and scope of the active repo, each row with six facts (needs you, stuck, tasks done, tasks total, agents working, last active) and a Next step; the picked row shows its commands. It writes nothing and runs no command; a click copies one. Data comes from `squad-tree` (ADR 0026). `/squad` opens it for the session's own squad (`SQUAD_DIR`); a plain session gets a notice (ADR 0040).
+_Avoid_: board, dashboard (both removed, ADR 0049), inbox
 
 **Next step**:
 The one phrase on a Squads pane row, chosen from the row's facts by fixed rules (for example "Answer 1 question(s)" when needs you is above 0). Not a task state.
@@ -417,11 +385,11 @@ A question the PO put aside, kept as a `## Q<n>` block in `open-questions.md` of
 _Avoid_: deferred escalation, backlog
 
 **Approx**:
-The label on a figure the dashboard derives or models instead of reading it from a record, such as work time per task. "Unknown" is not approx: it means no source records the value.
+The label on a figure a tool derives or models instead of reading it from a record, such as work time per task. "Unknown" is not approx: it means no source records the value.
 _Avoid_: estimate (the report uses "estimated" for dollars)
 
 **Work time**:
-The working, waiting, blocked or idle time of an agent, from transcripts (ADR 0014); the dashboard shows it as swimlanes. A model of "working", not a stopwatch.
+The working, waiting, blocked or idle time of an agent, from transcripts (ADR 0014); `squad-report` shows it. A model of "working", not a stopwatch.
 _Avoid_: timesheet, activity
 
 ## Claude accounts
@@ -501,9 +469,8 @@ Every time figure in a report. **Estimated, list price**: every dollar figure. L
 - A **Team move** puts the **Homes** of the moving agents under a **Hold** until every member has switched or been resumed; **Sleep-when-idle** uses the same **Hold** while agents save notes (ADR 0043).
 - An **Inbox** shows the open **Escalations** of its **Home** (answer items) and its own read items; the PO's answer is written into the escalation's Answer cell.
 - Rendering never drops or changes the Manager's or the PO's text: unknown markup shows as plain text and every word stays reachable.
-- The **Squads pane** lists every **Squad**, **Goal** and **Scope** once, each with a **Next step**, and offers the **Commands table** entries that fit the picked row; the **Dashboard** is where one **Choice** is read in full.
-- The **Dashboard** shows exactly one **Choice** (a **Goal** with its **Scopes**, or one **Scope**) and many **Panels**; its **Picker** lists the choices.
-- A **Parked question** belongs to one level (scope, goal or squad) and is kept apart from the **Inbox**; the **Dashboard** only reads it.
+- The **Squads pane** lists every **Squad**, **Goal** and **Scope** once, each with a **Next step**, and offers the **Commands table** entries that fit the picked row.
+- A **Parked question** belongs to one level (scope, goal or squad) and is kept apart from the **Inbox**.
 - An **Account launcher** starts Claude Code on one account; the **Workspace default**, inside herdr, else the **Global default**, decides which one `c` picks, and the launchers report an **Account token** for the workspace.
 - A **Scope** runs on one **Plugin pin** from start to close.
 - An **Agent** reads its **Composed rules**, built from the plugin's **Rules** and the squad's **Overlay**.

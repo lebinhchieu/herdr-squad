@@ -1,3 +1,15 @@
+## v51 — 2026-12-22
+
+Plugin 0.14.0. The dashboard (`squad-board`) and its demo are removed (ADR 0049). Rule START-19c changed.
+
+changed:
+- `squad-board`, `squad-board --demo`, `templates/board/` and their tests are deleted. why: Chieu does not use the dashboard.
+- `squad-start` no longer prints a `squad-board` line on stderr; the `/squads` pane no longer offers the Board command, and its rule 1 step reads `Cannot read <source>`. why: the command is gone.
+- START-19c: the three plan fields stay; the text no longer names the board. why: same.
+- Shared code moved: `squadboard_list`, `_agents`, `_git`, `_time` are now `squadfacts`, `squadagents`, `squadgit`, `squadtime`. why: the `/squads` pane and the watchdog use them.
+
+Deploy (Chieu): stop a running `squad-board`; merge; `claude plugin update` to 0.14.0; run `/squad:squad-process-update` for each squad. Rollback: revert the merge.
+
 ## v50 — 2026-12-22
 
 Plugin 0.13.0. Less coordination (ADR 0048): a small lone scope runs as a pair, with no Team Lead or Coach, and an unsure role stays out of the team. Reports use list prices. Rules SIZE-25, SIZE-26 and SIZE-27 are new; SIZE-1 and START-19 changed.

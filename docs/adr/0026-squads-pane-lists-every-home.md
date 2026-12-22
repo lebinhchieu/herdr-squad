@@ -1,6 +1,6 @@
 # A squads pane lists every home, read-only
 
-Status: accepted (squads-mod; Chieu answered E2 (a) on 2026-11-12: the pane may list many squads as a list-only index)
+Status: accepted (squads-mod; Chieu answered E2 (a) on 2026-11-12: the pane may list many squads as a list-only index). Amended by 0049: the board is gone, its command left the pane, and the row facts now live in `bin/squadfacts.py`.
 
 Amends two lines and says so: 0007 ("no cross-home view; `squad-board` stays the cross-home view") and 0020 ("the board shows one goal or scope, and never all of them at once"; "no cross-squad view"). Both lines were about the board and the inbox. This ADR adds a list-only view of every squad, goal and scope of the repo. It does not add a cross-home board or a cross-home inbox. Every other line of 0007, 0009 and 0020 holds.
 

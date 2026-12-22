@@ -1,4 +1,4 @@
-"""squad tickets: ONE rule for the tasks of a scope. The report, the board panel and the scope picker all call it.
+"""squad tickets: ONE rule for the tasks of a scope. The report, the /squads pane and the watchdog call it.
 
 scope_tasks(scope_home, repo_root=None, name=None, git=True) -> {"tasks": [row], "source": ..., "dir": ..., "tried": [...]}
 The ticket is the scope's own file (ADR 0044): `<scope home>/tasks/NN.md` or `NN-<slug>.md`, and `tasks/issues/NN-*.md`.

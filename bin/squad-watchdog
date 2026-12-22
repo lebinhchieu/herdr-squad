@@ -125,8 +125,7 @@ sys.path.insert(0, str(PLUGIN / "bin"))
 import squadinbox  # noqa: E402
 import squadio  # noqa: E402
 import squadledger  # noqa: E402
-import squadboard_active as active  # noqa: E402
-import squadboard_agents as agents_mod  # noqa: E402
+import squadagents  # noqa: E402
 import squadreport  # noqa: E402
 import squadhold  # noqa: E402
 import squadtask  # noqa: E402
@@ -263,7 +262,7 @@ def goals_blocked_text(snap):
 
 
 def passed_keys(h):
-    """Ticket keys of scope folder `h` that passed. Same sources as the board: the event store (`squadtask.is_passed`),
+    """Ticket keys of scope folder `h` that passed. Sources: the event store (`squadtask.is_passed`),
     else the ledger row whose verdicts are PASS from every checker on the current sha. The ticket label is no source:
     a pass is never written there."""
     chk = squadtask.checkers(h)
@@ -416,11 +415,11 @@ def snapshot(home, herdr_json=None):
     """{ok, why, machine_working, agents: [{name, role, scope, owns, state}], tickets: [{scope, id, status}]}. state:
     working | idle | blocked | unknown (herdr gave a word we do not know) | gone (not in herdr) | retired (roster says so).
     One agent per name. machine_working: any agent of the whole herdr list (not only this squad) is working."""
-    got, why = agents_mod.fetch({"ids": True, **({"herdr_json": herdr_json} if herdr_json else {})})
+    got, why = squadagents.fetch({"ids": True, **({"herdr_json": herdr_json} if herdr_json else {})})
     agents, tickets, seen, esc = [], [], {}, {}
     names = set()
     for label, h in scope_homes(home):
-        for r in active.roster_rows(h):
+        for r in squadagents.roster_rows(h):
             if r["name"] in names:
                 continue  # a roster may list a name twice
             names.add(r["name"])
@@ -718,7 +717,7 @@ def unsent_pass(home, manager, team_lead, snap, now, send, st):
     Team Lead, else the Manager), kept in st["unsent_sent"] {agent: marker mtime}. Never sends Enter into the pane."""
     sent = st.get("unsent_sent") if isinstance(st.get("unsent_sent"), dict) else {}
     states = {a["name"]: a["state"] for a in snap["agents"]}
-    sessions = {r["name"]: r["session"] for r in active.roster_rows(home)}
+    sessions = {r["name"]: r["session"] for r in squadagents.roster_rows(home)}
     live = []
     for f in sorted((home / "roles").glob("*.unsent")):
         name = f.name[: -len(".unsent")]
@@ -864,7 +863,7 @@ def squad_agents(listed):
         if not (session and isinstance(cwd, str) and cwd):
             continue
         for h in home_dirs_above(cwd):
-            if any(r["name"] == name and r["session"] == session and r["status"].lower() not in RETIRED for r in active.roster_rows(h)):
+            if any(r["name"] == name and r["session"] == session and r["status"].lower() not in RETIRED for r in squadagents.roster_rows(h)):
                 found[name] = {"home": h.resolve(), "session": session, "workspace": a.get("workspace_id"),
                                "status": a["status"], "bg": a.get("bg")}
                 break
@@ -1029,7 +1028,7 @@ def sleep_pass(home, snap, st, events, now, send, respawn_fn, beat):
         if not written or a["status"] != "idle" or name in busy:
             continue
         e["done"] = True
-        row = next((r for r in active.roster_rows(ehome) if r["name"] == name), None)
+        row = next((r for r in squadagents.roster_rows(ehome) if r["name"] == name), None)
         if row is None or row["session"] != e["session"] or a.get("session") not in (None, e["session"]):
             say(f"not respawned {clean(name, 60)} (its session changed)")
             continue
@@ -1062,7 +1061,7 @@ def has_open_work(a, snap):
     if a["role"] in ("manager", "team-lead"):
         return True
     opened = [t for t in snap["tickets"] if not t["passed"]]
-    n = active.task_of(a["owns"]) if a["role"] == "dev" else None
+    n = squadagents.task_of(a["owns"]) if a["role"] == "dev" else None
     return any(squadledger.key(t["id"]) == squadledger.key(n) for t in opened) if n else bool(opened)
 
 
@@ -1070,7 +1069,7 @@ def cold_cache_pass(home, manager, team_lead, snap, now, send, respawn_fn, beat=
     """The cold-cache pass over the roster of `home` (see the module docstring). State: <home>/watchdog.cold.json."""
     idle_s, ctx_min = cold_num("IDLE_MIN", COLD_IDLE_MIN) * 60, cold_num("CTX", COLD_CTX)
     max_prompts, retry_s = cold_num("PROMPTS", COLD_PROMPTS), cold_num("RETRY_S", COLD_RETRY_S)
-    sessions = {r["name"]: r["session"] for r in active.roster_rows(home)}
+    sessions = {r["name"]: r["session"] for r in squadagents.roster_rows(home)}
     cold = read_cold(home)
     before = json.dumps(cold, sort_keys=True)
     cold = {n: e for n, e in cold.items() if n in sessions and isinstance(e, dict)}
@@ -1546,7 +1545,7 @@ def main():
         target = home
         if a.agent and is_goal_home(home):
             for _, h in scope_homes(home)[1:]:
-                if any(r["name"] == a.agent for r in active.roster_rows(h)):
+                if any(r["name"] == a.agent for r in squadagents.roster_rows(h)):
                     target = h
                     break
         print(stop(target, a.if_pod_gone, a.gone))

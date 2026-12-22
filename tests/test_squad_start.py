@@ -55,9 +55,6 @@ class StartTest(unittest.TestCase):
         out = json.loads(r.stdout)
         self.assertEqual((out["kind"], out["name"], out["manager"]), ("scope", "sec04", "t-mgr-sec04"))
         self.assertEqual(set(out), {"kind", "name", "dir", "manager", "tab"})
-        self.assertNotIn("board", r.stdout.replace(str(ROOT), "").lower())  # stdout stays the JSON line
-        self.assertIn("squad-board --squad t --scope sec04", r.stderr)  # T03.AC12: prints the command, starts nothing
-        self.assertNotIn("squad-board", self.herdr())
         sc = self.squad / "scopes" / "sec04"
         brief = (sc / "scope.md").read_text(encoding="utf-8")
         self.assertIn("Fix SEC-04: remove the committed default bypass key", brief)
@@ -257,7 +254,6 @@ class StartTest(unittest.TestCase):
         r = self.start("--resume", "one")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(json.loads(r.stdout)["manager"], "t-mgr-one")
-        self.assertNotIn("board", json.loads(r.stdout))
         self.assertEqual((sc / "tasks" / "T-1.md").read_text(encoding="utf-8"), "keep me")
         h = self.herdr()
         self.assertIn(f"SCOPE_DIR={sc.as_posix()}", h)
@@ -319,7 +315,6 @@ class StartTest(unittest.TestCase):
         self.assertFalse((self.squad / "scopes" / "one").exists())
         self.assertEqual(self.herdr(), "")
         self.assertIn("would", r.stdout)
-        self.assertNotIn("board", (r.stdout + r.stderr).replace(str(ROOT), "").lower())
 
     def dry_lines(self, *args):
         r = self.start(*args, "--dry-run")
