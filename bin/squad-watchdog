@@ -16,7 +16,8 @@ Updated |`, Status `in progress`, `done` or `blocked` (any other word counts as 
 the inbox item id). With at least one row the watchdog follows the goals:
   - Idle = nobody in the roster, the Manager not counted, is `working` in herdr while a goal is `in progress` (a `blocked` goal gets no nudge: it waits on Chieu). The start of an idle spell is logged with
     every agent's state. After 5 and after 15 minutes of the same spell a message (`herdr agent prompt`) lists each `in progress`
-    goal and asks to check and solve; who gets it is under "Who is told". Only `blocked` goals open: one log line, no nudge, the watchdog keeps running.
+    goal and asks to check and solve; who gets it is under "Who is told". A send that fails is due again on the next pass, up to
+    3 sends per mark (`given up after 3 failures` is logged once). Only `blocked` goals open: one log line, no nudge, the watchdog keeps running.
   - Every goal `done`: nothing stops it. "done" means the tasks passed, not merged, and the Manager's cold cache still needs the
     watchdog (ADR 0037, amending 0028). It ends by the stop rule below.
 No goals file, or a table without rows (a scope inside a goal, or from before goals): the old check. Idle = nobody `working` (the Manager not
@@ -93,7 +94,8 @@ Files in <home>: watchdog.log (one line per event, UTC), watchdog.state.json (st
 Cold cache: a session idle for an hour loses its 1h prompt cache. After each pass of the idle/wake events, for the agents of its
 own roster that herdr reports idle: at COLD_IDLE_MIN (55) minutes since the last main-thread turn, a context over COLD_CTX (50k)
 and open work (a Manager and a Team Lead need none), the agent is told to write its notes; once the notes file is newer than
-that prompt the watchdog runs `squad-respawn <name> --lazy` (never `--force`). No notes after COLD_RETRY_S (120) seconds: up to
+that prompt the watchdog runs `squad-respawn <name> --lazy` (never `--force`). An agent with a subagent still running is skipped
+(`skipped: subagent running`; the sleep phase skips it too), since a respawn closes its pane. No notes after COLD_RETRY_S (120) seconds: up to
 COLD_PROMPTS (2) prompts, then it gives up for that spell. A blocked pane, a background shell and a small context are logged,
 never touched. A pending prompt is dropped as stale (`stale prompt dropped`) when the roster's session is no longer the one
 prompted (the entry's `session`), or that session got another prompt since; notes written then are no answer.
@@ -123,8 +125,7 @@ sys.path.insert(0, str(PLUGIN / "bin"))
 import squadinbox  # noqa: E402
 import squadio  # noqa: E402
 import squadledger  # noqa: E402
-import squadboard_active as active  # noqa: E402
-import squadboard_agents as agents_mod  # noqa: E402
+import squadagents  # noqa: E402
 import squadreport  # noqa: E402
 import squadhold  # noqa: E402
 import squadtask  # noqa: E402
@@ -132,6 +133,7 @@ import squadtranscript  # noqa: E402
 import squadtickets  # noqa: E402
 
 NUDGES = (5, 15)            # minutes of an idle spell
+NUDGE_TRIES = 3              # sends of one nudge mark before it is given up (a failed send is due again next pass)
 FALLBACK_MIN = 20           # a goal home nudges a scope's Team Lead after this long, when the scope's own watchdog did not
 BG_MAX_MIN = 60            # minutes a background-shell token counts as working
 SLEEP_AFTER_MIN = 5         # minutes the whole machine must be quiet before the PC sleeps
@@ -260,7 +262,7 @@ def goals_blocked_text(snap):
 
 
 def passed_keys(h):
-    """Ticket keys of scope folder `h` that passed. Same sources as the board: the event store (`squadtask.is_passed`),
+    """Ticket keys of scope folder `h` that passed. Sources: the event store (`squadtask.is_passed`),
     else the ledger row whose verdicts are PASS from every checker on the current sha. The ticket label is no source:
     a pass is never written there."""
     chk = squadtask.checkers(h)
@@ -413,11 +415,11 @@ def snapshot(home, herdr_json=None):
     """{ok, why, machine_working, agents: [{name, role, scope, owns, state}], tickets: [{scope, id, status}]}. state:
     working | idle | blocked | unknown (herdr gave a word we do not know) | gone (not in herdr) | retired (roster says so).
     One agent per name. machine_working: any agent of the whole herdr list (not only this squad) is working."""
-    got, why = agents_mod.fetch({"ids": True, **({"herdr_json": herdr_json} if herdr_json else {})})
+    got, why = squadagents.fetch({"ids": True, **({"herdr_json": herdr_json} if herdr_json else {})})
     agents, tickets, seen, esc = [], [], {}, {}
     names = set()
     for label, h in scope_homes(home):
-        for r in active.roster_rows(h):
+        for r in squadagents.roster_rows(h):
             if r["name"] in names:
                 continue  # a roster may list a name twice
             names.add(r["name"])
@@ -598,11 +600,11 @@ def decide(st, snap, now, sleep_enabled, sleep_after=SLEEP_AFTER_MIN * 60, bg_ma
     since = st.get("idle_since")
     if idle and since is None:
         since = st["idle_since"] = now
-        st["nudged"], st["quiet_logged"] = [], []
+        st["nudged"], st["quiet_logged"], st["nudge_fails"] = [], [], {}
         events.append(("start", since))
     elif not idle and since is not None:
         events.append(("end", int((now - since) // 60)))
-        st["idle_since"], st["nudged"], st["quiet_logged"] = None, [], []
+        st["idle_since"], st["nudged"], st["quiet_logged"], st["nudge_fails"] = None, [], [], {}
         since = None
     all_blocked = bool(snap.get("goals")) and bool(open_goals(snap)) and not active_goals(snap) and not working
     if all_blocked and not st.get("blocked_logged"):
@@ -715,7 +717,7 @@ def unsent_pass(home, manager, team_lead, snap, now, send, st):
     Team Lead, else the Manager), kept in st["unsent_sent"] {agent: marker mtime}. Never sends Enter into the pane."""
     sent = st.get("unsent_sent") if isinstance(st.get("unsent_sent"), dict) else {}
     states = {a["name"]: a["state"] for a in snap["agents"]}
-    sessions = {r["name"]: r["session"] for r in active.roster_rows(home)}
+    sessions = {r["name"]: r["session"] for r in squadagents.roster_rows(home)}
     live = []
     for f in sorted((home / "roles").glob("*.unsent")):
         name = f.name[: -len(".unsent")]
@@ -861,7 +863,7 @@ def squad_agents(listed):
         if not (session and isinstance(cwd, str) and cwd):
             continue
         for h in home_dirs_above(cwd):
-            if any(r["name"] == name and r["session"] == session and r["status"].lower() not in RETIRED for r in active.roster_rows(h)):
+            if any(r["name"] == name and r["session"] == session and r["status"].lower() not in RETIRED for r in squadagents.roster_rows(h)):
                 found[name] = {"home": h.resolve(), "session": session, "workspace": a.get("workspace_id"),
                                "status": a["status"], "bg": a.get("bg")}
                 break
@@ -878,6 +880,12 @@ def out_of_quota(session):
     return bool(last and last.get("isApiErrorMessage") is True and last.get("error") == "rate_limit")
 
 
+def subagent_of(session, now):
+    """The id of a subagent still running in `session` (squadtranscript.subagent_running), else None."""
+    path = squadtranscript.find_transcript(session) if session else None
+    return squadtranscript.subagent_running(path, now) if path else None
+
+
 def switch_held(home, now):
     return any(h["file"].name == "switch.hold" for h in squadhold.holds(home, now))
 
@@ -892,6 +900,9 @@ def sleep_skip(a, now):
         return "account switch hold"
     if out_of_quota(a["session"]):
         return "out of quota"
+    sub = subagent_of(a["session"], now)
+    if sub:
+        return f"subagent running ({sub})"
     turn = last_turn(a["session"])
     if turn is None:
         return "no transcript"
@@ -1017,7 +1028,7 @@ def sleep_pass(home, snap, st, events, now, send, respawn_fn, beat):
         if not written or a["status"] != "idle" or name in busy:
             continue
         e["done"] = True
-        row = next((r for r in active.roster_rows(ehome) if r["name"] == name), None)
+        row = next((r for r in squadagents.roster_rows(ehome) if r["name"] == name), None)
         if row is None or row["session"] != e["session"] or a.get("session") not in (None, e["session"]):
             say(f"not respawned {clean(name, 60)} (its session changed)")
             continue
@@ -1050,7 +1061,7 @@ def has_open_work(a, snap):
     if a["role"] in ("manager", "team-lead"):
         return True
     opened = [t for t in snap["tickets"] if not t["passed"]]
-    n = active.task_of(a["owns"]) if a["role"] == "dev" else None
+    n = squadagents.task_of(a["owns"]) if a["role"] == "dev" else None
     return any(squadledger.key(t["id"]) == squadledger.key(n) for t in opened) if n else bool(opened)
 
 
@@ -1058,7 +1069,7 @@ def cold_cache_pass(home, manager, team_lead, snap, now, send, respawn_fn, beat=
     """The cold-cache pass over the roster of `home` (see the module docstring). State: <home>/watchdog.cold.json."""
     idle_s, ctx_min = cold_num("IDLE_MIN", COLD_IDLE_MIN) * 60, cold_num("CTX", COLD_CTX)
     max_prompts, retry_s = cold_num("PROMPTS", COLD_PROMPTS), cold_num("RETRY_S", COLD_RETRY_S)
-    sessions = {r["name"]: r["session"] for r in active.roster_rows(home)}
+    sessions = {r["name"]: r["session"] for r in squadagents.roster_rows(home)}
     cold = read_cold(home)
     before = json.dumps(cold, sort_keys=True)
     cold = {n: e for n, e in cold.items() if n in sessions and isinstance(e, dict)}
@@ -1106,6 +1117,10 @@ def cold_cache_pass(home, manager, team_lead, snap, now, send, respawn_fn, beat=
             continue
         if name in snap["bg"]:
             once(e, "bg", f"unavoidable: background shell {name}")
+            continue
+        sub = subagent_of(sessions[name], now)
+        if sub:  # a respawn would close the pane and kill it; the notice that ends it is a new turn, so a new spell
+            once(e, "subagent", f"skipped: subagent running {name} ({sub})")
             continue
         if not pending:
             if ctx <= ctx_min:
@@ -1233,6 +1248,13 @@ def tick(home, manager, now=None, herdr_json=None, send=send, suspend_fn=None, t
             text = (team_lead_nudge_text if target == team_lead else nudge_text)(ev[1], ev[2], snap)
             ok, why = send(target, text)
             log(home, now, f"nudge {ev[1]} min to {target}: " + ("sent: " if ok else f"NOT sent ({why}): ") + text)
+            if not ok:  # due again on the next pass, at most NUDGE_TRIES sends per mark in one idle spell
+                fails = st.setdefault("nudge_fails", {})
+                fails[str(ev[1])] = fails.get(str(ev[1]), 0) + 1
+                if fails[str(ev[1])] < NUDGE_TRIES:
+                    st["nudged"] = [m for m in st["nudged"] if m != ev[1]]
+                else:
+                    log(home, now, f"nudge {ev[1]} min to {target}: given up after {NUDGE_TRIES} failures")
         elif kind == "end":
             log(home, now, f"idle end after {ev[1]} min. Agents: {states_text(snap)}")
         elif kind == "down":
@@ -1523,7 +1545,7 @@ def main():
         target = home
         if a.agent and is_goal_home(home):
             for _, h in scope_homes(home)[1:]:
-                if any(r["name"] == a.agent for r in active.roster_rows(h)):
+                if any(r["name"] == a.agent for r in squadagents.roster_rows(h)):
                     target = h
                     break
         print(stop(target, a.if_pod_gone, a.gone))

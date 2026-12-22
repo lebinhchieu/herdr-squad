@@ -44,7 +44,7 @@ def is_task_id(s):
 # ---- where things are ----------------------------------------------------------------------------------------
 
 def slug_of(scope_home):
-    """The slug of a scope's events: its folder name. Same rule as the board."""
+    """The slug of a scope's events: its folder name."""
     return Path(str(scope_home)).name
 
 
@@ -171,7 +171,10 @@ def fold(events):
             a["warns"] = []
         elif ev in ("pass", "fail"):
             sha = e.get("sha")
-            sha = next((k for k in a["verdicts"] if sha and _same_sha(k, sha)), None) or a["cur"] or "?"
+            # a PASS naming a sha no hand-in has keeps that key, so it never counts for the current hand-in (W5);
+            # a FAIL still lands on the current one (a FAIL text often names other shas, and failing is the safe side)
+            stray = sha.lower() if sha and ev == "pass" else None
+            sha = next((k for k in a["verdicts"] if sha and _same_sha(k, sha)), None) or stray or a["cur"] or "?"
             a["verdicts"].setdefault(sha, {})[e.get("slot") or by] = ev.upper()
             if ev == "fail" and sha not in a["fail_shas"]:
                 a["fail_shas"].append(sha)
@@ -198,8 +201,8 @@ def fold(events):
 
 
 def word(state, chk, blocked_by_open=(), ticket_status=""):
-    """Board word of one ticket (states.md s2 precedence, first match). No git here: `sha changed after PASS` needs
-    the branch tip and stays with the board reader."""
+    """State word of one ticket (states.md s2 precedence, first match). No git here: `sha changed after PASS` needs
+    the branch tip and is not derived here."""
     if not state:
         if ticket_status == "wontfix":
             return "wontfix"
@@ -311,7 +314,7 @@ def check(event, before, ctx):
             if not before.get("sha"):
                 w.append("W5 PASS on sha %s but no hand-in is recorded" % (sha or "(none named)"))
             elif sha and not _same_sha(sha, before["sha"]):
-                w.append("W5 PASS on a sha that is not the current hand-in: expected %s, got %s" % (before["sha"], sha))
+                w.append("W5 PASS on a sha that is not the current hand-in: expected %s, got %s; not counted" % (before["sha"], sha))
     elif ev == "merged" and not (before.get("merged_ts") or is_passed(before, chk)):
         w.append("W7 merged before it passed")
     return w

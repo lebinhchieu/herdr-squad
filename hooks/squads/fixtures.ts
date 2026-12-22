@@ -24,18 +24,6 @@ export const TREE = {
      "when": "Start new work."
     },
     {
-     "id": "board",
-     "label": "Board",
-     "text": "squad-board --squad plugin",
-     "changes": "read",
-     "runs_by": "chieu",
-     "group": "yours",
-     "state": "ready",
-     "reason": null,
-     "placeholder": false,
-     "when": "Open the board. Keeps running: stop with Ctrl-C."
-    },
-    {
      "id": "close-squad",
      "label": "Close squad",
      "text": "squad-close plugin",
@@ -128,18 +116,6 @@ export const TREE = {
          "reason": "no Manager session in roster.md",
          "placeholder": false,
          "when": "Resume the Manager's own session (claude --resume)."
-        },
-        {
-         "id": "board",
-         "label": "Board",
-         "text": "squad-board --squad plugin --scope api",
-         "changes": "read",
-         "runs_by": "chieu",
-         "group": "yours",
-         "state": "ready",
-         "reason": null,
-         "placeholder": false,
-         "when": "Open the board. Keeps running: stop with Ctrl-C."
         },
         {
          "id": "report",
@@ -409,18 +385,6 @@ export const TREE = {
          "when": "Resume the Manager's own session (claude --resume)."
         },
         {
-         "id": "board",
-         "label": "Board",
-         "text": "squad-board --squad plugin --scope ui",
-         "changes": "read",
-         "runs_by": "chieu",
-         "group": "yours",
-         "state": "ready",
-         "reason": null,
-         "placeholder": false,
-         "when": "Open the board. Keeps running: stop with Ctrl-C."
-        },
-        {
          "id": "report",
          "label": "Report",
          "text": "squad-report ui --squad /work/repo/.claude/squads/plugin",
@@ -652,18 +616,6 @@ export const TREE = {
        },
        "commands": [
         {
-         "id": "board",
-         "label": "Board",
-         "text": "squad-board --squad plugin --scope docs",
-         "changes": "read",
-         "runs_by": "chieu",
-         "group": "yours",
-         "state": "ready",
-         "reason": null,
-         "placeholder": false,
-         "when": "See the closed scope. Keeps running: stop with Ctrl-C."
-        },
-        {
          "id": "report",
          "label": "Report",
          "text": "squad-report docs --squad /work/repo/.claude/squads/plugin",
@@ -730,18 +682,6 @@ export const TREE = {
        "reason": "no Manager session in roster.md",
        "placeholder": false,
        "when": "Resume the Manager's own session (claude --resume)."
-      },
-      {
-       "id": "board",
-       "label": "Board",
-       "text": "squad-board --squad plugin --goal g1",
-       "changes": "read",
-       "runs_by": "chieu",
-       "group": "yours",
-       "state": "ready",
-       "reason": null,
-       "placeholder": false,
-       "when": "Open the board. Keeps running: stop with Ctrl-C."
       },
       {
        "id": "report",
@@ -879,18 +819,6 @@ export const TREE = {
        "reason": "no Manager session in roster.md",
        "placeholder": false,
        "when": "Resume the Manager's own session (claude --resume)."
-      },
-      {
-       "id": "board",
-       "label": "Board",
-       "text": "squad-board --squad plugin --scope fix",
-       "changes": "read",
-       "runs_by": "chieu",
-       "group": "yours",
-       "state": "ready",
-       "reason": null,
-       "placeholder": false,
-       "when": "Open the board. Keeps running: stop with Ctrl-C."
       },
       {
        "id": "report",
@@ -1132,18 +1060,6 @@ export const TREE = {
         },
         "commands": [
          {
-          "id": "board",
-          "label": "Board",
-          "text": "squad-board --squad plugin --scope old",
-          "changes": "read",
-          "runs_by": "chieu",
-          "group": "yours",
-          "state": "ready",
-          "reason": null,
-          "placeholder": false,
-          "when": "See the closed scope. Keeps running: stop with Ctrl-C."
-         },
-         {
           "id": "report",
           "label": "Report",
           "text": "squad-report old --squad /work/repo/.claude/squads/plugin",
@@ -1175,18 +1091,6 @@ export const TREE = {
        "text": "Closed. Read the report."
       },
       "commands": [
-       {
-        "id": "board",
-        "label": "Board",
-        "text": "squad-board --squad plugin --goal g0",
-        "changes": "read",
-        "runs_by": "chieu",
-        "group": "yours",
-        "state": "ready",
-        "reason": null,
-        "placeholder": false,
-        "when": "See the closed goal. Keeps running: stop with Ctrl-C."
-       },
        {
         "id": "report",
         "label": "Report",
@@ -1233,18 +1137,6 @@ export const TREE = {
        "text": "Closed. Read the report."
       },
       "commands": [
-       {
-        "id": "board",
-        "label": "Board",
-        "text": "squad-board --squad plugin --scope tiny",
-        "changes": "read",
-        "runs_by": "chieu",
-        "group": "yours",
-        "state": "ready",
-        "reason": null,
-        "placeholder": false,
-        "when": "See the closed scope. Keeps running: stop with Ctrl-C."
-       },
        {
         "id": "report",
         "label": "Report",

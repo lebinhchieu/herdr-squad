@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Change the team of a scope mid-scope: edit `team:` in scope.md and list the roles to respawn. No LLM, no network.
 
-  squad-team add ROLE    [--po-ok] [--home D] [--squad-dir D] [--plugin-root R] [--dry-run]
+  squad-team add ROLE    [--po-ok (no longer needed)] [--home D] [--squad-dir D] [--plugin-root R] [--dry-run]
   squad-team remove ROLE [--at-boundary] [--home D] [--squad-dir D] [--plugin-root R] [--dry-run]
 
 Exit 0 done, 2 refused or usage error (scope.md unchanged).

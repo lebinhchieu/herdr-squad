@@ -131,15 +131,11 @@ class LineTest(unittest.TestCase):
         got = squadplan.plan_line_parts(gtmp.name, "ERD2")
         self.assertEqual((got["pos"], got["step"], got["aim"], got["next"]), ("scope 2 of 3", None, "Second part", "next: erd-c"))
 
-    def test_cost_no_git_and_no_worktime(self):
-        import squadboard_git
-        import squadboard_worktime
+    def test_cost_no_process_and_so_no_git(self):
         tmp, home = scope({"01": "Aim: first", "02": "Depends on: 01"})
         self.addCleanup(tmp.cleanup)
         boom = AssertionError("not allowed in the model")
-        with unittest.mock.patch.object(squadboard_git, "_git", side_effect=boom), \
-                unittest.mock.patch.object(squadboard_worktime, "read", side_effect=boom), \
-                unittest.mock.patch("subprocess.run", side_effect=boom):
+        with unittest.mock.patch("subprocess.run", side_effect=boom):
             self.assertIsNotNone(squadplan.plan_line_parts(home, "01"))
             self.assertEqual(len(squadplan.build_scope(home)["rows"]), 2)
 

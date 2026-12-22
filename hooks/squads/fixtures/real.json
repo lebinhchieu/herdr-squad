@@ -22,18 +22,6 @@
           "when": "Start new work."
         },
         {
-          "id": "board",
-          "label": "Board",
-          "text": "squad-board --squad accounts",
-          "changes": "read",
-          "runs_by": "chieu",
-          "group": "yours",
-          "state": "ready",
-          "reason": null,
-          "placeholder": false,
-          "when": "Open the board. Keeps running: stop with Ctrl-C."
-        },
-        {
           "id": "close-squad",
           "label": "Close squad",
           "text": "squad-close accounts",
@@ -68,18 +56,6 @@
               "text": "Closed. Read the report."
             },
             "commands": [
-              {
-                "id": "board",
-                "label": "Board",
-                "text": "squad-board --squad accounts --scope autoswitch-priority",
-                "changes": "read",
-                "runs_by": "chieu",
-                "group": "yours",
-                "state": "ready",
-                "reason": null,
-                "placeholder": false,
-                "when": "See the closed scope. Keeps running: stop with Ctrl-C."
-              },
               {
                 "id": "report",
                 "label": "Report",
@@ -135,18 +111,6 @@
               "text": "Closed. Read the report."
             },
             "commands": [
-              {
-                "id": "board",
-                "label": "Board",
-                "text": "squad-board --squad accounts --scope cswitch-bg",
-                "changes": "read",
-                "runs_by": "chieu",
-                "group": "yours",
-                "state": "ready",
-                "reason": null,
-                "placeholder": false,
-                "when": "See the closed scope. Keeps running: stop with Ctrl-C."
-              },
               {
                 "id": "report",
                 "label": "Report",
@@ -207,18 +171,6 @@
           "when": "Start new work."
         },
         {
-          "id": "board",
-          "label": "Board",
-          "text": "squad-board --squad board",
-          "changes": "read",
-          "runs_by": "chieu",
-          "group": "yours",
-          "state": "ready",
-          "reason": null,
-          "placeholder": false,
-          "when": "Open the board. Keeps running: stop with Ctrl-C."
-        },
-        {
           "id": "close-squad",
           "label": "Close squad",
           "text": "squad-close board",
@@ -253,18 +205,6 @@
               "text": "Closed. Read the report."
             },
             "commands": [
-              {
-                "id": "board",
-                "label": "Board",
-                "text": "squad-board --squad board --scope dashboard",
-                "changes": "read",
-                "runs_by": "chieu",
-                "group": "yours",
-                "state": "ready",
-                "reason": null,
-                "placeholder": false,
-                "when": "See the closed scope. Keeps running: stop with Ctrl-C."
-              },
               {
                 "id": "report",
                 "label": "Report",
@@ -325,18 +265,6 @@
           "when": "Start new work."
         },
         {
-          "id": "board",
-          "label": "Board",
-          "text": "squad-board --squad plugin",
-          "changes": "read",
-          "runs_by": "chieu",
-          "group": "yours",
-          "state": "ready",
-          "reason": null,
-          "placeholder": false,
-          "when": "Open the board. Keeps running: stop with Ctrl-C."
-        },
-        {
           "id": "close-squad",
           "label": "Close squad",
           "text": "squad-close plugin",
@@ -393,18 +321,6 @@
               },
               "commands": [
                 {
-                  "id": "board",
-                  "label": "Board",
-                  "text": "squad-board --squad plugin --scope no-touches",
-                  "changes": "read",
-                  "runs_by": "chieu",
-                  "group": "yours",
-                  "state": "ready",
-                  "reason": null,
-                  "placeholder": false,
-                  "when": "See the closed scope. Keeps running: stop with Ctrl-C."
-                },
-                {
                   "id": "report",
                   "label": "Report",
                   "text": "squad-report no-touches --squad /home/chieule/workspace/squad/.claude/squads/plugin",
@@ -454,18 +370,6 @@
                 "text": "Closed. Read the report."
               },
               "commands": [
-                {
-                  "id": "board",
-                  "label": "Board",
-                  "text": "squad-board --squad plugin --scope respawn-words",
-                  "changes": "read",
-                  "runs_by": "chieu",
-                  "group": "yours",
-                  "state": "ready",
-                  "reason": null,
-                  "placeholder": false,
-                  "when": "See the closed scope. Keeps running: stop with Ctrl-C."
-                },
                 {
                   "id": "report",
                   "label": "Report",
@@ -517,18 +421,6 @@
               },
               "commands": [
                 {
-                  "id": "board",
-                  "label": "Board",
-                  "text": "squad-board --squad plugin --scope line-visible",
-                  "changes": "read",
-                  "runs_by": "chieu",
-                  "group": "yours",
-                  "state": "ready",
-                  "reason": null,
-                  "placeholder": false,
-                  "when": "See the closed scope. Keeps running: stop with Ctrl-C."
-                },
-                {
                   "id": "report",
                   "label": "Report",
                   "text": "squad-report line-visible --squad /home/chieule/workspace/squad/.claude/squads/plugin",
@@ -578,18 +470,6 @@
                 "text": "Closed. Read the report."
               },
               "commands": [
-                {
-                  "id": "board",
-                  "label": "Board",
-                  "text": "squad-board --squad plugin --scope respawn-guard",
-                  "changes": "read",
-                  "runs_by": "chieu",
-                  "group": "yours",
-                  "state": "ready",
-                  "reason": null,
-                  "placeholder": false,
-                  "when": "See the closed scope. Keeps running: stop with Ctrl-C."
-                },
                 {
                   "id": "report",
                   "label": "Report",
@@ -641,18 +521,6 @@
               },
               "commands": [
                 {
-                  "id": "board",
-                  "label": "Board",
-                  "text": "squad-board --squad plugin --scope suite-worktree",
-                  "changes": "read",
-                  "runs_by": "chieu",
-                  "group": "yours",
-                  "state": "ready",
-                  "reason": null,
-                  "placeholder": false,
-                  "when": "See the closed scope. Keeps running: stop with Ctrl-C."
-                },
-                {
                   "id": "report",
                   "label": "Report",
                   "text": "squad-report suite-worktree --squad /home/chieule/workspace/squad/.claude/squads/plugin",
@@ -702,18 +570,6 @@
                 "text": "Closed. Read the report."
               },
               "commands": [
-                {
-                  "id": "board",
-                  "label": "Board",
-                  "text": "squad-board --squad plugin --scope qa-shots-first",
-                  "changes": "read",
-                  "runs_by": "chieu",
-                  "group": "yours",
-                  "state": "ready",
-                  "reason": null,
-                  "placeholder": false,
-                  "when": "See the closed scope. Keeps running: stop with Ctrl-C."
-                },
                 {
                   "id": "report",
                   "label": "Report",
@@ -765,18 +621,6 @@
               },
               "commands": [
                 {
-                  "id": "board",
-                  "label": "Board",
-                  "text": "squad-board --squad plugin --scope lean-spawn",
-                  "changes": "read",
-                  "runs_by": "chieu",
-                  "group": "yours",
-                  "state": "ready",
-                  "reason": null,
-                  "placeholder": false,
-                  "when": "See the closed scope. Keeps running: stop with Ctrl-C."
-                },
-                {
                   "id": "report",
                   "label": "Report",
                   "text": "squad-report lean-spawn --squad /home/chieule/workspace/squad/.claude/squads/plugin",
@@ -826,18 +670,6 @@
                 "text": "Closed. Read the report."
               },
               "commands": [
-                {
-                  "id": "board",
-                  "label": "Board",
-                  "text": "squad-board --squad plugin --scope lean-config",
-                  "changes": "read",
-                  "runs_by": "chieu",
-                  "group": "yours",
-                  "state": "ready",
-                  "reason": null,
-                  "placeholder": false,
-                  "when": "See the closed scope. Keeps running: stop with Ctrl-C."
-                },
                 {
                   "id": "report",
                   "label": "Report",
@@ -889,18 +721,6 @@
               },
               "commands": [
                 {
-                  "id": "board",
-                  "label": "Board",
-                  "text": "squad-board --squad plugin --scope respawn-line",
-                  "changes": "read",
-                  "runs_by": "chieu",
-                  "group": "yours",
-                  "state": "ready",
-                  "reason": null,
-                  "placeholder": false,
-                  "when": "See the closed scope. Keeps running: stop with Ctrl-C."
-                },
-                {
                   "id": "report",
                   "label": "Report",
                   "text": "squad-report respawn-line --squad /home/chieule/workspace/squad/.claude/squads/plugin",
@@ -951,18 +771,6 @@
               },
               "commands": [
                 {
-                  "id": "board",
-                  "label": "Board",
-                  "text": "squad-board --squad plugin --scope watchdog",
-                  "changes": "read",
-                  "runs_by": "chieu",
-                  "group": "yours",
-                  "state": "ready",
-                  "reason": null,
-                  "placeholder": false,
-                  "when": "See the closed scope. Keeps running: stop with Ctrl-C."
-                },
-                {
                   "id": "report",
                   "label": "Report",
                   "text": "squad-report watchdog --squad /home/chieule/workspace/squad/.claude/squads/plugin",
@@ -1005,18 +813,6 @@
               "reason": null,
               "placeholder": false,
               "when": "Start the Manager again."
-            },
-            {
-              "id": "board",
-              "label": "Board",
-              "text": "squad-board --squad plugin --goal process-fixes",
-              "changes": "read",
-              "runs_by": "chieu",
-              "group": "yours",
-              "state": "ready",
-              "reason": null,
-              "placeholder": false,
-              "when": "Open the board. Keeps running: stop with Ctrl-C."
             },
             {
               "id": "report",
@@ -1129,18 +925,6 @@
               "reason": "agents are working",
               "placeholder": false,
               "when": "Start the Manager again."
-            },
-            {
-              "id": "board",
-              "label": "Board",
-              "text": "squad-board --squad plugin --scope squads-mod",
-              "changes": "read",
-              "runs_by": "chieu",
-              "group": "yours",
-              "state": "ready",
-              "reason": null,
-              "placeholder": false,
-              "when": "Open the board. Keeps running: stop with Ctrl-C."
             },
             {
               "id": "report",
@@ -1385,18 +1169,6 @@
               "when": "Start the Manager again."
             },
             {
-              "id": "board",
-              "label": "Board",
-              "text": "squad-board --squad plugin --scope update-not-deny",
-              "changes": "read",
-              "runs_by": "chieu",
-              "group": "yours",
-              "state": "ready",
-              "reason": null,
-              "placeholder": false,
-              "when": "Open the board. Keeps running: stop with Ctrl-C."
-            },
-            {
               "id": "report",
               "label": "Report",
               "text": "squad-report update-not-deny --squad /home/chieule/workspace/squad/.claude/squads/plugin",
@@ -1634,18 +1406,6 @@
                 },
                 "commands": [
                   {
-                    "id": "board",
-                    "label": "Board",
-                    "text": "squad-board --squad plugin --scope wd2-bump",
-                    "changes": "read",
-                    "runs_by": "chieu",
-                    "group": "yours",
-                    "state": "ready",
-                    "reason": null,
-                    "placeholder": false,
-                    "when": "See the closed scope. Keeps running: stop with Ctrl-C."
-                  },
-                  {
                     "id": "report",
                     "label": "Report",
                     "text": "squad-report wd2-bump --squad /home/chieule/workspace/squad/.claude/squads/plugin",
@@ -1688,18 +1448,6 @@
                   "text": "Closed. Read the report."
                 },
                 "commands": [
-                  {
-                    "id": "board",
-                    "label": "Board",
-                    "text": "squad-board --squad plugin --scope wd2-pane",
-                    "changes": "read",
-                    "runs_by": "chieu",
-                    "group": "yours",
-                    "state": "ready",
-                    "reason": null,
-                    "placeholder": false,
-                    "when": "See the closed scope. Keeps running: stop with Ctrl-C."
-                  },
                   {
                     "id": "report",
                     "label": "Report",
@@ -1744,18 +1492,6 @@
                 },
                 "commands": [
                   {
-                    "id": "board",
-                    "label": "Board",
-                    "text": "squad-board --squad plugin --scope wd2-away",
-                    "changes": "read",
-                    "runs_by": "chieu",
-                    "group": "yours",
-                    "state": "ready",
-                    "reason": null,
-                    "placeholder": false,
-                    "when": "See the closed scope. Keeps running: stop with Ctrl-C."
-                  },
-                  {
                     "id": "report",
                     "label": "Report",
                     "text": "squad-report wd2-away --squad /home/chieule/workspace/squad/.claude/squads/plugin",
@@ -1799,18 +1535,6 @@
                 },
                 "commands": [
                   {
-                    "id": "board",
-                    "label": "Board",
-                    "text": "squad-board --squad plugin --scope wd2-trigger",
-                    "changes": "read",
-                    "runs_by": "chieu",
-                    "group": "yours",
-                    "state": "ready",
-                    "reason": null,
-                    "placeholder": false,
-                    "when": "See the closed scope. Keeps running: stop with Ctrl-C."
-                  },
-                  {
                     "id": "report",
                     "label": "Report",
                     "text": "squad-report wd2-trigger --squad /home/chieule/workspace/squad/.claude/squads/plugin",
@@ -1842,18 +1566,6 @@
               "text": "Closed. Read the report."
             },
             "commands": [
-              {
-                "id": "board",
-                "label": "Board",
-                "text": "squad-board --squad plugin --goal watchdog2",
-                "changes": "read",
-                "runs_by": "chieu",
-                "group": "yours",
-                "state": "ready",
-                "reason": null,
-                "placeholder": false,
-                "when": "See the closed goal. Keeps running: stop with Ctrl-C."
-              },
               {
                 "id": "report",
                 "label": "Report",
@@ -1899,18 +1611,6 @@
               "text": "Closed. Read the report."
             },
             "commands": [
-              {
-                "id": "board",
-                "label": "Board",
-                "text": "squad-board --squad plugin --scope fable-advisor",
-                "changes": "read",
-                "runs_by": "chieu",
-                "group": "yours",
-                "state": "ready",
-                "reason": null,
-                "placeholder": false,
-                "when": "See the closed scope. Keeps running: stop with Ctrl-C."
-              },
               {
                 "id": "report",
                 "label": "Report",
@@ -1967,18 +1667,6 @@
             },
             "commands": [
               {
-                "id": "board",
-                "label": "Board",
-                "text": "squad-board --squad plugin --scope task-claim-gates",
-                "changes": "read",
-                "runs_by": "chieu",
-                "group": "yours",
-                "state": "ready",
-                "reason": null,
-                "placeholder": false,
-                "when": "See the closed scope. Keeps running: stop with Ctrl-C."
-              },
-              {
                 "id": "report",
                 "label": "Report",
                 "text": "squad-report task-claim-gates --squad /home/chieule/workspace/squad/.claude/squads/plugin",
@@ -2033,18 +1721,6 @@
               "text": "Closed. Read the report."
             },
             "commands": [
-              {
-                "id": "board",
-                "label": "Board",
-                "text": "squad-board --squad plugin --scope process-audit",
-                "changes": "read",
-                "runs_by": "chieu",
-                "group": "yours",
-                "state": "ready",
-                "reason": null,
-                "placeholder": false,
-                "when": "See the closed scope. Keeps running: stop with Ctrl-C."
-              },
               {
                 "id": "report",
                 "label": "Report",
@@ -2101,18 +1777,6 @@
             },
             "commands": [
               {
-                "id": "board",
-                "label": "Board",
-                "text": "squad-board --squad plugin --scope inboxcode",
-                "changes": "read",
-                "runs_by": "chieu",
-                "group": "yours",
-                "state": "ready",
-                "reason": null,
-                "placeholder": false,
-                "when": "See the closed scope. Keeps running: stop with Ctrl-C."
-              },
-              {
                 "id": "report",
                 "label": "Report",
                 "text": "squad-report inboxcode --squad /home/chieule/workspace/squad/.claude/squads/plugin",
@@ -2167,18 +1831,6 @@
               "text": "Closed. Read the report."
             },
             "commands": [
-              {
-                "id": "board",
-                "label": "Board",
-                "text": "squad-board --squad plugin --scope mgrbodyguide",
-                "changes": "read",
-                "runs_by": "chieu",
-                "group": "yours",
-                "state": "ready",
-                "reason": null,
-                "placeholder": false,
-                "when": "See the closed scope. Keeps running: stop with Ctrl-C."
-              },
               {
                 "id": "report",
                 "label": "Report",
@@ -2235,18 +1887,6 @@
             },
             "commands": [
               {
-                "id": "board",
-                "label": "Board",
-                "text": "squad-board --squad plugin --scope po-inbox-tui",
-                "changes": "read",
-                "runs_by": "chieu",
-                "group": "yours",
-                "state": "ready",
-                "reason": null,
-                "placeholder": false,
-                "when": "See the closed scope. Keeps running: stop with Ctrl-C."
-              },
-              {
                 "id": "report",
                 "label": "Report",
                 "text": "squad-report po-inbox-tui --squad /home/chieule/workspace/squad/.claude/squads/plugin",
@@ -2301,18 +1941,6 @@
               "text": "Closed. Read the report."
             },
             "commands": [
-              {
-                "id": "board",
-                "label": "Board",
-                "text": "squad-board --squad plugin --scope cleanup",
-                "changes": "read",
-                "runs_by": "chieu",
-                "group": "yours",
-                "state": "ready",
-                "reason": null,
-                "placeholder": false,
-                "when": "See the closed scope. Keeps running: stop with Ctrl-C."
-              },
               {
                 "id": "report",
                 "label": "Report",

@@ -93,7 +93,7 @@ class TeamRules(unittest.TestCase):
     def test_chain_table_names_every_duty_and_ends_the_chains(self):
         body = Path(PDIR, "sizes.md").read_text(encoding="utf-8").split("## SIZE-22 ")[1].split("\n## ")[0]
         rows = [l for l in body.splitlines() if l.startswith("| ") and not l.startswith(("| Duty", "|---"))]
-        self.assertEqual(len(rows), 12)
+        self.assertEqual(len(rows), 13)  # plan apart from Developer spawning (ADR 0030)
         for l in rows:
             self.assertRegex(l, r"Manager|Developer|ticket|PO decides")
 

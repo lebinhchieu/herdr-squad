@@ -1,6 +1,6 @@
 # A read-only dashboard replaces the removed board
 
-Status: accepted (dashboard, PO accepted the architecture 2026-11-04)
+Status: superseded by 0049 (the dashboard is removed); was accepted (dashboard, PO accepted the architecture 2026-11-04)
 
 Supersedes only the "Known loss" line of 0009 (the live cross-home view, per-agent status bars and Jump to panel are lost and a replacement is a new decision: this is that decision, in a smaller form). It also contradicts one more 0009 line, plainly: "nothing reads `escalations.md` as a Needs-you list" (see Consequences). Every other line of 0009 still holds. Amends 0007 in one line. Does not revive 0001, 0002 or 0003.
 

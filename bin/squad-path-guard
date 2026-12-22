@@ -4,6 +4,7 @@ project root outside .claude/squads/ (tickets, specs and ADR text go in $SCOPE_D
 
 Exit 2 with the reason on stderr blocks the write. Exit 0 in every other case, a tooling problem included
 (missing SQUAD_DIR, unparsable payload): the guard never traps an agent. No SQUAD_ROLE (the PO) or dev: no limit.
+A subagent of the Manager (`agent_id` in the payload) may write in this squad's worktrees: the pair's Developer (SIZE-26).
 Python, so no jq dependency. A Bash redirect (`echo > file`) is not seen: accepted limit, `squad-close` is the
 backstop. Fast on purpose: no git call, no network, two realpath calls (target, squad folder)."""
 import json
@@ -27,13 +28,17 @@ def decide(env, payload):
     cwd = payload.get("cwd") if isinstance(payload.get("cwd"), str) else os.getcwd()
     real = os.path.realpath(os.path.join(cwd, target))  # resolves symlinks and ..
     # <root>/.claude/squads/<squad>, resolved the same way as the target so a symlinked root compares equal
-    squads = os.path.dirname(os.path.realpath(squad_dir))
+    squad = os.path.realpath(squad_dir)
+    squads = os.path.dirname(squad)
     root = os.path.dirname(os.path.dirname(squads))
 
     def inside(path, folder):  # case and separators normalised (Windows: C:/Proj == c:\\proj)
         path, folder = os.path.normcase(path), os.path.normcase(folder).rstrip(os.path.sep)
         return path == folder or path.startswith(folder + os.path.sep)
 
+    if role == "manager" and payload.get("agent_id"):
+        if inside(real, os.path.join(root, ".worktrees", os.path.basename(squad))):
+            return None
     if inside(real, root) and not inside(real, squads):
         where = env.get("SCOPE_DIR") or "$SCOPE_DIR"
         return f"write it in {where}/tasks/ [FILE-11]"

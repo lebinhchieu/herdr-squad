@@ -15,7 +15,6 @@ import squadcompose as sc  # noqa: E402
 import squadrules as sr  # noqa: E402
 
 MIN_VERSION = (0, 6, 0)  # the first engine that reads `team:`
-PO_ROLES = ("designer", "architect")  # an add waits for the PO's yes (--po-ok)
 _TEAM_LINE = re.compile(r"^(team:[ \t]*)(.*?)([ \t]*\([^)]*\))?[ \t]*$")
 
 
@@ -65,11 +64,9 @@ def _present(role, team):
 def plan(mode, role, home, squad_dir, plugin_root, po_ok=False, at_boundary=False):
     """-> (new scope.md bytes, report lines). Raises ComposeError; touches nothing."""
     token = _token(role)
-    if mode == "add" and token in PO_ROLES and not po_ok:
-        raise sc.ComposeError(f"squad-team: adding {role} waits for the PO's yes; ask the PO, then add --po-ok")
     if mode == "remove" and not at_boundary:
-        raise sc.ComposeError("squad-team: remove only at an iteration boundary with the PO's OK; "
-                              "then add --at-boundary")
+        raise sc.ComposeError("squad-team: remove only at an iteration boundary, or to undo an add on the PO's "
+                              "word; then add --at-boundary")
     if not os.path.isdir(home):
         raise sc.ComposeError(f"squad-team: --home {home!r} is not a directory")
     if os.path.isfile(os.path.join(home, "goal.md")):
@@ -152,7 +149,7 @@ def run(argv):
     p.add_argument("--home", default=os.environ.get("SCOPE_DIR"), help="scope folder (default $SCOPE_DIR)")
     p.add_argument("--squad-dir", default=os.environ.get("SQUAD_DIR"), help="squad folder, for process.local.md")
     p.add_argument("--plugin-root", default=None)
-    p.add_argument("--po-ok", action="store_true", help="the PO said yes to adding a designer or architect")
+    p.add_argument("--po-ok", action="store_true", help="accepted, no longer needed: a designer or architect add goes ahead with a notice (ADR 0046)")
     p.add_argument("--at-boundary", action="store_true", help="iteration boundary and the PO's OK, to remove a role")
     p.add_argument("--dry-run", action="store_true", help="print the plan, write nothing")
     try:

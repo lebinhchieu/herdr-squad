@@ -62,19 +62,6 @@ def _resume_text(i):
     return "%s%s%s%s claude %s" % (ensure, pre, cd, " ".join(env), " ".join(flags))
 
 
-def _board_text(i):
-    if i["kind"] == "squad":
-        return "squad-board --squad %s" % q(i["squad"])
-    return "squad-board --squad %s --%s %s" % (q(i["squad"]), i["kind"], q(i["name"]))
-
-
-def _board_when(i):
-    stop = "Keeps running: stop with Ctrl-C."
-    if i["kind"] == "squad" or i["status"] == "open":
-        return "Open the board. " + stop
-    return "See the closed %s. %s" % (i["kind"], stop)
-
-
 def _resume_ready(i):
     return ("wait", "agents are working") if (_f(i, "agents_working") or 0) > 0 else ("ready", None)
 
@@ -127,7 +114,6 @@ COMMANDS = [
          _resume_ready),
     _rec("resume-session", "Resume session", _resume_text, ("goal", "scope"), "open", "starts",
          "Resume the Manager's own session (claude --resume).", _resume_session_ready),
-    _rec("board", "Board", _board_text, ("squad", "goal", "scope"), "any", "read", _board_when),
     _rec("report", "Report", lambda i: "squad-report %s --squad %s" % (q(i["name"]), q(i["squad_path"])),
          ("goal", "scope"), "any", "writes", "Write the report."),
     _rec("report-status", "Report status",

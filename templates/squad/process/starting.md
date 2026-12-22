@@ -35,7 +35,7 @@ roles: manager
 topic: starting
 
 1. The PO runs `/squad:squad-start "<text>"`; it makes the folder and brief (`scope.md`, or `goal.md` for text starting `goal:`) and starts a fresh Manager. `squad-start --resume [<name>] [--lazy]` starts a new Manager for unfinished work whose Manager is gone.
-2. The Manager reads the brief, proposes the team ([SIZE-1]), proposes the plan, and spawns the Team Lead only after the PO confirms; the Team Lead spawns the rest of the pod.
+2. The Manager reads the brief, sets the team ([SIZE-1]) and the plan, sends the `[info]` notice ([ITER-19]) and spawns the Team Lead; the Team Lead spawns the rest of the pod.
 
 ## START-3b Team models, first move
 roles: manager
@@ -179,7 +179,7 @@ topic: start
 roles: manager
 topic: starting
 
-- Scope Manager: write the first goal row from the brief ([START-19b]). Read the brief, propose the team ([SIZE-1]) with its signals, write the confirmed `team:` into `scope.md`, create `iterations/1.md` with the iteration goal and the plan, and ask the PO to confirm the team and plan before you spawn anyone. When unsure, add the role.
+- Scope Manager: write the first goal row from the brief ([START-19b]). Read the brief, pick the team ([SIZE-1]) with its signals, write `team:` into `scope.md`, create `iterations/1.md` with the iteration goal and the plan, send the team and plan as one `[info]` notice ([ITER-19]) and spawn, or run the pair ([SIZE-25]). When unsure, leave the role out ([SIZE-1]).
 - Goal Manager: write the first goal row from the brief ([START-19b]). Split the brief into scopes. Write them into `goal.md` in order, with what each depends on. Propose each scope's team too. Ask the PO to confirm the split, then start the scopes whose dependencies are passed ([GOAL-1]).
 
 ## START-19b Goals file
@@ -195,7 +195,7 @@ You alone write `goals.md` in your folder (scope or goal), one table: `| # | Goa
 roles: manager, team-lead
 topic: starting
 
-The board's plan panel reads three plain fields of each task, so write them at the plan.
+Each task carries three plain fields, so write them at the plan. The inbox plan line reads `Aim:` and `Depends on:`.
 
 | Field | Where | Who |
 |---|---|---|
@@ -203,7 +203,7 @@ The board's plan panel reads three plain fields of each task, so write them at t
 | `Estimate:` `30m`, `1h`, `1h 30m` or `.5h` (Developer build plus checks) | `tasks/NN.md`; goal.md column `Est` | Tech Lead, else Manager |
 | `Depends on:` the task numbers, or `none` | `tasks/NN.md`; goal.md column `Depends on` | as today |
 
-A missing field shows `–` on the board; it never blocks work.
+A missing field never blocks work.
 
 ## START-20 Architect start
 roles: architect

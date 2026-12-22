@@ -116,7 +116,8 @@ def _scan(records):
             st["seen"].add(copy)
             named = [k for w in HEX.findall(text.lower()) for k in st["verdicts"]
                      if k.startswith(w) or w.startswith(k)]
-            sha = named[0] if named else st["cur"] or "?"
+            stray = [w for w in HEX.findall(text.lower()) if re.search(r"\d", w)] if typ == "PASS" else []
+            sha = named[0] if named else (stray[0] if stray else st["cur"]) or "?"  # a stray PASS never counts (squadtask W5)
             st["verdicts"].setdefault(sha, {})[r.get("from")] = typ
             st["history"].append({"sha": sha, "from": r.get("from"), "verdict": typ, "cause": _cause(text),
                                   "acs": _acs(text)})

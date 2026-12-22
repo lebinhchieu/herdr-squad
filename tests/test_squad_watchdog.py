@@ -108,6 +108,19 @@ class WatchdogTest(unittest.TestCase):
         self.assertIn("t-dev-s1 idle", first)
         self.assertEqual(sum("nudge" in l for l in self.log().splitlines()), 2)
 
+    def test_a_nudge_that_failed_to_send_is_due_again_and_given_up_after_3(self):  # evaluation ticket 02
+        self.tickets(t03="ready")
+        self.agents(t_mgr_s1="idle", t_dev_s1="idle")
+        self.tick(0)
+        fail = lambda m, t: (False, "pane gone")
+        W.tick(self.home, "t-mgr-s1", now=T0 + 5 * MIN, herdr_json=str(self.herdr), send=fail)
+        self.tick(6)  # retried on the next pass
+        self.assertEqual([m for m, _ in self.sent], ["t-tl-s1"])
+        for m in (16, 17, 18, 19):
+            W.tick(self.home, "t-mgr-s1", now=T0 + m * MIN, herdr_json=str(self.herdr), send=fail)
+        self.assertEqual(sum("nudge 15 min to t-tl-s1: NOT sent" in l for l in self.log().splitlines()), 3)
+        self.assertIn("nudge 15 min to t-tl-s1: given up after 3 failures", self.log())
+
     def test_work_ends_the_spell_and_the_next_spell_nudges_again(self):
         self.tickets(t03="ready")
         self.agents(t_mgr_s1="idle", t_dev_s1="idle")
@@ -1415,6 +1428,24 @@ class ColdCacheTest(unittest.TestCase):
         self.assertEqual(self.log().count("cold-cache: nothing open t-dev-s1 (told t-tl-s1)"), 1)
         self.assertEqual([m for m, _ in self.prompts()], ["t-mgr-s1"])  # the Manager has no open work to need
         self.assertNotIn("t-dev-s1", "".join(a[1] for a in self.calls))
+
+    def test_an_agent_with_a_running_subagent_gets_no_cold_prompt(self):  # evaluation ticket 05
+        self.turn("sid-dev", 0)
+        rows = [{"type": "assistant", "timestamp": W.iso(T0), "message": {"content": [
+                    {"type": "tool_use", "id": "tu1", "name": "Agent", "input": {}}]}},
+                {"type": "user", "timestamp": W.iso(T0), "toolUseResult": {"status": "async_launched", "agentId": "ab12"},
+                 "message": {"content": [{"type": "tool_result", "tool_use_id": "tu1", "content": "launched"}]}}]
+        with open(self.proj / "sid-dev.jsonl", "a", encoding="utf-8") as fh:
+            fh.write("".join(json.dumps(r) + "\n" for r in rows))
+        side = self.proj / "sid-dev" / "subagents" / "agent-ab12.jsonl"
+        side.parent.mkdir(parents=True)
+        side.write_text("{}\n", encoding="utf-8")
+        os.utime(side, (T0 + 50 * MIN, T0 + 50 * MIN))  # still writing
+        self.busy()
+        self.tick(56)
+        self.tick(57)
+        self.assertEqual(self.prompts(), [])
+        self.assertEqual(self.log().count("cold-cache: skipped: subagent running t-dev-s1 (ab12)"), 1)
 
     # AC8, AC9, AC1
     def test_the_state_file_survives_garbage_and_an_env_override_and_the_kill_switch_apply(self):

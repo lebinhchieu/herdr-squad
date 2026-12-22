@@ -2,8 +2,7 @@
 
 Pure and read-only. `fields_of` and `duration_min` read text, `steps` is the graph rule, `build_scope` and `build_goal`
 read the files of one home, `plan_line_parts` is the inbox line (ticket 05). Nothing here runs git (`scope_tasks(git=False)`)
-or reads work time: `squad-inbox list --json` starts a new process on every pane refresh. The board route
-(`squadboard_plan.py`) adds `spent_min` and the board stage on top.
+or reads work time: `squad-inbox list --json` starts a new process on every pane refresh.
 
 Row: {id, title, aim, aim_bare_ids, est_min|None, deps [id], unknown_deps [text], step|None, loop, state, passed}.
 A goal row also has `waits` (the outside waits in the words of goal.md, or None).
@@ -162,8 +161,8 @@ def build_goal(goal_text):
     """-> {kind: "goal", aim, rows} from the `## Scopes` table of goal.md. Columns are found by name (first = the scope,
     `Depends on`, `Aim`, `Est`, `Status`); a missing column gives nothing. A name in a dependency cell that is not a scope of the
     table is an outside wait, kept in the words of the file."""
-    import squadboard_list
-    table = squadboard_list.goal_scopes_table(goal_text or "")
+    import squadfacts
+    table = squadfacts.goal_scopes_table(goal_text or "")
     cols = table["columns"]
     i_dep, i_aim = _column(cols, "depends on", "depends", "blocked by"), _column(cols, "aim")
     i_est, i_state = _column(cols, "est", "estimate"), _column(cols, "status", "state")

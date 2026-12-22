@@ -1,17 +1,16 @@
 """squad-tree: the data of the /squads pane (design-notes section 2). Read-only. Python owns every fact, rule and
 command text; the mod only draws and copies. `build(sel) -> dict` is JSON v1: squads > goals > scopes.
 
-Reuses squadboard_list (scope_row, goal_row, the sorts) so a number here is the board's number.
+The rows and their facts come from squadfacts.
 """
 import os
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
-import squadboard
-import squadboard_active
-import squadboard_list as L
+import squadagents
 import squadcommands
+import squadfacts as L
 
 VERSION = 1
 
@@ -47,7 +46,7 @@ def next_step(node):
         return {"rule": 8, "text": "All scopes closed: close goal"}
     unreadable = [n for n, k in (("inbox", "needs_you"), ("herdr", "agents_working")) if f.get(k) is None]
     if unreadable:
-        return {"rule": 1, "text": "Cannot read %s: open board" % " and ".join(unreadable)}
+        return {"rule": 1, "text": "Cannot read %s" % " and ".join(unreadable)}
     if f["needs_you"] > 0:
         text = "Answer %s" % _plural(f["needs_you"], "question")
         if node["kind"] == "goal":
@@ -120,7 +119,7 @@ def manager_of(squad, n, goal=None):
     kind, name = ("goal", goal) if goal else (n["kind"], n["name"])
     home = squad.path / (kind + "s") / name
     agent = "%s-mgr-%s" % (squad.name, name)
-    rows = [r for r in squadboard_active.roster_rows(home) if r["name"] == agent and r["session"]]
+    rows = [r for r in squadagents.roster_rows(home) if r["name"] == agent and r["session"]]
     roles = home / "roles"
     f = lambda p: str(p) if p.is_file() else None  # noqa: E731
     return {"name": agent, "kind": kind, "home": str(home), "home_name": name,
@@ -146,8 +145,8 @@ def _squad(squad, sel):
     info = {"kind": "squad", "name": squad.name, "status": "open", "home": str(squad.path), "squad": squad.name, "squad_path": str(squad.path),
             "goal": None, "facts": None, "open_scopes": [], "flat": squad.flat}
     if squad.flat:
-        out.update(flat=True, message=squadboard.FLAT_MESSAGE)
-        out["commands"] = [c for c in squadcommands.commands_for(info) if c["id"] != "board"]
+        out.update(flat=True, message=L.FLAT_MESSAGE)
+        out["commands"] = squadcommands.commands_for(info)
         return out
     out["commands"] = squadcommands.commands_for(info)
     open_goals = {p.name: p for p in L._dirs(squad.path / "goals")}
@@ -221,10 +220,10 @@ def _squad_order(squads):
 def build(sel):
     """sel: {"repo": Path, "names": [squad names] or []}. Never raises on a bad squad file."""
     root = sel["repo"]
-    squads = squadboard.squads_of(root)
+    squads = L.squads_of(root)
     if sel.get("names"):
         squads = [s for s in squads if s.name in sel["names"]]
-    lsel = {"squads": squads, "params": {}, "herdr_json": sel.get("herdr_json")}
+    lsel = {"herdr_json": sel.get("herdr_json")}
     out = {"version": VERSION, "repo": str(root),
            "generated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "squads": []}
     for s in squads:

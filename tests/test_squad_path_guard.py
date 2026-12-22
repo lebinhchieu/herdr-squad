@@ -65,6 +65,14 @@ class GuardTest(unittest.TestCase):
     def test_non_dev_writing_in_a_developer_worktree_is_blocked(self):
         self.assertIsNotNone(self.decide(self.root / ".worktrees" / "t" / "s" / "dev-1" / "a.py", "manager"))
 
+    def test_a_manager_subagent_writes_in_this_squads_worktrees_only(self):  # the pair's Developer, SIZE-26
+        def ask(path, role="manager"):
+            return guard.decide(self.env(role), {"agent_id": "a1", "tool_input": {"file_path": str(path)}})
+        self.assertIsNone(ask(self.root / ".worktrees" / "t" / "s" / "pair-01" / "a.py"))
+        self.assertIsNotNone(ask(self.root / ".worktrees" / "other" / "s" / "pair-01" / "a.py"))
+        self.assertIsNotNone(ask(self.root / "a.py"))
+        self.assertIsNotNone(ask(self.root / ".worktrees" / "t" / "s" / "pair-01" / "a.py", "tech-lead"))
+
     def test_outside_the_project_is_allowed(self):
         self.assertIsNone(self.decide(self.outside / "x.md"))
 

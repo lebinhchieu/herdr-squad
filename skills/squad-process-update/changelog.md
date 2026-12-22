@@ -1,3 +1,43 @@
+## v51 — 2026-12-22
+
+Plugin 0.14.0. The dashboard (`squad-board`) and its demo are removed (ADR 0049). Rule START-19c changed.
+
+changed:
+- `squad-board`, `squad-board --demo`, `templates/board/` and their tests are deleted. why: Chieu does not use the dashboard.
+- `squad-start` no longer prints a `squad-board` line on stderr; the `/squads` pane no longer offers the Board command, and its rule 1 step reads `Cannot read <source>`. why: the command is gone.
+- START-19c: the three plan fields stay; the text no longer names the board. why: same.
+- Shared code moved: `squadboard_list`, `_agents`, `_git`, `_time` are now `squadfacts`, `squadagents`, `squadgit`, `squadtime`. why: the `/squads` pane and the watchdog use them.
+
+Deploy (Chieu): stop a running `squad-board`; merge; `claude plugin update` to 0.14.0; run `/squad:squad-process-update` for each squad. Rollback: revert the merge.
+
+## v50 — 2026-12-22
+
+Plugin 0.13.0. Less coordination (ADR 0048): a small lone scope runs as a pair, with no Team Lead or Coach, and an unsure role stays out of the team. Reports use list prices. Rules SIZE-25, SIZE-26 and SIZE-27 are new; SIZE-1 and START-19 changed.
+
+changed:
+- SIZE-25, SIZE-26, SIZE-27 (new, Manager, lone scopes): at most 3 small tasks in one repo with no risk flag, no screen change and clear AC run as a pair of the Manager's own subagents; how to run it, and when to turn it into a team. why: the Team Lead was 11% of product spend since 2026-11-21, and a pair matched the squad on small tickets.
+- SIZE-1, START-19: when unsure, leave the role out ([SIZE-13] adds it late); a risk flag still adds its roles. why: "when unsure, add the role" filled small teams.
+- `squad-path-guard`: a subagent of the Manager may write in this squad's worktrees. `settings/manager.json` allows `git add`, `git commit`, `squad-task` and `squad-evidence`. why: the pair's Developer runs inside the Manager's session.
+- `templates/report/config.json`: list prices, with `claude-opus-5-6` and `claude-sonnet-5-6` added. why: 5.6 was priced as Opus 5 and Sonnet 5, and the fitted 5.5 prices had reads too dear and writes too cheap. Costs in new reports do not compare with older ones.
+
+Deploy (Chieu): merge; `claude plugin update` to 0.13.0; run `/squad:squad-process-update` for each squad. Rollback: revert the merge.
+
+## v49 — 2026-12-21
+
+Plugin 0.12.6. Five fixes from the outside evaluation (`.scratch/squad-evaluation/`, tickets 01-05). A `PASS` naming a sha no hand-in has no longer counts; a nudge that failed to send is sent again; the Manager's `git merge` needs a sha `squad-merge-check` accepts; a respawn waits for a running subagent. Two of Chieu's answers to it: the team and the plan go ahead with a notice (ADR 0046), and plugin work cites a product failure (ADR 0047). Rules SIZE-1, SIZE-13, SIZE-22, MRG-2, ITER-1, ITER-9, ITER-17, ITER-19, START-3, START-19 and TEAM-7 changed.
+
+changed:
+- SIZE-1: the Team Lead row says always on the team (ADR 0030), never out. SIZE-13: a late "4 or more tasks" signal no longer adds a Team Lead. SIZE-22: Plan and task order belong to the Manager; Developer spawning, routine messages and 3 returns stay "Team Lead, then Manager". why: the three lines contradicted ADR 0030 and `who.md`.
+- MRG-2: "every checker of the task passed the sha (`squad-merge-check` lists them)", in place of "both checkers"; a hook refuses a `git merge` that `squad-merge-check` does not accept, and in a goal the command takes a `SCOPE_DIR=<scope home>` prefix. why: a scope may have one QA or none (ADR 0036), and the merge was guarded by prose only.
+- `squad-task`: a `PASS` naming a sha that no hand-in has is stored under that sha and does not count for the current hand-in; W5 now ends `; not counted`. A `FAIL` still lands on the current hand-in. `squad-ledger` (old scopes) does the same for a `PASS`. why: such a `PASS` passed the current sha, which the reviewer may never have seen.
+- Watchdog: a 5 or 15 minute nudge whose send failed is due again on the next pass, at most 3 sends per mark in one idle spell (`given up after 3 failures` is logged once). why: a failed send kept its mark and the nudge never went out.
+- New PreToolUse hook `squad-merge-gate` (Bash): for the Manager, `git merge` runs `squad-merge-check <target>` first and is denied on a refuse, and also when the check cannot run (no scope home, no target, a tool error). `--abort`, `--quit` and merges inside a linked worktree are never checked. Chieu's yes stays the rule (MRG-1).
+- `squad-respawn` refuses (exit 1) while the agent's session has a subagent running: a foreground Agent call with no result, or a background one with no `<task-notification>` yet, written to in the last 30 minutes. `--force` skips it. The watchdog's cold-cache pass (`skipped: subagent running`) and the sleep notes phase skip such an agent. New `squadtranscript.subagent_running` and `squadtranscript.py subagent-running <session>`. why: a Developer's review subagent was killed by a respawn.
+- ITER-19 (ADR 0046): the team and the plan, at the start or changed inside the brief and AC, are routine gates: they go ahead with `[info] <scope> team: <roles>; say undo` or `[info] <scope> plan: <what changed>; say undo`. Still asked: merge, push, deploy; a scope outside the agreed plan or a goal's split; a product, data or irreversible choice. Undo runs the reverse `squad-team` command, or restores the previous plan. ITER-1, ITER-17, SIZE-1, SIZE-13, START-3, START-19 and TEAM-7 follow. `squad-team add designer|architect` no longer needs `--po-ok` (still accepted). why: Chieu's answer 4; most stops were a yes he always gives.
+- ITER-9 (ADR 0047): a Coach plugin proposal starts with `Seen in: <scope>: <signal>` naming a product scope; one without it goes under `## Backlog`. The project `CLAUDE.md` asks the same of new tickets here. why: Chieu's answer 5; 40% of spend went to the plugin itself.
+
+Deploy (Chieu): merge; `claude plugin update` to 0.12.6; run `/squad:squad-process-update` for each squad so its pin and open homes carry the changed rules. Running sessions get the new hook at their next start. Rollback: revert the merge.
+
 ## v48 — 2026-12-16
 
 Plugin 0.12.5. Three proposals from the versioning-review Coach (squad general), scope plugin-proposals. A checker's `PASS` and `FAIL` go to the Developer and the Team Lead by roster name; the watchdog stops nudging while the PO holds the next step; `squad-usage` and `squad-report` count agents whose roster row is gone. Rules REV-12, MSG-19, LC-17, LC-20b and NOTE-3 changed.

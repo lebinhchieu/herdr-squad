@@ -84,7 +84,7 @@ class PickTest(unittest.TestCase):
 
     def test_the_list_needs_no_subprocess_and_renders_80_scopes_fast(self):  # AC5
         src = (BIN / "squadpick.py").read_text(encoding="utf-8")
-        self.assertFalse([w for w in ("subprocess", "squadboard") if w in src])
+        self.assertFalse([w for w in ("subprocess", "squadfacts") if w in src])
         sq = make_squad(self.root, "a", scopes=[(f"s{i:02d}", "") for i in range(80)])
         with mock.patch("subprocess.run", side_effect=RuntimeError("no subprocess")), \
                 mock.patch("subprocess.Popen", side_effect=RuntimeError("no subprocess")):

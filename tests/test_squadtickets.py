@@ -147,19 +147,17 @@ class ScopeTasksRule(unittest.TestCase):
 
 
 class SameListEverywhere(unittest.TestCase):
-    """The report, the scope picker and the board panel list the same tickets (one rule: scope_tasks)."""
+    """The report and the /squads pane list the same tickets (one rule: scope_tasks)."""
 
-    def test_AC3_report_picker_and_panel_list_the_same_tickets(self):
+    def test_AC3_report_and_pane_list_the_same_tickets(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td).resolve()
             home = root / ".claude" / "squads" / "s" / "scopes" / "foo"
             (home / "tasks").mkdir(parents=True)
             (home / "tasks" / "01-one.md").write_text("# 01 One\nStatus: ready-for-agent\n", encoding="utf-8")
             (home / "tasks" / "04-ticket.md").write_text("# 04 Four\n", encoding="utf-8")
-            import squadboard_list
-            import squadboard_tasks
+            import squadfacts
             report = sorted(sti.find_tickets(SimpleNamespace(scope_home=str(home), name="foo"), [])[0])
-            picker = sorted(squadboard_list._tickets(SimpleNamespace(repo_root=root), home, "", None))
-            panel = sorted(t["id"] for t in squadboard_tasks.read_scope("s", "foo", home, root, 0, 0)[0])
+            pane = sorted(squadfacts._tickets(SimpleNamespace(repo_root=root), home))
             self.assertEqual(report, ["01", "04"])
-            self.assertEqual((picker, panel), (report, report))
+            self.assertEqual(pane, report)

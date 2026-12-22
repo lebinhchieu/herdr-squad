@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""PreToolUse hook for Bash: the Manager's `git merge` runs only for a target `squad-merge-check` accepts (MRG-2).
+
+Acts only for SQUAD_ROLE=manager and a command with `git merge`. Before the merge it runs
+`squad-merge-check <target> --scope <scope home>` in the directory the merge runs in (the payload's cwd, a `cd <dir> &&`
+before it, or `git -C <dir>`). Exit 0 lets the merge go. Anything else denies it: a refuse (the VERDICT line is quoted),
+and also a check that cannot run (no scope home, no target, a tool error), because a merge is hard to undo. This is
+the opposite of the HANDIN gate (ADR 0034), which never blocks on a tooling fault.
+Never checked: `git merge --abort` / `--quit`, and a merge inside a linked worktree (SAFE-1: a role merges into its own
+branch). A goal Manager names the scope with a `SCOPE_DIR=<home>` prefix. Chieu's yes stays the rule (MRG-1, ITER-5);
+this only checks the sha. Exit 0 always. Python, so no jq dependency."""
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+sys.dont_write_bytecode = True
+from squadio import utf8_stdio  # noqa: E402
+
+MERGE = re.compile(r"\bgit\b.*\bmerge\b")
+ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+VALUE_OPTS = {"-m", "--message", "-F", "--file", "-s", "--strategy", "-X", "--strategy-option", "--cleanup",
+              "--into-name"}
+SEPARATORS = {"&&", "||", ";", "|", "&"}
+HINT = " If the check is wrong, tell Chieu: he can run the merge himself."
+
+
+def segments(cmd):
+    """-> [[token]] split on && || ; | &."""
+    lex = shlex.shlex(cmd, posix=True, punctuation_chars="&|;")
+    lex.whitespace_split = True
+    out, cur = [], []
+    for tok in lex:
+        if tok in SEPARATORS:
+            out.append(cur)
+            cur = []
+        else:
+            cur.append(tok)
+    out.append(cur)
+    return [s for s in out if s]
+
+
+def merges(cmd, cwd):
+    """-> [(dir, target or None, env assignments)] for each `git merge` that needs a check."""
+    found = []
+    for seg in segments(cmd):
+        env, i = {}, 0
+        while i < len(seg) and ASSIGN.match(seg[i]):
+            k, v = seg[i].split("=", 1)
+            env[k] = v
+            i += 1
+        rest = seg[i:]
+        if rest[:1] == ["cd"] and len(rest) > 1:
+            cwd = os.path.join(cwd, os.path.expanduser(rest[1]))
+            continue
+        if rest[:1] != ["git"]:
+            continue
+        j, where = 1, cwd
+        while j < len(rest) and rest[j].startswith("-"):  # git's own options before the subcommand
+            if rest[j] == "-C" and j + 1 < len(rest):
+                where = os.path.join(where, os.path.expanduser(rest[j + 1]))
+                j += 2
+            elif rest[j] in ("-c", "--git-dir", "--work-tree") and j + 1 < len(rest):
+                j += 2
+            else:
+                j += 1
+        if j >= len(rest) or rest[j] != "merge":
+            continue
+        args = rest[j + 1:]
+        if any(a in ("--abort", "--quit") for a in args):
+            continue
+        targets, k = [], 0
+        while k < len(args):
+            a = args[k]
+            if a in VALUE_OPTS:
+                k += 2
+                continue
+            if not a.startswith("-"):
+                targets.append(a)
+            k += 1
+        found.append((where, targets[-1] if targets else None, env))
+    return found
+
+
+def linked_worktree(where):
+    try:
+        r = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"], cwd=where,
+                           capture_output=True, text=True, encoding="utf-8", timeout=10)
+        lines = r.stdout.split()
+        return r.returncode == 0 and len(lines) == 2 and os.path.realpath(lines[0]) != os.path.realpath(lines[1])
+    except Exception:
+        return False
+
+
+def verdict(where, target, scope):
+    """-> None (ok) or the denial reason."""
+    if not target:
+        return "`git merge` refused [MRG-2]: name the branch or sha to merge." + HINT
+    if not scope or not os.path.isdir(scope):
+        return ("`git merge %s` refused [MRG-2]: no scope home to check it against. Prefix the command with "
+                "`SCOPE_DIR=<scope home>`." % target) + HINT
+    try:
+        r = subprocess.run([sys.executable, os.path.join(HERE, "squad-merge-check"), target, "--scope", scope],
+                           cwd=where, capture_output=True, text=True, encoding="utf-8", timeout=60)
+    except Exception as exc:
+        return "`git merge %s` refused [MRG-2]: squad-merge-check did not run (%s)." % (target, exc) + HINT
+    if r.returncode == 0:
+        return None
+    lines = [x for x in r.stdout.splitlines() if x.startswith("VERDICT:")]
+    why = lines[-1] if lines else ((r.stderr or r.stdout).strip().splitlines() or ["exit %d" % r.returncode])[-1]
+    return "`git merge %s` refused [MRG-2]: squad-merge-check says %s" % (target, why) + HINT
+
+
+def decide(env, payload):
+    """The denial reason, or None to let the command run."""
+    cmd = (payload.get("tool_input") or {}).get("command")
+    if not isinstance(cmd, str) or not MERGE.search(cmd) or env.get("SQUAD_ROLE") != "manager":
+        return None
+    cwd = payload.get("cwd") or os.getcwd()
+    try:
+        found = merges(cmd, cwd)
+    except ValueError:  # unbalanced quotes: git would fail too, but do not guess
+        return "`git merge` refused [MRG-2]: the command could not be parsed." + HINT
+    for where, target, extra in found:
+        if linked_worktree(where):
+            continue
+        reason = verdict(where, target, extra.get("SCOPE_DIR") or env.get("SCOPE_DIR"))
+        if reason:
+            return reason
+    return None
+
+
+def main():
+    utf8_stdio()
+    try:
+        payload = json.loads(sys.stdin.read())
+        if not isinstance(payload, dict):
+            return 0
+        cmd = (payload.get("tool_input") or {}).get("command")
+        if not (isinstance(cmd, str) and MERGE.search(cmd)):  # the cheap test first: most Bash calls end here
+            return 0
+        env = os.environ
+        if env.get("SQUAD_ROLE") != "manager":
+            import squadsession
+            env = squadsession.fill(env, payload)
+        reason = decide(env, payload)
+    except Exception:
+        return 0
+    if reason:
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                                 "permissionDecisionReason": reason}}))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

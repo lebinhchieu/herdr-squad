@@ -255,10 +255,11 @@ class RoutineGatesTest(unittest.TestCase):
         pd = ROOT / "templates/squad/process"
         t = (pd / "iterations.md").read_text(encoding="utf-8").split("## ITER-19 ")[1]
         for s in ("Close a passed scope", "Start the next scope", "Full `--tz` suite",
-                  "Merge, push, deploy", "Team, plan or scope change", "non-blocking",
-                  "[info] <scope> closed; say undo", "`--blocks \"\"`", "--kind read"):
+                  "Merge, push, deploy", "The team, at the start or changed", "A scope outside the agreed plan",
+                  "non-blocking", "[info] <scope> closed; say undo", "[info] <scope> team: <roles>; say undo", "`--blocks \"\"`", "--kind read"):
             self.assertIn(s, t)
         self.assertIn("nothing here changes ([ITER-17])", t)
+        self.assertNotIn("Team, plan or scope change", t)  # ADR 0046: team and plan go ahead with a notice
         self.assertNotIn("The PO confirms the close at a check-in",
                          (pd / "closing.md").read_text(encoding="utf-8"))
         self.assertIn("non-blocking", (ROOT / "CLAUDE.md").read_text(encoding="utf-8"))

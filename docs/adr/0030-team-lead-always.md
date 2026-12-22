@@ -1,6 +1,6 @@
 # 0030: The Team Lead is always on the team; the Manager owns the plan
 
-Status: accepted (tl-always; Chieu answered E1 on 2026-11-21)
+Status: accepted (tl-always; Chieu answered E1 on 2026-11-21); a pair scope has no Team Lead (ADR 0048)
 
 **Overrides:** ADR 0010 (Team Lead only in M and L scopes; "the Manager plans" at S), ADR 0016 (Team Lead at size L only, already amended by 0018), ADR 0018 (the `team:` token list includes `team-lead`; "every subset of the seven roles is a valid team" becomes six optional roles), ADR 0022 and ADR 0028 (the watchdog nudge and the blocked-pane wake go to the Manager).
 

@@ -51,3 +51,12 @@ Single-context: one `CONTEXT.md` and `docs/adr/` at the repo root.
 - Browser tests: never poll for a transient state (a stub stream that ends and reconnects shows `live` for milliseconds). Latch it with an init script, or wait for a state that stays; a wait's failure message names the page state.
 - A stress or flake check runs whole test files or classes, never only the named tests.
 - `--tz` sets `SQUAD_REQUIRE_CLAUDE=1`, so `test_po_inbox_mod` errors where `claude` is not on PATH (WSL, CI). Put `claude` on PATH for that run; the same error on main is not a regression.
+
+## Standing decisions
+
+Chieu, 2026-12-21, after the outside evaluation (`.scratch/squad-evaluation/spec.md`):
+
+- Change the squad plugin only for a failure seen in product work (a scope outside this repo). New tickets here carry a `Seen in:` line naming that scope and its signal. Security fixes and crashes seen here are exempt and say so.
+- A small lone scope runs as a pair (a Developer and one fresh reviewer, no Team Lead); every other scope keeps ADR 0030 (ADR 0048, Chieu, 2026-12-22). No more benchmark runs or model comparisons.
+- Team changes, plan changes and closing a scope go ahead with a notice and an undo (ticket 07). Merge, push, deploy and a scope outside the agreed plan still ask.
+- The GitHub repo stays public. Keep client and project names out of committed files.

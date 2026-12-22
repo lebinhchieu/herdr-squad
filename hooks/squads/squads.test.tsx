@@ -13,7 +13,7 @@ const HERDR_DOWN = () => {
   const t = copy(TREE)
   const sc = PLUGIN(t).goals[0].scopes[1]
   sc.facts.agents_working = null
-  sc.next_step = { rule: 1, text: 'Cannot read agents: open board' }
+  sc.next_step = { rule: 1, text: 'Cannot read agents' }
   return t
 }
 
@@ -88,8 +88,8 @@ test('a command press copies exactly the JSON text, shows it on screen, and star
   const { w, text, press } = await open($, on, TREE)
   await press('plugin/goal:g1')
   const g1 = PLUGIN(TREE).goals[0]
-  const board = g1.commands.find((c: any) => c.id === 'board') as any
-  expect(await text()).toContain(board.text)
+  const report = g1.commands.find((c: any) => c.id === 'report') as any
+  expect(await text()).toContain(report.text)
   const runs = w.runs.length
   for (const i of g1.commands.keys()) await press(`c${i}:${g1.commands[i].id}:head`)
   expect(w.copies.map((c: any) => c.text)).toEqual(g1.commands.map((c: any) => c.text))
@@ -97,24 +97,24 @@ test('a command press copies exactly the JSON text, shows it on screen, and star
   expect(w.runs.length).toBe(runs)
   expect(w.fsCalls).toBe(0)
   w.copied = false
-  await press('c3:board:head')
+  await press('c3:report:head')
   const out = await text()
   expect(out).toContain('copy failed')
   expect(out).not.toContain('copied:')
-  expect(out).toContain(board.text)
+  expect(out).toContain(report.text)
 })
 
-test('detail: a goal lists scopes and commands, a wait command shows its reason, done shows Board and Report, back keeps the list', async ($, on) => {
+test('detail: a goal lists scopes and commands, a wait command shows its reason, done shows Report, back keeps the list', async ($, on) => {
   const { text, press } = await open($, on, TREE)
   await press('plugin/goal:g1')
   let out = await text()
-  for (const s of ['Scopes', 'api', 'Resume', 'Not yet: agents are working', 'Board', 'New scope', '<text>']) expect(out).toContain(s)
+  for (const s of ['Scopes', 'api', 'Resume', 'Not yet: agents are working', 'Report', 'New scope', '<text>']) expect(out).toContain(s)
   await press('back')
   expect(await text()).toContain('Answer 2 questions in api')
   await press('plugin/done')
   await press('plugin/scope:tiny')
   out = await text()
-  expect(out).toContain('Board')
+  expect(out).toContain('Report')
   expect(out).toContain('Retire')
   expect(out).not.toContain('Resume')
   expect(out).toContain('Closed ')
@@ -122,7 +122,7 @@ test('detail: a goal lists scopes and commands, a wait command shows its reason,
 
 test('unreadable agents show ? and the next step says it', async ($, on) => {
   const out = await (await open($, on, HERDR_DOWN())).text()
-  expect(out).toContain('Cannot read agents: open board')
+  expect(out).toContain('Cannot read agents')
   expect(out).toContain('?w')
 })
 

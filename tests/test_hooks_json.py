@@ -19,13 +19,15 @@ class HooksJsonTest(unittest.TestCase):
     def test_path_guard_on_the_write_tools_only(self):
         guard = '"${CLAUDE_PLUGIN_ROOT}/bin/squad-path-guard"'
         self.assertEqual(commands("PreToolUse", "Write|Edit|MultiEdit|NotebookEdit"), [(guard, None, None)])
-        self.assertEqual(len(HOOKS["PreToolUse"]), 3)
+        self.assertEqual(len(HOOKS["PreToolUse"]), 4)
         self.assertTrue((Path(__file__).resolve().parent.parent / "bin" / "squad-path-guard").is_file())
 
     def test_manager_guard_on_bash_only(self):
         guard = '"${CLAUDE_PLUGIN_ROOT}/bin/squad-manager-guard"'
-        self.assertEqual(commands("PreToolUse", "Bash"), [(guard, None, None)])
+        gate = '"${CLAUDE_PLUGIN_ROOT}/bin/squad-merge-gate"'  # MRG-2: the Manager's git merge needs a passed sha
+        self.assertEqual(commands("PreToolUse", "Bash"), [(guard, None, None), (gate, None, 90)])
         self.assertTrue((Path(__file__).resolve().parent.parent / "bin" / "squad-manager-guard").is_file())
+        self.assertTrue(os.access(Path(__file__).resolve().parent.parent / "bin" / "squad-merge-gate", os.X_OK))
 
     def test_handin_gate_before_send_message(self):  # EVID-0: the one blocking gate
         gate = '"${CLAUDE_PLUGIN_ROOT}/bin/squad-handin-gate"'

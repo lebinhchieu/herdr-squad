@@ -2,7 +2,7 @@
 # PostToolUse hook for Bash: a Manager `git merge squad/...` records `merged` for the tickets of that branch
 # (tasks/design.md s5.3). The record is an event in $SQUAD_DIR/task-events/<slug>.jsonl, written through squadtask.
 # Gates warn, never block: a warning (W7 merged before it passed) goes back as additionalContext. Always exits 0.
-# Git is the truth (the board derives `merged` from it too); this only makes the time and sha exact.
+# Git is the truth; this only makes the time and sha exact.
 set -uo pipefail
 
 input=$(cat) || exit 0

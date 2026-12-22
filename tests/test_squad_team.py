@@ -134,16 +134,12 @@ class RefusalTest(Base):
 
 
 class GuardFlagTest(Base):
-    def test_po_ok_for_designer_and_architect(self):
+    def test_designer_and_architect_go_ahead_and_po_ok_is_still_accepted(self):  # ADR 0046
         for role, token in (("designer", "designer"), ("architect", "architect")):
             h = self.home(["team: tech-lead"], name=role)
-            before = self.scope(h)
             r = self.team("add", role, h)
-            self.assertEqual(r.returncode, 2, r.stderr)
-            self.assertIn("--po-ok", r.stderr)
-            self.assertEqual(self.scope(h), before)
-            r = self.team("add", role, h, "--po-ok")
             self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(self.team("add", role, self.home(["team: tech-lead"], name=role + "2"), "--po-ok").returncode, 0)
             self.assertIn(f"team: {token}, tech-lead".replace("designer, tech-lead", "tech-lead, designer")
                           .replace("architect, tech-lead", "tech-lead, architect"), self.scope(h).decode())
 
