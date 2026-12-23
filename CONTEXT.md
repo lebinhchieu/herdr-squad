@@ -205,6 +205,10 @@ A short, expiring state of a **Home** in which the watchdog nudges and respawns 
 **Team move**:
 The switch of every squad agent of a herdr workspace to the new account together.
 
+**Next step (task)**:
+What an open task waits for and who owes it, from its **Task events** (`squadtask.next_step`, ADR 0051). The **Watchdog** puts it in the nudge; with `dispatch on` it prompts that agent itself. The **Squads pane** has its own **Next step** per row.
+_Avoid_: assignment, reminder
+
 **Watchdog**:
 `bin/squad-watchdog`, one per **Home**. It logs idle spells, nudges the scope's Team Lead (the Manager as fallback; a goal home only watches its Manager's cold cache, plus one 20-minute fallback nudge to a silent scope's Team Lead: ADR 0037), and runs **Sleep-when-idle**. Inside herdr it runs alone in its own tab labelled `watchdog`; when the tab cannot be opened it falls back to a detached process.
 _Avoid_: monitor, supervisor

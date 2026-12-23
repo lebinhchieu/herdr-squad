@@ -5,7 +5,7 @@ roles: team-lead
 when: handin-target = team-lead
 topic: review
 
-On `HANDIN`: open the Developer's `evidence.md` (design shots too); confirm `## Behaviour` and `## Review` ([REV-22]) are there, with the suite receipt in `$SCOPE_DIR/evidence/` ([SUITE-2d]). `squad-evidence check` on its folder must pass. Send no `PASS` ([LC-27]); a missing or unverified item is a `FAIL`, never `PASS`. No redo of the Developer's checks ([SIZE-7a]).
+On `HANDIN`: open the Developer's `evidence.md` (design shots too); confirm `## Behaviour` and `## Review` ([REV-22]) are there, with the suite receipt in `$SCOPE_DIR/evidence/` ([SUITE-2d]). `squad-evidence check` on its folder must pass. Send no `PASS` ([LC-27]); a missing or unverified item is a `FAIL` (`squad-task fail`, [LC-27]), never `PASS`. No redo of the Developer's checks ([SIZE-7a]).
 
 ## REV-2 QA whitebox review
 roles: qa-whitebox
@@ -116,28 +116,30 @@ roles: qa-whitebox, qa-blackbox
 when: handin-target = qas
 topic: review
 
-Send `PASS` or `FAIL` to the Developer and to the Team Lead, each by its agent name in `roster.md`, in the same turn with the same text. Never address a `uds:` socket. The Developer may already be retired; the Team Lead's copy is the one `squad-ledger` can always read.
+Run `squad-task pass <task> --sha <sha>`, or `fail`, with the sha you checked. Send the text it prints, plus your findings, to the names it prints (the Developer and the Team Lead), in the same turn. A refused command recorded nothing: fix its reason first.
+
+Never address a `uds:` socket. The Developer may already be retired; the Team Lead's copy is the one `squad-ledger` can always read.
 
 ## REV-13c Hand in, Team Lead
 roles: dev
 when: handin-target = team-lead
 topic: review
 
-`HANDIN <task>: the branch of your worktree (`git branch --show-current`), commit <sha>, how to run it` to the Team Lead.
+`squad-task handin <task> --sha HEAD` (`--files`: no commit), then send its text and how to run it to the Team Lead.
 
 ## REV-13b Hand in, both QAs
 roles: dev
 when: qa-white = yes and qa-black = yes
 topic: review
 
-`HANDIN <task>: the branch of your worktree (`git branch --show-current`), commit <sha>, how to run it` to QA whitebox and QA blackbox.
+`squad-task handin <task> --sha HEAD` (`--files`: no commit), then send its text and how to run it to QA whitebox and QA blackbox.
 
 ## REV-13d Hand in, QA blackbox alone
 roles: dev
 when: qa-white = no and qa-black = yes
 topic: review
 
-`HANDIN <task>: the branch of your worktree (`git branch --show-current`), commit <sha>, how to run it` to QA blackbox only.
+`squad-task handin <task> --sha HEAD` (`--files`: no commit), then send its text and how to run it to QA blackbox only.
 
 ## REV-14a Diff check
 roles: dev
@@ -187,7 +189,7 @@ roles: dev
 when: qa-white = yes and qa-black = no
 topic: review
 
-`HANDIN <task>: the branch of your worktree (`git branch --show-current`), commit <sha>, how to run it` to QA whitebox only.
+`squad-task handin <task> --sha HEAD` (`--files`: no commit), then send its text and how to run it to QA whitebox only.
 
 ## REV-20 Behaviour check, QA whitebox
 roles: qa-whitebox

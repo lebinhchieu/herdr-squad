@@ -4,10 +4,13 @@ State is not written into the ticket file. Events are appended to `<squad dir>/t
 per scope (slug = the scope folder name). Words are derived at read time
 (`fold`, `word`); the store holds facts only: claim, handin, pass, fail, blocked, decision, merged.
 
-Gates warn, never block: `record` always writes the event and returns the warnings W1-W9 (also saved in the event
-as `warn`). Nothing here raises to a hook. Stdlib only; `fcntl` is optional (mkdir lock when it is missing).
+`record` always writes the event and returns the warnings W1-W10 (also saved in the event as `warn`). The commands
+`handin`, `pass` and `fail` check first and refuse what cannot be true (ADR 0050): exit 1, nothing written, `--force`
+records it anyway. They print who gets the message and its text; the message then only notifies (`_recorded`).
+Nothing here raises to a hook. Stdlib only; `fcntl` is optional (mkdir lock when it is missing).
 """
 import contextlib
+import hashlib
 import json
 import os
 import re
@@ -148,7 +151,7 @@ def fold(events):
         a = acc.setdefault(t, {"task": e["task"], "owner": None, "claimed": False, "scope": None, "branch": None,
                                "cur": None, "verdicts": {}, "fail_shas": [], "blocked": [], "handin_ts": None,
                                "claim_ts": None, "merged_ts": None, "merged_sha": None, "updated_ts": None,
-                               "warns": []})
+                               "warns": [], "handin_by": None})
         ev, ts, by = e["ev"], e.get("ts"), e.get("by")
         if ts and (a["updated_ts"] is None or ts > a["updated_ts"]):
             a["updated_ts"] = ts
@@ -166,7 +169,7 @@ def fold(events):
                 known = list(a["verdicts"])
                 a["cur"] = next((k for k in known if _same_sha(k, sha)), sha.lower())
                 a["verdicts"].setdefault(a["cur"], {})
-            a["handin_ts"] = ts
+            a["handin_ts"], a["handin_by"] = ts, by
             a["blocked"] = [b for b in a["blocked"] if b["by"] != by]
             a["warns"] = []
         elif ev in ("pass", "fail"):
@@ -195,6 +198,7 @@ def fold(events):
         out[t] = {"task": a["task"], "owner": a["owner"], "claimed": a["claimed"], "scope": a["scope"],
                   "branch": a["branch"], "sha": cur, "verdicts": dict(a["verdicts"].get(cur, {})) if cur else {},
                   "returns": len(a["fail_shas"]), "blocked_open": [b["text"] for b in a["blocked"]],
+                  "blocked_from": [b["by"] for b in a["blocked"]], "handin_by": a["handin_by"],
                   "handin_ts": a["handin_ts"], "claim_ts": a["claim_ts"], "merged_ts": a["merged_ts"],
                   "merged_sha": a["merged_sha"], "updated_ts": a["updated_ts"], "warns": a["warns"][:3]}
     return out
@@ -226,6 +230,33 @@ def word(state, chk, blocked_by_open=(), ticket_status=""):
     if state["claimed"] or state["owner"]:
         return "in progress"
     return "blocked" if blocked_by_open else "todo"
+
+
+def next_step(state, chk, blocked_by_open=(), ticket_status=""):
+    """What an open task waits for -> (text, who): `who` is a list of agent names, the role "team-lead" or "manager", or
+    None when nobody can move it now (it waits on another task). None for a merged or dropped task. Pure (ADR 0051)."""
+    w = word(state, chk, blocked_by_open, ticket_status)
+    st = state or {}
+    sha = (st.get("sha") or "")[:10]
+    dev = st.get("handin_by") or st.get("owner")
+    if w in ("merged", "wontfix"):
+        return None
+    if w == "passed":
+        return "passed, not merged", "manager"
+    if st.get("blocked_open"):
+        return "blocked: " + st["blocked_open"][-1], [b for b in st["blocked_from"] if b][-1:]
+    if w == "blocked":
+        return "waits on " + ", ".join(blocked_by_open), None
+    if w == "returned":
+        return "fix the FAIL on " + sha, [dev] if dev else "team-lead"
+    if w.startswith("checking"):
+        v = st["verdicts"]
+        return "check " + sha, [s for s in slots(chk) if v.get(s) != "PASS"]
+    if sha:
+        return "handed in at %s, evidence not confirmed" % sha, "team-lead"
+    if w == "in progress":
+        return "build it and hand in", [dev] if dev else "team-lead"
+    return "assign it", "team-lead"
 
 
 # ---- the ticket file: Blocked by, Status -----------------------------------------------------------------------
@@ -360,7 +391,7 @@ def _event(scope_home, nn, ev, fields):
             "role": f.get("role") if f.get("role") is not None else os.environ.get("SQUAD_ROLE", ""),
             "scope": f.get("scope") or Path(str(scope_home)).name, "sha": f.get("sha"), "branch": f.get("branch"),
             "slot": f.get("slot"), "why": (f["why"].splitlines() or [""])[0][:200] if f.get("why") else None,
-            "warn": [], "msg_id": f.get("msg_id")}
+            "warn": [], "msg_id": f.get("msg_id"), **{k: f[k] for k in ("via", "files") if f.get(k)}}
 
 
 def record(scope_home, nn, ev, **fields):
@@ -434,7 +465,12 @@ def handin_gate(scope_home, text):
     if not m:
         return None
     nn, h = m.group(1), squadledger.parse_handin(text)
-    if not h["sha"] or h["evidence"]:
+    if h["evidence"]:
+        return None
+    if not h["sha"]:
+        return ("HANDIN %s refused: it names no commit, so the hand-in would be lost. Run `squad-task handin %s --sha HEAD` in your "
+                "worktree (`--files` instead of `--sha` when the task has no commit), then send the text it prints." % (nn, nn))
+    if is_pair(scope_home):
         return None
     ok, problem = evidence_check(scope_home, nn)
     if ok or problem.startswith(("not checked", "not run")):
@@ -459,6 +495,30 @@ def _named_sha(text, events):
     return None
 
 
+def _handin(scope_home, nn, sha, branch, extra_warn=(), **base):
+    """Record a hand-in; with no QA on the team, the evidence check then fills the one slot `evidence` (D9). Not in a pair:
+    there the reviewer's verdict fills it (SIZE-26). -> (event, warnings)."""
+    extra, ok = list(extra_warn), False
+    if not checkers(scope_home)["qa"] and not is_pair(scope_home):  # with a QA it never runs
+        ok, problem = evidence_check(scope_home, nn, branch, sha)
+        if not ok:
+            extra.append("W9 evidence check failed: " + problem)
+    ev, warns = record(scope_home, nn, "handin", sha=sha, branch=branch, extra_warn=extra, **base)
+    if ok and ev is not None:
+        warns += record(scope_home, nn, "pass", sha=sha, slot="evidence", by="hook", role="hook", msg_id=base.get("msg_id"))[1]
+    return ev, warns
+
+
+def _recorded(scope_home, nn, ev, who, sha):
+    """True when `who` already recorded this with the command: the newest hand-in of the task, or the newest verdict of `who`
+    on it, came from `squad-task` and is this one. The message then only notifies."""
+    evs = [e for e in read_events(squad_dir_of(scope_home), slug_of(scope_home)) if squadledger.key(e.get("task")) == squadledger.key(nn)]
+    mine = [e for e in evs if e.get("ev") == "handin"] if ev == "handin" else \
+           [e for e in evs if e.get("ev") in ("pass", "fail") and e.get("by") == who]
+    e = mine[-1] if mine else {}
+    return bool(e.get("via")) and e["ev"] == ev and e.get("by") == who and (sha is None or _same_sha(e.get("sha"), sha))
+
+
 def from_message(scope_home, rec, role=None):
     """One messages.jsonl record -> events (design 4.1). -> [warning]. ASK, ANSWER, STATUS, evidence hand-ins and
     records with no task id (or a rule id) write nothing."""
@@ -473,15 +533,9 @@ def from_message(scope_home, rec, role=None):
         h = squadledger.parse_handin(text)
         if h["evidence"] or not h["sha"]:
             return []
-        extra, ok = [], False
-        if not checkers(scope_home)["qa"]:  # no QA on the roster: the evidence check is the one slot. With a QA it never runs.
-            ok, problem = evidence_check(scope_home, nn, h["branch"], h["sha"])
-            if not ok:
-                extra = ["W9 evidence check failed: " + problem]
-        ev, warns = record(scope_home, nn, "handin", sha=h["sha"], branch=h["branch"], extra_warn=extra, **base)
-        if ok and ev is not None:
-            warns += record(scope_home, nn, "pass", sha=h["sha"], slot="evidence", by="hook", role="hook", ts=None, msg_id=rec.get("msg_id"))[1]
-        return warns
+        if _recorded(scope_home, nn, "handin", rec.get("from"), h["sha"]):
+            return []
+        return _handin(scope_home, nn, h["sha"], h["branch"], **base)[1]
     if typ == "DECISION":
         return record(scope_home, nn, "decision", **base)[1]
     if typ == "BLOCKED":
@@ -489,6 +543,8 @@ def from_message(scope_home, rec, role=None):
     slot = rec.get("from") if (role in QA_ROLES or typ == "FAIL") else None  # PASS from a non-QA: W4, no event; FAIL: any sender
     sd = squad_dir_of(scope_home)
     sha = _named_sha(text, read_events(sd, slug_of(scope_home)))
+    if _recorded(scope_home, nn, typ.lower(), rec.get("from"), sha):
+        return []
     return record(scope_home, nn, typ.lower(), sha=sha, slot=slot, **base)[1]
 
 
@@ -500,18 +556,141 @@ def hook_output(warnings):
                                               "additionalContext": "task state warning: " + "; ".join(warnings)}})
 
 
+# ---- the commands: check, record, name the recipients (ADR 0050) -----------------------------------------------
+
+def is_pair(scope_home):
+    """`mode: pair` in scope.md: the Manager's own two subagents build and review (SIZE-25)."""
+    try:
+        text = (Path(str(scope_home)) / "scope.md").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    return re.search(r"^mode:[ \t]*pair\b", text, re.M) is not None
+
+
+def _git(repo, *args):
+    try:
+        r = subprocess.run(["git", "--no-optional-locks", *args], cwd=str(repo), capture_output=True, encoding="utf-8",
+                           errors="replace", timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return r.stdout.strip() if r.returncode == 0 else None
+
+
+def find_commit(scope_home, ref, repo=None):
+    """-> (sha, repo) or (None, None). Looks in `repo`, else the current folder, else (not for a name such as HEAD) the scope's
+    worktrees, so a Manager in the project root finds the commit of a second repo too."""
+    places = [repo or os.getcwd()]
+    if repo is None and HEX.fullmatch(ref.lower()):
+        sd = squad_dir_of(scope_home).resolve()
+        if len(sd.parents) > 2:
+            places += sorted((sd.parents[2] / ".worktrees" / sd.name / slug_of(scope_home)).glob("*"))
+    for d in places:
+        sha = None if ref.startswith("-") else _git(d, "rev-parse", "--verify", "--quiet", "--short=10", ref + "^{commit}")
+        if sha:
+            return sha, d
+    return None, None
+
+
+def files_sha(scope_home, nn):
+    """The id of a hand-in with no commit -> (id, folder) or (None, folder): a hash of the names and bytes of the files in the
+    task's folder. `evidence.md` counts only when it is alone, because the review is written into it after the hand-in."""
+    ticket = ticket_file(scope_home, nn)
+    folder = ticket.with_suffix("") if ticket else Path(str(scope_home)) / "tasks" / str(nn)
+    files = sorted(p for p in folder.rglob("*") if p.is_file())
+    files = [p for p in files if p != folder / "evidence.md"] or files
+    if not files:
+        return None, folder
+    h = hashlib.sha1()
+    for p in files:
+        h.update(p.relative_to(folder).as_posix().encode() + b"\0" + hashlib.sha1(p.read_bytes()).digest())
+    return h.hexdigest()[:10], folder
+
+
+def recipients(scope_home, ev, state, me):
+    """Who gets the message -> [agent name]: a hand-in goes to the live QAs, else the Team Lead; a verdict to the Developer who
+    handed in and the Team Lead (REV-12, REV-13). Live roster rows only, never the sender. A pair sends none."""
+    if is_pair(scope_home):
+        return []
+    live = [(a, role) for a, role, st in _roster_rows(scope_home) if not st.startswith("retired")]
+    lead = [a for a, role in live if role == "team-lead"] or [a for a, role in live if role == "manager"]
+    if ev == "handin":
+        who = [a for a, role in live if role in QA_ROLES] or lead
+    else:
+        who = [a for a, _ in live if a == (state or {}).get("handin_by")] + lead
+    return [a for a in dict.fromkeys(who) if a != me]
+
+
+def _check_handin(scope_home, nn, opts):
+    """-> refusal or None; fills sha, branch, files and warnings in `opts`."""
+    if opts.pop("files", None):
+        if opts.get("sha"):
+            raise ValueError("--files and --sha do not go together")
+        opts["sha"], folder = files_sha(scope_home, nn)
+        opts["files"] = True
+        if not opts["sha"]:
+            return "no files in %s" % folder
+    else:
+        sha, repo = find_commit(scope_home, opts["sha"], opts.get("repo"))
+        if not sha:
+            return ("no commit %s in %s: run it in the task's worktree or pass --repo DIR; for a task with no commit use --files"
+                    % (opts["sha"], opts.get("repo") or os.getcwd()))
+        opts["sha"] = sha
+        opts.setdefault("branch", _git(repo, "branch", "--show-current") or None)
+        main = (_git(repo, "worktree", "list", "--porcelain") or "").splitlines()[:1]
+        main = main[0][len("worktree "):] if main else None
+        if str(nn).isdigit() and main and _git(repo, "merge-base", "--is-ancestor", sha, _git(main, "rev-parse", "HEAD") or "-") is not None:
+            opts["extra_warn"] = ["W10 commit %s is already in the project's checked-out branch: is it this task's work? With no "
+                                  "commit of its own, hand in with --files" % sha]
+    if not is_pair(scope_home):
+        ok, problem = evidence_check(scope_home, nn)
+        if not ok and not problem.startswith(("not checked", "not run")):
+            return "`squad-evidence check` fails: %s [EVID-0]" % problem
+    return None
+
+
+def _check_verdict(scope_home, nn, ev, opts, states):
+    """-> refusal or None. A PASS names the current hand-in, a FAIL any hand-in of the task; nobody passes for another."""
+    st, by, slot = states.get(squadledger.key(nn)), opts.get("by") or os.environ.get("SQUAD_NAME"), opts.get("slot")
+    if not (st and st["sha"]):
+        return "no hand-in of %s is recorded" % nn
+    evs = [e for e in read_events(squad_dir_of(scope_home), slug_of(scope_home))
+           if e.get("ev") == "handin" and squadledger.key(e.get("task")) == squadledger.key(nn)]
+    if ev == "pass":
+        if os.environ.get("SQUAD_ROLE") == "dev":
+            return "a Developer passes no task"
+        if slot in checkers(scope_home)["qa"] and slot != by:
+            return "%s's PASS is %s's to give" % (slot, slot)
+        if not _same_sha(opts["sha"], st["sha"]):
+            return "%s is not the current hand-in, %s is" % (opts["sha"], st["sha"])
+    elif not any(_same_sha(e.get("sha"), opts["sha"]) for e in evs):
+        return "%s is no hand-in of %s; the current one is %s" % (opts["sha"], nn, st["sha"])
+    if evs and evs[-1].get("files") and _same_sha(opts["sha"], st["sha"]) and files_sha(scope_home, nn)[0] != st["sha"]:
+        return "the files changed after the hand-in: hand them in again"
+    return None
+
+
+def message_text(scope_home, ev, nn, opts):
+    if ev == "handin":
+        if opts.get("files"):
+            return "HANDIN %s: sha %s of the files in %s (no commit). <what to look at>" % (nn, opts["sha"], files_sha(scope_home, nn)[1])
+        return "HANDIN %s: branch %s, commit %s. <how to run it>" % (nn, opts.get("branch") or "(none)", opts["sha"])
+    return "%s %s: sha %s. %s" % (ev.upper(), nn, opts["sha"], opts.get("why") or "<your findings file>")
+
+
 # ---- CLI -------------------------------------------------------------------------------------------------------
 
 USAGE = """usage: squad-task claim   NN --owner AGENT [--branch B]   (NN: a ticket number, integration or promotion)
-       squad-task handin  NN --sha S [--branch B] [--by AGENT]
-       squad-task pass|passed|fail NN [--sha S] [--slot SLOT]
+       squad-task handin  NN --sha S|HEAD [--branch B] [--repo DIR]   or, for a task with no commit:  handin NN --files
+       squad-task pass|fail NN --sha S [--slot SLOT] [--why TEXT]
+       squad-task passed  NN              (by hand, over the checkers; warns)
        squad-task blocked NN [--why TEXT]
        squad-task merged  NN [--sha S] [--branch B]
        squad-task show    [NN] [--json]
        squad-task from-message            (one messages.jsonl record on stdin)
-all take [--scope-home DIR] (default $SCOPE_DIR). Exit 0 ok or warning, 2 usage error."""
+all take [--scope-home DIR] (default $SCOPE_DIR) and [--by AGENT]. handin, pass and fail print who to send which text to.
+Exit 0 ok or warning, 1 refused and nothing recorded (--force records it anyway), 2 usage error."""
 OPTS = {"--owner": "owner", "--branch": "branch", "--sha": "sha", "--by": "by", "--slot": "slot", "--why": "why",
-        "--scope-home": "scope_home"}
+        "--repo": "repo", "--scope-home": "scope_home"}
 
 
 def _parse(argv):
@@ -523,8 +702,8 @@ def _parse(argv):
             if v is None:
                 raise ValueError("%s needs a value" % a)
             opts[OPTS[a]] = v
-        elif a == "--json":
-            flags.add("json")
+        elif a in ("--json", "--files", "--force"):
+            flags.add(a[2:])
         elif a.startswith("--"):
             raise ValueError("unknown option %s" % a)
         else:
@@ -582,8 +761,10 @@ def run(argv):
         nn = args[0]
         if cmd == "claim" and not opts.get("owner"):
             raise ValueError("claim needs --owner")
-        if cmd == "handin" and not opts.get("sha"):
-            raise ValueError("handin needs --sha")
+        if cmd == "handin" and not (opts.get("sha") or "files" in flags):
+            raise ValueError("handin needs --sha, or --files for a task with no commit")
+        if cmd in ("pass", "fail") and not opts.get("sha"):
+            raise ValueError("%s needs --sha, the commit you checked" % cmd)
         ev = {"passed": "pass"}.get(cmd, cmd)
         if ev == "claim":
             opts["by"] = opts.pop("owner")
@@ -598,7 +779,25 @@ def run(argv):
                 fold(read_events(squad_dir_of(home), slug_of(home))).get(squadledger.key(nn)) or {}).get("branch"):
             raise ValueError("merged needs --sha or --branch (no branch on record)")
         opts.pop("scope_home", None)
-        event, warns = record(home, nn, ev, **opts)
+        sends = cmd in ("handin", "pass", "fail")
+        if sends:
+            if "files" in flags:
+                opts["files"] = True
+            states = fold(read_events(squad_dir_of(home), slug_of(home)))
+            why = None
+            if "force" not in flags:
+                why = _check_handin(home, nn, opts) if ev == "handin" else _check_verdict(home, nn, ev, opts, states)
+            elif opts.pop("files", None):
+                raise ValueError("--force needs --sha")
+            if why:
+                print("refused, nothing recorded: %s" % why, file=sys.stderr)
+                return 1
+            opts["via"] = "command"
+        opts.pop("repo", None)
+        if ev == "handin":
+            event, warns = _handin(home, nn, opts.pop("sha"), opts.pop("branch", None), **opts)
+        else:
+            event, warns = record(home, nn, ev, **opts)
     except ValueError as exc:
         print("squad-task: %s\n%s" % (exc, USAGE), file=sys.stderr)
         return 2
@@ -607,4 +806,9 @@ def run(argv):
     print(("recorded %s %s" % (ev, nn)) if event else "not recorded")
     for w in warns:
         print("warning: " + w)
+    if event and sends:
+        opts.update(sha=event["sha"], branch=event["branch"])
+        to = recipients(home, ev, states.get(squadledger.key(nn)), event["by"])
+        if to:
+            print("now send this text with SendMessage, in this turn, to: %s\n%s" % (", ".join(to), message_text(home, ev, nn, opts)))
     return 0

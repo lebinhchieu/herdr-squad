@@ -76,7 +76,7 @@ class DevRulesSize(unittest.TestCase):
                 "MSG-3": "`NN` alone",
                 "LC-18": "squad-label",
                 {"S": "LC-20e", "M": "LC-20b", "L": "LC-20b"}[size]: "STATUS NN: passed",
-                "REV-13c" if size == "S" else "REV-13b": "HANDIN <task>: the branch of your worktree (`git branch --show-current`), commit <sha>, how to run it",
+                "REV-13c" if size == "S" else "REV-13b": "`squad-task handin <task> --sha HEAD`",
                 "REV-14a": "After a PASS, a later commit goes to",
                 {"S": "REV-22", "M": "EVID-2d", "L": "EVID-2b"}[size]: "squad-evidence check",
                 "COST-5": "no `squad-respawn`",
