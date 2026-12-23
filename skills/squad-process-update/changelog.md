@@ -11,7 +11,7 @@ changed:
 - `squad-start` no longer prints a `squad-board` line on stderr; the `/squads` pane no longer offers the Board command, and its rule 1 step reads `Cannot read <source>`. why: the command is gone.
 - START-19c: the three plan fields stay; the text no longer names the board. why: same.
 - Shared code moved: `squadboard_list`, `_agents`, `_git`, `_time` are now `squadfacts`, `squadagents`, `squadgit`, `squadtime`. why: the `/squads` pane and the watchdog use them.
-- REV-12, REV-13b, REV-13c, REV-13d, REV-19b, LC-27: run `squad-task handin|pass|fail NN --sha <sha>`, then send the text it prints to the names it prints; `handin NN --files` for a task with no commit. A wrong sha is refused, and so is a `HANDIN` message with no commit. Role settings allow the commands. why: a document scope recorded three hand-ins on one unrelated commit.
+- REV-12, REV-13b, REV-13c, REV-13d, REV-19b, LC-27: run `squad-task handin|pass|fail NN --sha <sha>`, then send the text it prints to the names it prints; `handin NN --files` for a task with no commit, closed by the Manager with `merged NN` once it passed. A wrong sha is refused, and so is a `HANDIN` message with no commit. Role settings allow the commands. why: a document scope recorded three hand-ins on one unrelated commit.
 - Watchdog: nudges end with `Next: <task> <what> (<who>)`; new switch `squad-watchdog dispatch on|log|off`, `log` by default. why: a Team Lead was nudged twice about tasks that waited on Chieu.
 - `squad-process`, `squad-start`, `squad-watchdog` and `squad-label` write no `__pycache__` in `bin/`. The `squad-inbox` cache test now checks a private copy of `bin/`. why: files left by any squad tool or hook failed the suite.
 

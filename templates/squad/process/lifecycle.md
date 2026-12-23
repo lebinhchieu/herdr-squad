@@ -275,7 +275,7 @@ topic: lifecycle
 - `squad-task handin|pass|fail NN --sha <sha>` records state, prints who gets what; only `merged` is done, `passed` is not. Gates warn, never block, but it refuses a wrong sha or failing evidence ([EVID-0]).
 - `passed` = every QA on the roster sent `PASS` for the current sha. A `PASS` from anyone else warns and is not counted.
 - No QA on the team: the hand-in runs `squad-evidence check`. Exit 0 is `passed`; else a warning, and the ticket stays `in progress`.
-- No commit (a document): `handin NN --files`, never another commit's sha. Missed step: `claim|blocked|merged NN`; `passed NN` overrides, warns.
+- No commit: `handin NN --files`, never another sha; once passed, `merged NN`. Missed step: `claim|blocked|merged NN`; `passed NN` overrides, warns.
 
 ## LC-28 Hold a task for an open PO question
 roles: manager, team-lead

@@ -151,7 +151,7 @@ def fold(events):
         a = acc.setdefault(t, {"task": e["task"], "owner": None, "claimed": False, "scope": None, "branch": None,
                                "cur": None, "verdicts": {}, "fail_shas": [], "blocked": [], "handin_ts": None,
                                "claim_ts": None, "merged_ts": None, "merged_sha": None, "updated_ts": None,
-                               "warns": [], "handin_by": None})
+                               "warns": [], "handin_by": None, "files": False})
         ev, ts, by = e["ev"], e.get("ts"), e.get("by")
         if ts and (a["updated_ts"] is None or ts > a["updated_ts"]):
             a["updated_ts"] = ts
@@ -170,6 +170,7 @@ def fold(events):
                 a["cur"] = next((k for k in known if _same_sha(k, sha)), sha.lower())
                 a["verdicts"].setdefault(a["cur"], {})
             a["handin_ts"], a["handin_by"] = ts, by
+            a["files"] = bool(e.get("files"))
             a["blocked"] = [b for b in a["blocked"] if b["by"] != by]
             a["warns"] = []
         elif ev in ("pass", "fail"):
@@ -198,7 +199,7 @@ def fold(events):
         out[t] = {"task": a["task"], "owner": a["owner"], "claimed": a["claimed"], "scope": a["scope"],
                   "branch": a["branch"], "sha": cur, "verdicts": dict(a["verdicts"].get(cur, {})) if cur else {},
                   "returns": len(a["fail_shas"]), "blocked_open": [b["text"] for b in a["blocked"]],
-                  "blocked_from": [b["by"] for b in a["blocked"]], "handin_by": a["handin_by"],
+                  "blocked_from": [b["by"] for b in a["blocked"]], "handin_by": a["handin_by"], "files": a["files"],
                   "handin_ts": a["handin_ts"], "claim_ts": a["claim_ts"], "merged_ts": a["merged_ts"],
                   "merged_sha": a["merged_sha"], "updated_ts": a["updated_ts"], "warns": a["warns"][:3]}
     return out
@@ -242,6 +243,8 @@ def next_step(state, chk, blocked_by_open=(), ticket_status=""):
     if w in ("merged", "wontfix"):
         return None
     if w == "passed":
+        if st.get("files"):  # nothing to merge, so no merge hook ever records it
+            return "passed, no commit to merge: run `squad-task merged %s`" % st["task"], "manager"
         return "passed, not merged", "manager"
     if st.get("blocked_open"):
         return "blocked: " + st["blocked_open"][-1], [b for b in st["blocked_from"] if b][-1:]
@@ -775,9 +778,12 @@ def run(argv):
                 if os.environ.get("SQUAD_ROLE", "") in QA_ROLES else None
         elif ev == "fail":
             opts.setdefault("slot", opts.get("by") or os.environ.get("SQUAD_NAME") or "manual")
-        if ev == "merged" and not (opts.get("sha") or opts.get("branch")) and not (
-                fold(read_events(squad_dir_of(home), slug_of(home))).get(squadledger.key(nn)) or {}).get("branch"):
-            raise ValueError("merged needs --sha or --branch (no branch on record)")
+        if ev == "merged" and not (opts.get("sha") or opts.get("branch")):
+            st = fold(read_events(squad_dir_of(home), slug_of(home))).get(squadledger.key(nn)) or {}
+            if st.get("files"):
+                opts["sha"] = st["sha"]
+            elif not st.get("branch"):
+                raise ValueError("merged needs --sha or --branch (no branch on record)")
         opts.pop("scope_home", None)
         sends = cmd in ("handin", "pass", "fail")
         if sends:
