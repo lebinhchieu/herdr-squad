@@ -5,7 +5,7 @@ Status: accepted (Chieu, 2026-12-22: "do idea 3, 4"). Amends ADR 0021 and LC-27 
 Seen in: a document scope, 2026-12-22. Its three tasks had no commit, the `HANDIN` messages recorded nothing, and the Team Lead recorded all three by hand on one unrelated commit. Before 20 November, 10% of product hand-ins named no commit; since 6 December, 3%.
 
 ## Decision
-- `squad-task handin NN --sha S` finds the commit (the current folder, `--repo`, else the scope's worktrees), runs the evidence check, records the hand-in and prints who gets which text. `--files` is for a task with no commit: its id is a hash of the files in the task's folder.
+- `squad-task handin NN --sha S` finds the commit (the current folder, `--repo`, else the scope's worktrees), runs the evidence check, records the hand-in and prints who gets which text. `--files` is for a task with no commit: its id is a hash of the files in the task's folder. Once it passed, `squad-task merged NN` closes it: there is no merge for the hook to record.
 - `squad-task pass|fail NN --sha S` records the verdict. A `PASS` must name the current hand-in and come from the checker itself, never from a Developer; after `--files`, a changed file refuses it.
 - A refused command writes nothing and exits 1. `--force` records it anyway, with the old warnings.
 - A message whose state was recorded by the command adds nothing. A message sent without the command is still read as before, so a forgotten command loses nothing. One case is new: a `HANDIN` that names no commit is refused, and the refusal names the command.

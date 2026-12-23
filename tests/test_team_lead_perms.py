@@ -17,6 +17,7 @@ TL_ALLOW = {
     "Bash(herdr agent read:*)",
     "Bash(rm /tmp/*)", "Bash(rm -r /tmp/*)", "Bash(rm -rf /tmp/*)", "Bash(rmdir /tmp/*)",
     "Read(//tmp/**)", "Edit(//tmp/**)", "Write(//tmp/**)", "Bash(squad-tmp:*)",
+    "Bash(squad-task claim:*)", "Bash(squad-task handin:*)", "Bash(squad-task pass:*)", "Bash(squad-task fail:*)", "Bash(squad-task show:*)",  # ADR 0050
 }
 ROSTER = """| Agent | Role | Scope | Owns | Status | Session |
 | --- | --- | --- | --- | --- | --- |

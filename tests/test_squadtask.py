@@ -454,6 +454,19 @@ class Commands(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertIn("files changed", r.stderr)
 
+    def test_the_manager_closes_a_passed_task_with_no_commit(self):
+        self.run_("dev", "dev", "handin", "01", "--files")
+        sha = self.state()["sha"]
+        for who, role in (("qaw", "qa-whitebox"), ("qab", "qa-blackbox")):
+            self.run_(who, role, "pass", "01", "--sha", sha)
+        chk = squadtask.checkers(self.home)
+        self.assertEqual(squadtask.next_step(self.state(), chk), ("passed, no commit to merge: run `squad-task merged 01`", "manager"))
+        r = self.run_("mgr", "manager", "merged", "01")
+        self.assertEqual((r.returncode, r.stdout), (0, "recorded merged 01\n"), r.stderr)
+        self.assertEqual((self.state()["merged_sha"], squadtask.next_step(self.state(), chk)), (sha, None))
+        self.run_("dev", "dev", "handin", "01", "--sha", self.sha)  # a commit hand-in later: a merge is expected again
+        self.assertFalse(self.state()["files"])
+
     def test_verdicts_need_the_handed_in_sha_and_the_checker_itself(self):
         self.assertEqual(self.run_("qaw", "qa-whitebox", "pass", "01", "--sha", self.sha).returncode, 1)  # nothing handed in
         self.run_("dev", "dev", "handin", "01", "--sha", self.sha)
