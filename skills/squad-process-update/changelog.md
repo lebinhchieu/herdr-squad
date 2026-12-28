@@ -1,3 +1,13 @@
+## v53 — 2026-12-29
+
+Plugin 0.13.3. Auto-switch is off while a pair is open (ADR 0043, amendment).
+
+changed:
+- SIZE-27 (Manager, lone scopes): when the PO wants auto-switch in a workspace with an open pair, ask them to leave the pair first. why: a pair is for small tasks, and two pair Managers went 66 and 123 minutes without a quiet minute to be moved in.
+- `cautoswitch` (not part of the plugin): a workspace with an open pair keeps its account and no pane moves; at the threshold one herdr notification asks to turn the pair into a team. why: same.
+
+Deploy (Chieu): merge; run `tools/claude-accounts/install.sh`; restart `cautoswitch`; run `/squad:squad-process-update` for each squad.
+
 ## v52 — 2026-12-28
 
 Plugin 0.13.2. The watchdog fits a pair scope (ADR 0052). No rule changed.
