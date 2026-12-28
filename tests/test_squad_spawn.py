@@ -512,7 +512,7 @@ class SpawnDryRunTest(unittest.TestCase):
         self.assertIn("--strict-mcp-config", self._start_line())  # no mcp key: strict with no servers
 
     def test_a_bad_lean_json_refuses_before_any_file_or_herdr_call(self):
-        for bad in ("{nope", "[]", '{"skills": "playwright-cli"}', '{"mcp": [1]}', '{"plugins": ["../x"]}'):
+        for bad in ("{nope", "[]", '{"skills": "playwright-cli"}', '{"mcp": [1]}', '{"plugins": ["../x"]}', '{"claude_md": "yes"}'):
             with self.subTest(bad=bad):
                 self._lean_json(bad)
                 r = self._real_spawn()
@@ -522,6 +522,19 @@ class SpawnDryRunTest(unittest.TestCase):
                 self.assertNotIn("tab create", self.log.read_text(encoding="utf-8") if self.log.exists() else "")
                 dry = self._spawn_any()
                 self.assertEqual(dry.returncode, 2)  # a dry run refuses too
+
+    def test_lean_start_keeps_the_users_claude_md_unless_lean_json_says_false(self):
+        flag = "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1"
+        (self._cfg() / "CLAUDE.md").write_text("my rules\n", encoding="utf-8")
+        copy = self.squad / "roles" / "dev-1.skills" / "CLAUDE.md"
+        self.assertEqual(self._real_spawn().returncode, 0)
+        self.assertEqual(copy.read_text(encoding="utf-8"), "my rules\n")
+        self.assertIn(flag, self.log.read_text(encoding="utf-8"))
+        self.log.unlink()
+        self._lean_json({"claude_md": False})
+        self.assertEqual(self._real_spawn().returncode, 0)
+        self.assertFalse(copy.exists())  # a respawn drops the old copy
+        self.assertNotIn(flag, self.log.read_text(encoding="utf-8"))
 
     def test_user_config_env_does_not_read_lean_json(self):
         self._lean_json("{nope")

@@ -44,10 +44,10 @@ Env:
   SQUAD_DIR         Squad folder, overrides --squad (must be <project>/.claude/squads/<name>)
   SQUAD_PLUGIN_DIR  Load the plugin from this dir with --plugin-dir (when not installed)
   SQUAD_SPAWN_USER_CONFIG  1 = start the session with the user's own plugins, skills, hooks and settings
-                   (default: lean, only the squad plugin, playwright-cli and claude-accounts); lean.json is then ignored
+                   (default: lean, only the squad plugin, playwright-cli, claude-accounts and the user's CLAUDE.md); lean.json is then ignored
 
 Lean start, per squad: <squad>/settings/lean.json (optional) says what every role of that squad keeps:
-  {"skills": ["playwright-cli"], "plugins": ["reply-style"], "mcp": ["playwright"]}
+  {"skills": ["playwright-cli"], "plugins": ["reply-style"], "mcp": ["playwright"], "claude_md": true}
   skills   names copied from the user's skills folder (<config dir>/skills). Default when the key or the file is
            absent: playwright-cli and claude-accounts. [] keeps none.
   plugins  user plugins to keep enabled: a name from enabledPlugins in the user's settings.json, with or without
@@ -56,6 +56,8 @@ Lean start, per squad: <squad>/settings/lean.json (optional) says what every rol
            Key absent (or no file): [], no MCP servers and no claude.ai connectors. List a server to keep it. Every
            lean role gets --strict-mcp-config with a generated --mcp-config holding only the listed servers, which
            also shuts out claude.ai connectors (they arrive late) and a project .mcp.json not listed.
+  claude_md  true (default, also with no file): the role reads the user's own CLAUDE.md (<config dir>/CLAUDE.md, copied
+           at each spawn; a relative @import in it does not resolve). false leaves it out.
   A name that does not exist warns once and is skipped. Bad JSON, a wrong type or a bad name refuses (exit 2)
   before anything starts. An unknown key warns.
 EOF
@@ -263,7 +265,7 @@ fi
 
 # settings/lean.json (optional): what the lean start keeps, for every role of this squad. Checked here, before compose, worktree,
 # label or herdr, so a bad file leaves nothing behind. Not read at all when SQUAD_SPAWN_USER_CONFIG=1 (the old start).
-lean_skills=() lean_plugins=() lean_mcp=() lean_has_skills=0 lean_has_mcp=1  # mcp: no key means [] (no servers)
+user_claude_md="" lean_skills=() lean_plugins=() lean_mcp=() lean_has_skills=0 lean_has_mcp=1 lean_claude_md=true  # mcp: no key means [] (no servers)
 lean_file=$squad_dir/settings/lean.json
 if [[ ${SQUAD_SPAWN_USER_CONFIG:-} != 1 && -f $lean_file ]]; then
   # shellcheck disable=SC2016
@@ -275,7 +277,10 @@ if [[ ${SQUAD_SPAWN_USER_CONFIG:-} != 1 && -f $lean_file ]]; then
              then ("has\t" + $k), (.[$k][] | $k + "\t" + .)
              else error("\($k) must be an array of names ([A-Za-z0-9][A-Za-z0-9._@-]*)") end)
           else empty end),
-       (keys_unsorted[] | select(IN("skills","plugins","mcp") | not) | "unknown\t" + .))' "$lean_file" 2>&1) \
+       (if has("claude_md") then
+          (if (.claude_md | type) == "boolean" then "claude_md\t\(.claude_md)" else error("claude_md must be true or false") end)
+        else empty end),
+       (keys_unsorted[] | select(IN("skills","plugins","mcp","claude_md") | not) | "unknown\t" + .))' "$lean_file" 2>&1) \
     || { echo "squad-spawn: cannot use $lean_file: ${lean_out#jq: }" >&2; exit 2; }
   while IFS=$'\t' read -r lk lv || [[ -n $lk ]]; do
     lv=${lv%$'\r'} lk=${lk%$'\r'}
@@ -284,7 +289,8 @@ if [[ ${SQUAD_SPAWN_USER_CONFIG:-} != 1 && -f $lean_file ]]; then
       skills) lean_skills+=("$lv") ;;
       plugins) lean_plugins+=("$lv") ;;
       mcp) lean_mcp+=("$lv") ;;
-      unknown) echo "warning: $lean_file: unknown key '$lv' (ignored; keys are skills, plugins, mcp)" >&2 ;;
+      claude_md) lean_claude_md=$lv ;;
+      unknown) echo "warning: $lean_file: unknown key '$lv' (ignored; keys are skills, plugins, mcp, claude_md)" >&2 ;;
     esac
   done <<<"$lean_out"
 fi
@@ -510,6 +516,10 @@ if [[ ${SQUAD_SPAWN_USER_CONFIG:-} != 1 ]]; then
     fi  # the default list: a user without it just lacks it
   done
   claude_args+=(--add-dir "$skills_dir")
+  # `--setting-sources project,local` also drops the user's CLAUDE.md. A copy in the --add-dir folder brings it back;
+  # Claude Code reads a CLAUDE.md there only with the env var set (below).
+  user_claude_md=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/CLAUDE.md
+  [[ $lean_claude_md == true && -f $user_claude_md ]] || user_claude_md=""
   # lean.json mcp: the role gets exactly these servers; no key = []. claude.ai connectors arrive after start and a project
   # .mcp.json loads, so only --strict-mcp-config shuts them out. The file may hold tokens: mode 600.
   mcp_file=$home/roles/$name.mcp.json
@@ -552,6 +562,7 @@ env_args=(--env "SQUAD=$squad" --env "SQUAD_DIR=$squad_dir" --env "SQUAD_NAME=$n
 [[ -z $goal_dir ]] || env_args+=(--env "GOAL_DIR=$goal_dir")
 [[ -n $plugin_dir ]] && env_args+=(--env "SQUAD_PLUGIN_DIR=$plugin_dir")
 env_args+=("${runtime_env[@]}")
+[[ -z $user_claude_md ]] || env_args+=(--env "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1")
 
 # Scratch dir (SAFE-11): mktemp in the agent lands in <root>/<name>, which squad-retire deletes, so the agent never runs
 # rm on scratch (Claude Code's dangerous-rm check prompts on it). TMPDIR also moves Claude Code's own task dir, which
@@ -582,6 +593,7 @@ if [[ $dry != 1 ]]; then
     seam_err=$("$plugin_root/bin/squad-process" "${skills_args[@]}" 2>&1 >/dev/null) \
       || { rc=$?; printf '%s\n' "$seam_err" >&2; exit "$rc"; }
     for sk in "${lean_copy[@]}"; do cp -RL "$user_skills/$sk" "$skills_dir/.claude/skills/$sk"; done
+    [[ -z $user_claude_md ]] || cp -L "$user_claude_md" "$skills_dir/CLAUDE.md"
   fi
 fi
 
