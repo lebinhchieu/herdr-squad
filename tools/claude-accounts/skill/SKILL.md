@@ -23,6 +23,7 @@ description: The user's two Claude accounts and their launchers c1 / c2 / c / cd
 - **"Make c2 the default"** → in herdr: `cdefault --ws 2` (running `c2` also does it); `cdefault 2` sets only the global fallback. `c` follows at once; plain `claude` and `herdr agent start --kind claude` follow the global default in new shells, or the workspace default through the new `.bashrc` line.
 - **"Log in c3"** → c3 has no login yet; the user runs `! c3 auth login` (interactive).
 - **"Why was a pane not switched?"** → `cswitch` skips a pane that has a background shell, monitor or subagent running, or a permission prompt open (`/exit` would stop the work). It does not exit it. The log line is `skipped: busy (<status>, <bg>)` (`bg` is `⏵ 1 shell`, `⏵ 1 monitor` or `-`); read it with `grep skipped ~/.claude-accounts/cswitch.log`. `cautoswitch` logs `backoff:` / `deferred:` and tries that pane again once herdr shows it idle with no background work (else after 2, 4, 8 ... ticks, at most 10). To switch it sooner, finish or stop the work, then run `cswitch N <pane>`.
+- **"Why does auto-switch do nothing here?"** → it is off in a workspace with an open pair scope (`grep 'off in' ~/.claude-accounts/cswitch.log`). To turn it on, the Manager turns the pair into a team first (SIZE-27); ask the user before that.
 - **Which account am I on?** → `CLAUDE_CONFIG_DIR` unset = account 1; `~/.claude-2` = account 2, `~/.claude-3` = account 3 (WSL and Windows alike).
 
 ## Where things live

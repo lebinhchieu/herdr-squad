@@ -13,6 +13,10 @@ SWITCH_WAIT_MS (2 min) for its pane to go idle (env CSWITCH_WAIT_MS on the call)
 (a subagent) is then skipped and frees its slot. A manual cswitch keeps its own 10 min wait. Run it in its own herdr tab.
 Usage: cautoswitch --interval 300 in a dedicated tab; it retries off-default panes every tick.
 
+A workspace whose Manager runs an open pair scope (`mode: pair` in scope.md and a task that has not passed) is left alone: its
+default stays and no pane moves. A pair is for small tasks, and its Manager is rarely quiet enough to be moved. The log says so
+once, and at the threshold one herdr notification asks to turn the pair into a team, which turns auto-switch on again.
+
 Not on Windows and with CSWITCH_RESPAWN != off, the squad panes of a workspace move together (a "move"): each is asked
 to save its notes and hold, and `<home>/switch.hold` ({"until", "names"}, rewritten each tick) keeps the watchdog and
 squad-spawn off them. When all are ready, those that were not working at the ask get the go first, then the rest. An agent
@@ -73,6 +77,8 @@ RESPAWNED = {}  # name -> (time the new pane was seen, asked account)
 OLD_PANES = {}  # pane a respawned name left behind, while still listed -> name: never cswitched
 FRESH = {}  # pane of a respawned session -> workspace: no wake mark, it has nothing cut off
 FIRST_ASK = {}  # workspace -> time of its first ask whose batch is not back yet
+PAIRS = {}  # workspace -> names of its open pair scopes: auto-switch is off there
+PAIR_TOLD = set()  # workspaces whose user was asked, at the threshold, to turn the pair into a team
 HELD = {}  # workspace -> last time an open move held its wake step: its markers do not age meanwhile
 
 
@@ -201,6 +207,77 @@ def squad_panes():
             home = env.get("SCOPE_DIR") or env.get("GOAL_DIR") or env.get("SQUAD_DIR")  # squad-respawn's order
             SQUAD_ENV[env["HERDR_PANE_ID"]] = (home, env.get("SQUAD_ROLE"))
     return out
+
+
+def pair_open(scope):
+    """The scope folder is a pair (`mode: pair`) with a task that has not passed, or with no task yet. A finished pair stays in
+    scopes/ until it is closed, so the last task event decides."""
+    try:
+        text = (scope / "scope.md").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    if not re.search(r"^mode:[ \t]*pair\b", text, re.M):
+        return False
+    tasks, last = set(), {}
+    for f in (scope / "tasks").glob("*.md"):
+        m = re.match(r"\d+", f.name)
+        if m and int(m[0]) and not re.search(r"^\W*Status:\W*wontfix", f.read_text(encoding="utf-8", errors="replace"), re.M):
+            tasks.add(int(m[0]))
+    try:
+        for line in (scope.parent.parent / "task-events" / f"{scope.name}.jsonl").read_text(encoding="utf-8", errors="replace").splitlines():
+            try:
+                o = json.loads(line)
+                if o["ev"] != "decision":
+                    last[int(o["task"])] = o["ev"]
+            except (ValueError, KeyError, TypeError):
+                continue
+    except OSError:
+        pass
+    return not tasks or any(last.get(n) not in ("pass", "merged") for n in tasks)
+
+
+def find_pairs(panes):
+    """{workspace: [open pair scope]} of the Managers in `panes`: a lone scope's own, or the scopes of a goal."""
+    out = {}
+    for pane, (_, _, ws) in panes.items():
+        home, role = SQUAD_ENV.get(pane, (None, None))
+        if not home or role != "manager":
+            continue
+        home = Path(home)
+        scopes = [home]
+        if home.parent.name == "goals":
+            goal = re.compile(rf"^goal:[ \t]*{re.escape(home.name)}[ \t]*$", re.M)
+            scopes = [f.parent for f in sorted((home.parent.parent / "scopes").glob("*/scope.md"))
+                      if goal.search(f.read_text(encoding="utf-8", errors="replace"))]
+        found = [s.name for s in scopes if pair_open(s)]
+        if found:
+            out[ws] = sorted({*out.get(ws, []), *found})
+    return out
+
+
+def update_pairs(panes):
+    """Refresh PAIRS and log each workspace that turns off or on. A team move that has begun is finished first."""
+    moving = {*MOVES, *(r["ws"] for r in RESUMING.values()), *(panes[a["pane"]][2] for a in ASKED.values() if a["pane"] in panes)}
+    found = {ws: names for ws, names in find_pairs(panes).items() if ws not in moving}
+    for ws in sorted(set(found) - set(PAIRS)):
+        log(f"off in {ws}: pair {', '.join(found[ws])} is open. To turn auto-switch on, ask the Manager to turn it into a team")
+    for ws in sorted(set(PAIRS) - set(found)):
+        log(f"on again in {ws}: no pair is open")
+    PAIRS.clear()
+    PAIRS.update(found)
+    PAIR_TOLD.intersection_update(found)
+
+
+def ask_to_leave_pair(ws, acct, used, dry):
+    """The workspace's account is over the threshold and a pair keeps it there: ask the user, once until it is below again."""
+    if ws in PAIR_TOLD:
+        return
+    names = ", ".join(PAIRS[ws])
+    log(f"{'[dry-run] would ask' if dry else 'asked'} to leave pair mode: {ws} c{acct} is at 5h {used:.0f}% and pair {names} is open")
+    if not dry:
+        PAIR_TOLD.add(ws)
+        notify("Auto-switch is off: pair mode",
+               f"Account c{acct} is at {used:.0f}% ({ws}). To switch accounts, ask the Manager to turn pair {names} into a team")
 
 
 def team_on():
@@ -414,7 +491,7 @@ def team_step(panes, target, use, dry):
                     del members[name]
         # a pane without a home has nowhere to save notes or to hold: it is resumed as before
         off = {name: p for p, (name, acct, w) in panes.items()
-               if w == ws and acct != t and OLD_PANES.get(p) != name and name not in FELL_BACK
+               if w == ws and ws not in PAIRS and acct != t and OLD_PANES.get(p) != name and name not in FELL_BACK
                and SQUAD_ENV[p][0] and not looped(name, t)}
         if dry or ONCE:
             spent = any(full(use(panes[p][1])) for p in off.values() if not pending(p))  # as the members below
@@ -680,6 +757,7 @@ def tick(threshold, dry):
     TICKNO += 1
     panes = squad_panes()
     target = {ws: workspace_default(ws) for ws in sorted({p[2] for p in panes.values()})}
+    update_pairs(panes)
     seen = {}
 
     def use(acct):  # at most one fetch (so one refresh attempt) per account per tick
@@ -692,8 +770,13 @@ def tick(threshold, dry):
     for ws in target:
         t = target[ws]
         ut = use(t)
-        status.append(f"{ws} -> c{t} {fmt(ut)}")
+        status.append(f"{ws} -> c{t} {fmt(ut)}" + (" (off: pair)" if ws in PAIRS else ""))
         if ut is None or ut[0] < threshold:
+            if ut:
+                PAIR_TOLD.discard(ws)
+            continue
+        if ws in PAIRS:
+            ask_to_leave_pair(ws, t, ut[0], dry)
             continue
         others = {o: use(o) for o in CFG if o != t}
         other, why = pick_next(ut[0], others, time.time())
@@ -711,10 +794,10 @@ def tick(threshold, dry):
     # (see pending()) and the loop moves on, with MAX_INFLIGHT switches running at most.
     if not dry:
         collect()
-        BUSY_SKIP.intersection_update(p for p, (_, acct, ws) in panes.items() if acct != target[ws])
+        BUSY_SKIP.intersection_update(p for p, (_, acct, ws) in panes.items() if acct != target[ws] and ws not in PAIRS)
     held = team_step(panes, target, use, dry)
     for pane, (name, acct, ws) in panes.items():
-        if acct == target[ws] or name in held or OLD_PANES.get(pane) == name:
+        if acct == target[ws] or ws in PAIRS or name in held or OLD_PANES.get(pane) == name:
             continue
         if dry:
             log(f"[dry-run] would cswitch {name}({pane}) c{acct} -> c{target[ws]}")

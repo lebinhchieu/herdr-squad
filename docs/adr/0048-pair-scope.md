@@ -18,6 +18,7 @@ Seen in: product scopes since 2026-11-21: the Team Lead is 11% of spend, more th
 - `squad-path-guard` lets a subagent of the Manager write in the squad's own worktrees; the Manager itself still may not. Its settings allow `git add`, `git commit`, `squad-task` and `squad-evidence`. That the Manager does not commit itself is a rule (SAFE-5, SAFE-6), not a check.
 - The Manager records the pass, so an honest record rests on SIZE-26 step 7.
 - A role that was needed may join late, and its first job is then to check work already built ([SIZE-16]).
+- Auto-switch is off in a workspace with an open pair (ADR 0043, amendment 2026-12-29).
 - Not measured: no run has used this path yet, and Chieu wants no new benchmark. Revert if a high defect gets past a pair's reviewer.
 
 ## Alternatives rejected

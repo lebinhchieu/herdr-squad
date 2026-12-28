@@ -10,3 +10,10 @@ Status: accepted. Relates to 0042 (switch by respawn) and 0033 (the watchdog res
 
 ## Alternatives rejected
 Moving agents one at a time (they cannot message across accounts); one session list across accounts; no sleep while a ticket is open (a stuck team must still let the PC sleep).
+
+## Amendment 2026-12-29: off while a pair is open
+Decided by Chieu. A pair (ADR 0048) is for small tasks, so a scope that needs auto-switch should be a team.
+- `cautoswitch` leaves a workspace alone while its Manager has an open pair scope: `mode: pair` and a task that has not passed. The default stays and no pane moves, a team in the same workspace included, because agents on two accounts cannot message each other.
+- At the threshold one herdr notification asks Chieu to have the pair turned into a team ([SIZE-27]). Without an open pair auto-switch is on again at the next pass.
+- Why not move the pair: herdr shows its Manager as `working` while a subagent runs, so the switch waited for a quiet moment that did not come for 66 and 123 minutes.
+- Consequence: a pair that reaches 100% stops there until its account resets, it becomes a team, or Chieu runs `cswitch`.

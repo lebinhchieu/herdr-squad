@@ -513,6 +513,70 @@ class AutoswitchTest(Base):
         self.assertEqual([c for c in self.e.herdr_calls() if c[:2] == ["agent", "wait"]], [["agent", "wait", pane, "--until", "idle", "--until", "done", "--timeout", "120000"]])
 
 
+class PairTest(unittest.TestCase):
+    """Auto-switch is off in a workspace with an open pair scope (ADR 0043, amendment). Runs on every OS: herdr, the accounts
+    and the panes are fakes."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.sq = Path(tmp.name) / "sq"
+        loader = importlib.machinery.SourceFileLoader("cautoswitch_pair", str(SRC / "bin" / "cautoswitch"))
+        self.m = m = importlib.util.module_from_spec(importlib.util.spec_from_loader("cautoswitch_pair", loader))
+        with mock.patch.object(sys, "dont_write_bytecode", True):
+            loader.exec_module(m)
+        self.default, self.bins, self.toasts, self.five = "3", [], [], 95
+        m.H = tmp.name
+        (Path(tmp.name) / "cswitch.log").write_text("", encoding="utf-8")
+        m.SHORT_WAIT = 0
+        m.squad_panes = self.panes
+        m.workspace_default = lambda ws: self.default
+        m.usage = lambda a: {"1": (5, 10, None), "2": (50, 10, None), "3": (self.five, 10, None)}[a]
+        m.run_bin = self.run_bin
+        m.notify = lambda title, body: self.toasts.append(body)
+        m.team_on = lambda: False  # the resume path, as on Windows
+        (self.sq / "goals" / "g1").mkdir(parents=True)
+
+    def panes(self):
+        self.m.SQUAD_ENV.update({"p1": (str(self.sq / "goals" / "g1"), "manager"), "p2": (str(self.sq / "scopes" / "team"), "dev")})
+        return {"p1": ("mgr", "3", "w1"), "p2": ("dev", "3", "w1")}
+
+    def run_bin(self, name, *args, **kw):
+        self.bins.append((name, *args))
+        if name == "cdefault":
+            self.default = args[-1]
+
+    def scope(self, name, mode, *events, goal="g1"):
+        d = self.sq / "scopes" / name / "tasks"
+        d.mkdir(parents=True, exist_ok=True)
+        (d.parent / "scope.md").write_text(f"# {name}\n\ngoal: {goal}\n{mode}\n", encoding="utf-8")
+        (d / "01.md").write_text("# T\n\nStatus: ready\n", encoding="utf-8")
+        (self.sq / "task-events").mkdir(exist_ok=True)
+        (self.sq / "task-events" / f"{name}.jsonl").write_text(
+            "".join(json.dumps({"task": "01", "ev": e}) + "\n" for e in events), encoding="utf-8")
+
+    def switched(self):
+        return [b for b in self.bins if b[0] in ("cswitch", "cdefault")]
+
+    def test_an_open_pair_keeps_the_workspace_and_asks_once_then_a_team_switches(self):
+        self.scope("duo", "mode: pair", "claim")
+        self.m.tick(90, False)
+        self.m.tick(90, False)
+        self.assertEqual(self.switched(), [])
+        self.assertEqual(len(self.toasts), 1)
+        self.assertIn("turn pair duo into a team", self.toasts[0])
+        self.scope("duo", "", "claim")  # the Manager left the pair (SIZE-27)
+        self.m.tick(90, False)
+        self.assertEqual(self.switched(), [("cdefault", "--ws", "w1", "1"), ("cswitch", "1", "p1"), ("cswitch", "1", "p2")])
+
+    def test_a_finished_pair_or_one_of_another_goal_does_not_turn_it_off(self):
+        self.scope("old", "mode: pair", "claim", "handin", "pass", "decision")  # not closed yet: the folder is still there
+        self.scope("other", "mode: pair", "claim", goal="g2")
+        self.m.tick(90, False)
+        self.assertIn(("cswitch", "1", "p1"), self.switched())
+        self.assertEqual(self.toasts, [])
+
+
 # stands in for the real cswitch like CSWITCH, but also writes the '-> account' line first, samples pending work
 # the way the real detached block does (cwake --mark) and takes its outcome from mode.<pane> (done|failed|hang|skip).
 # skip = the contract of cswitch (task 02): a busy pane makes the synchronous check print the skip line, log it, exit 75.

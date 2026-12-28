@@ -283,3 +283,5 @@ when: goal = no
 topic: sizes
 
 On a late signal ([SIZE-13]), a second `FAIL` on one task or a fourth task: delete `mode: pair`, set `team:` with QA whitebox at least, write the `## Handover` ([SIZE-16]), send the notice and spawn the Team Lead. The new team checks every task, passed ones too.
+
+`cautoswitch` leaves a workspace with an open pair alone. When the PO wants auto-switch there, ask them to leave the pair; on a yes, do the same steps.
