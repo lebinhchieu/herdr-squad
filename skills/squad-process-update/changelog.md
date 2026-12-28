@@ -1,3 +1,10 @@
+## v52 — 2026-12-28
+
+Plugin 0.13.2. The watchdog fits a pair scope (ADR 0052). No rule changed.
+
+changed:
+- `squad-watchdog`: a pair scope gets no idle nudge, blind note or fallback, only the Manager's cold-cache lazy respawn. While `sleep on`, a stalled pair sends its Manager one reminder before the PC sleeps. An idle squad agent with a running subagent now holds the sleep. why: six pair scopes were told `nobody has worked for 20 minutes` while the Manager's subagents worked.
+
 ## v51 — 2026-12-28
 
 Plugin 0.13.1. A lean start keeps the user's own CLAUDE.md. No rule changed.
