@@ -58,6 +58,12 @@ with a waiting ticket has sent no nudge since the spell began (read from that sc
 and spell to that scope's Team Lead (the goal Manager when that Team Lead is absent or blocked); log line `fallback ...`. It never
 nudges a goal that waits on Chieu with no waiting ticket, and nothing goes into a `blocked` pane.
 
+Pair scope (`mode: pair`, ADR 0052): its only workers are the Manager and the Manager's subagents, which herdr does not list. It gets no
+idle nudge, blind note or fallback; the Manager's cold cache is served as always. Only while sleep-when-idle is on, the Manager's
+watchdog (goal home, or the lone pair's own) sends the Manager one `pair reminder` when it has been idle with no running subagent and no
+background shell for SQUAD_WATCHDOG_SLEEP_AFTER minutes and a ticket waits. It goes before the suspend, which then waits for a new
+quiet time; the next one needs a task event, another ticket status or a subagent run since (state: pair).
+
 Dispatcher (ADR 0051; a scope home only): at an idle nudge the watchdog reads from the task events what each open task waits for and
 who owes it (`squadtask.next_step`: a QA with no verdict, the Developer after a FAIL, the Team Lead for a task nobody has; an open
 inbox item or a block raised by the Team Lead or Manager waits on Chieu). The nudge names it (`Next: ...`). Switch file
@@ -72,8 +78,8 @@ Nothing is sent into a Manager pane that is `blocked` (a prompt may be open); th
 wake_blocked, wake_sent. Switch file: watchdog.wake (`on` or `off`).
 
 Sleep-when-idle is OFF. `squad-watchdog sleep on` turns it on; the Manager runs that only when the PO asks. While it is on,
-the watchdog suspends the computer once, when no agent anywhere on this machine has been `working` in herdr for
-SQUAD_WATCHDOG_SLEEP_AFTER minutes (default 5), for any reason and whatever the tickets say (the whole `herdr agent
+the watchdog suspends the computer once, when no agent anywhere on this machine has been `working` in herdr (an idle squad agent
+with a running subagent counts as working) for SQUAD_WATCHDOG_SLEEP_AFTER minutes (default 5), for any reason and whatever the tickets say (the whole `herdr agent
 list`: other squads run here too). The log line names the reason: `all tickets passed` (every ticket of the home, for a goal
 of its scopes, is passed or later), `team idle with open tickets`, or `team idle` when the home has no ticket. It logs
 `sleep pc`, switches itself off (one shot: a wake-up does not sleep again), then runs the suspend command. Nothing is retired.
@@ -477,7 +483,7 @@ def snapshot(home, herdr_json=None):
     return {"ok": got is not None, "why": why, "machine_working": machine, "bg": bg,
             "herdr": {n: i["status"] for n, i in (got or {}).items()}, "list": got or {}, "agents": agents, "tickets": tickets, "esc": esc,
             "goals": read_goals(home) or None, "own": home.name,  # None: no file or no row = no goals recorded
-            "goal_home": goal_home, "scope_dirs": {l: str(h) for l, h in scope_homes(home)[1:]} if goal_home else {}}
+            "pairs": [l for l, h in scope_homes(home) if squadtask.is_pair(h)], "goal_home": goal_home, "scope_dirs": {l: str(h) for l, h in scope_homes(home)[1:]} if goal_home else {}}
 
 
 def waiting_tickets(snap, scope=None):
@@ -571,7 +577,7 @@ def tell_chieu(title, body):
 def notice_pass(home, snap, st, now, notify):
     """dispatch `on`: one desktop notice to Chieu per idle spell of NOTICE_MIN minutes. `st` is changed in place."""
     since = st.get("idle_since")
-    if since is None or now - since < NOTICE_MIN * 60 or st.get("chieu_told") == since or is_goal_home(home):
+    if since is None or now - since < NOTICE_MIN * 60 or st.get("chieu_told") == since or is_goal_home(home) or squadtask.is_pair(home):
         return
     st["chieu_told"] = since
     body = clean(f"Idle for {int((now - since) // 60)} min. " + (owed_text(owed(home, snap)) or tickets_text(snap)), 200)
@@ -646,8 +652,8 @@ def fallback_due(st, snap, now, last_nudge):
     done = list(sent.get("scopes") or []) if sent.get("since") == since else []
     due = []
     for label in snap.get("scope_dirs") or {}:
-        if label in done or not waiting_tickets(snap, label) or escalation_holds(snap, label):
-            continue
+        if label in done or label in (snap.get("pairs") or []) or not waiting_tickets(snap, label) or escalation_holds(snap, label):
+            continue  # a pair scope has no Team Lead or pod to wake (pair_pass)
         n = last_nudge(label)
         if n is None or n < since:
             due.append(label)
@@ -728,7 +734,7 @@ def decide(st, snap, now, sleep_enabled, sleep_after=SLEEP_AFTER_MIN * 60, bg_ma
                 st["nudged"] = st["nudged"] + [m]
                 events.append(("nudge", m, since))
     # sleep-when-idle: nobody on the machine working for sleep_after seconds, switch on; the tickets do not matter
-    if not snap["machine_working"] and not busy:
+    if not snap["machine_working"] and not busy and not snap.get("subs"):
         quiet = st["quiet_since"] = st.get("quiet_since") if st.get("quiet_since") is not None else now
         if sleep_enabled and now - quiet >= sleep_after:
             events.append(("sleep", int((now - quiet) // 60), all_done(snap)))
@@ -813,6 +819,8 @@ def nudge_target(home, manager, team_lead, snap):
     cache only, and each scope's own watchdog wakes that scope's Team Lead."""
     if is_goal_home(home):
         return None, "goal home: the scopes' watchdogs wake their Team Leads"
+    if squadtask.is_pair(home):
+        return None, "pair scope: no pod to wake (pair_pass)"
     return route(home, manager, team_lead, snap)
 
 
@@ -994,6 +1002,46 @@ def subagent_of(session, now):
     return squadtranscript.subagent_running(path, now) if path else None
 
 
+def running_subagents(home, snap, now):
+    """{agent name: subagent id} of the idle squad agents (this home's roster, and every squad agent in herdr) that wait for a subagent."""
+    sessions = {r["name"]: r["session"] for r in squadagents.roster_rows(home)}
+    sessions.update({n: a["session"] for n, a in squad_agents(snap["list"]).items()})
+    subs = {n: subagent_of(s, now) for n, s in sessions.items() if snap["herdr"].get(n) == "idle"}
+    return {n: sub for n, sub in subs.items() if sub}
+
+
+def pair_pass(home, manager, snap, st, now, sleep_due, send):
+    """Sleep-when-idle is on: one reminder to the Manager of a stalled pair scope (see the module docstring). `st` is changed in
+    place (st["pair"] {since, told, tries}). -> True when it was sent."""
+    own = home.parent.name == "scopes" and not squadreport._scope_field(home / "scope.md", "goal")
+    dirs = snap["scope_dirs"] if snap["goal_home"] else {home.name: str(home)} if own else {}
+    p = st["pair"] = {"since": None, "told": None, "tries": 0, **(st.get("pair") or {})}
+    if manager in snap["subs"]:
+        p["told"] = None  # real work since the last reminder
+    if snap["herdr"].get(manager) != "idle" or manager in snap["subs"] or manager in (st.get("bg_busy") or []):
+        p["since"] = None
+        return False
+    if p["since"] is None:
+        p["since"], p["tries"] = now, 0
+    waits, sign = [], []
+    for label in dirs:
+        if label in snap["pairs"] and not escalation_holds(snap, label):
+            for t in waiting_tickets(snap, label):
+                waits.append(f"{label} {t['id']} {t['status'] or 'no status'}")
+                events = squadtask.read_events(squadtask.squad_dir_of(dirs[label]), label)
+                sign.append([label, t["id"], t["status"], events[-1].get("ts") if events else None])
+    if not waits or p["told"] == sign or p["tries"] >= NUDGE_TRIES or not (sleep_due or now - p["since"] >= sleep_after_s()):
+        return False
+    text = (f"WATCHDOG: you have been idle with no subagent running since {hhmm(p['since'])}, and pair work waits: {clean('; '.join(waits), 400)}. "
+            "Resume its Developer or reviewer subagent, or start one. If it all waits on Chieu, do nothing. Sent once; after that the computer may sleep.")
+    p["tries"] += 1
+    ok, why = send(manager, text)
+    log(home, now, f"pair reminder to {manager}: " + ("sent: " if ok else f"NOT sent ({why}): ") + text)
+    if ok:
+        p["told"] = sign
+    return ok
+
+
 def switch_held(home, now):
     return any(h["file"].name == "switch.hold" for h in squadhold.holds(home, now))
 
@@ -1099,7 +1147,7 @@ def sleep_pass(home, snap, st, events, now, send, respawn_fn, beat):
         st["sleep_notes"] = phase
         return None, True
 
-    listed, asked, busy = snap["list"], phase["asked"], st.get("bg_busy") or []
+    listed, asked, busy = snap["list"], phase["asked"], [*(st.get("bg_busy") or []), *(snap.get("subs") or {})]
     if not sleep_on(home):
         why = "the switch is off"
     elif not snap["ok"]:
@@ -1296,14 +1344,29 @@ def tick(home, manager, now=None, herdr_json=None, send=send, suspend_fn=None, t
     if team_lead is None and not is_goal_home(home):
         team_lead = default_team_lead(home)
     snap = snapshot(home, herdr_json)
-    bg_max = bg_max_s()
-    st, events = decide(read_state(home), snap, now, sleep_on(home), sleep_after_s(), bg_max, pod_gone_s())
+    bg_max, sleep_mode = bg_max_s(), sleep_on(home)
+    snap["subs"] = {}
+    if sleep_mode and snap["ok"]:  # reads transcripts, so only when a sleep could follow
+        try:
+            snap["subs"] = running_subagents(home, snap, now)
+        except Exception as e:  # never stops the pass
+            log(home, now, f"subagents not read: {type(e).__name__}: {e}")
+    st, events = decide(read_state(home), snap, now, sleep_mode, sleep_after_s(), bg_max, pod_gone_s())
     snap["busy"] = st.get("bg_busy") or []  # absent when herdr did not answer and the state file is new or from 0.9.5
 
     def beat():
         heartbeat(time.time())
         write_state(home, st)
 
+    if not sleep_mode:
+        st.pop("pair", None)
+    elif snap["ok"] and not st.get("sleep_notes") and not active_holds(home, now):
+        try:
+            if pair_pass(home, manager, snap, st, now, any(e[0] == "sleep" for e in events), send):
+                events = [e for e in events if e[0] != "sleep"]
+                st["quiet_since"] = None  # the Manager gets a full quiet time to act on it
+        except Exception as e:  # never stops the pass
+            log(home, now, f"pair: pass failed: {type(e).__name__}: {e}")
     try:
         sleeping, quiet = sleep_pass(home, snap, st, events, now, send, respawn, beat)
     except Exception as e:  # never stops the idle/wake pass

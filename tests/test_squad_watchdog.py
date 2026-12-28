@@ -1900,3 +1900,76 @@ class UnsentMarkerTest(unittest.TestCase):
         self.agents(t_mgr_s1="working", t_dev_s1="idle")  # no Team Lead in herdr
         self.tick(15)
         self.assertEqual([m for m, _t in self.unsent()], ["t-mgr-s1"])
+
+
+class PairTest(unittest.TestCase):
+    """ADR 0052: a pair scope (`mode: pair`) is worked by the Manager and its own subagents; herdr lists only the Manager."""
+
+    turn, record, write, status = SleepNotesTest.turn, SleepNotesTest.record, SleepNotesTest.write, SleepNotesTest.status
+
+    def setUp(self):
+        SleepNotesTest.setUp(self)
+        self.sq = self.root / "a" / ".claude" / "squads" / "t"
+        self.scope = self.sq / "scopes" / "s1"
+        (self.scope / "tasks").mkdir(parents=True)
+        (self.scope / "tasks" / "01.md").write_text("# T\n\nStatus: building\n", encoding="utf-8")
+
+    def pair(self, goal=True, sleep=True):
+        """The Manager's home: a goal with one pair scope, or the lone pair itself."""
+        self.home = self.sq / "goals" / "g1" if goal else self.scope
+        self.home.mkdir(parents=True, exist_ok=True)
+        (self.scope / "scope.md").write_text("# s1\n" + ("goal: g1\n" if goal else "") + "team: none\nmode: pair\n", encoding="utf-8")
+        (self.home / "roster.md").write_text(SleepNotesTest.HEAD + "| mgr-a | manager | x | plan | live | sid-mgr-a |\n", encoding="utf-8")
+        if goal:
+            (self.home / "goals.md").write_text("| # | Goal | Status |\n|---|---|---|\n| 1 | x | in progress |\n", encoding="utf-8")
+        W.set_sleep(self.home, sleep)
+        self.homes["a"] = self.home
+        SleepNotesTest.agent(self, "mgr-a", "a", ctx=40_000)  # small: a due sleep suspends at once, with no notes phase
+
+    def tick(self, *minutes):
+        for m in minutes:
+            SleepNotesTest.tick(self, m)
+
+    def subagent(self, last_min):
+        rows = [{"type": "assistant", "timestamp": W.iso(T0), "message": {"content": [
+                    {"type": "tool_use", "id": "tu1", "name": "Agent", "input": {}}]}},
+                {"type": "user", "timestamp": W.iso(T0), "toolUseResult": {"status": "async_launched", "agentId": "ab12"},
+                 "message": {"content": [{"type": "tool_result", "tool_use_id": "tu1", "content": "launched"}]}}]
+        with open(self.proj / "sid-mgr-a.jsonl", "a", encoding="utf-8") as fh:
+            fh.write("".join(json.dumps(r) + "\n" for r in rows))
+        side = self.proj / "sid-mgr-a" / "subagents" / "agent-ab12.jsonl"
+        side.parent.mkdir(parents=True)
+        side.write_text("{}\n", encoding="utf-8")
+        os.utime(side, (T0 + last_min * MIN, T0 + last_min * MIN))
+
+    def test_with_sleep_off_a_pair_gets_no_idle_message_only_the_cold_cache_prompt(self):
+        for goal in (True, False):
+            with self.subTest(goal=goal):
+                self.setUp()
+                self.pair(goal, sleep=False)
+                self.turn("sid-mgr-a", 0, 120_000)
+                self.tick(0, 5, 15, 20, 40, 56)
+                self.assertEqual([t.split(":")[0] for _, t in self.sent], ["COLD CACHE"])
+
+    def test_with_sleep_on_a_working_manager_or_a_running_subagent_means_no_reminder_and_no_sleep(self):
+        self.pair()
+        self.status("mgr-a", "working")
+        self.tick(0, 5, 21)
+        self.status("mgr-a", "idle")
+        self.subagent(last_min=30)
+        self.tick(22, 28, 45)
+        self.assertEqual((self.sent, self.suspended), ([], []))
+
+    def test_with_sleep_on_a_stalled_pair_is_reminded_once_before_the_pc_sleeps(self):
+        for goal in (True, False):
+            with self.subTest(goal=goal):
+                self.setUp()
+                self.pair(goal)
+                self.tick(0, 5)
+                self.assertEqual([(m, "s1 01 building" in t) for m, t in self.sent], [("mgr-a", True)])
+                self.assertEqual(self.suspended, [])
+                self.status("mgr-a", "working")  # it answers, but nothing moves: no second reminder may keep the PC awake
+                self.tick(6)
+                self.status("mgr-a", "idle")
+                self.tick(7, 12)
+                self.assertEqual((len(self.sent), len(self.suspended)), (1, 1))

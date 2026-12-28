@@ -1,6 +1,6 @@
 # 0037: The goal watchdog watches the Manager's cold cache only
 
-Status: accepted (Chieu, 2026-11-29). Amended by 0051 (a scope's nudge names the next step; `dispatch on` prompts its owner). Amends 0028 (nudge the Manager for an open goal) and 0030 (the goal's watchdog wakes the goal Manager on `goals.md` events).
+Status: accepted (Chieu, 2026-11-29). Amended by 0051 (a scope's nudge names the next step; `dispatch on` prompts its owner). Amends 0028 (nudge the Manager for an open goal) and 0030 (the goal's watchdog wakes the goal Manager on `goals.md` events). Amended by 0052 (pair scopes).
 
 ## Context
 A goal Manager waiting on Chieu (nothing else to do) was nudged at 5 and 15 minutes. Each nudge costs a turn and the Manager has nothing the watchdog can read to say "I wait". Tracking open inbox items does not help: the inbox can be non-empty while work remains.
