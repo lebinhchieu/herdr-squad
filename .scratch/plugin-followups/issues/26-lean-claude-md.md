@@ -1,6 +1,6 @@
 # 26 A lean start keeps the user's CLAUDE.md
 
-Status: ready-for-human
+Status: done (0.13.1)
 Blocked by: none
 Aim: Squad sessions follow the user's own CLAUDE.md
 Seen in: a product goal outside this repo, 2026-12-28: the Manager wrote plain replies, because the reply-style rule lives in the user's CLAUDE.md. Asked for by Chieu.

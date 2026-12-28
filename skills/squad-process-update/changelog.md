@@ -1,3 +1,10 @@
+## v51 — 2026-12-28
+
+Plugin 0.13.1. A lean start keeps the user's own CLAUDE.md. No rule changed.
+
+changed:
+- `squad-spawn`: each role reads the user's `CLAUDE.md` (`<config dir>/CLAUDE.md`, copied at every spawn). `settings/lean.json` takes `"claude_md": false` to leave it out. why: rules the user set for every session, such as the reply style, did not reach squad sessions.
+
 ## v50 — 2026-12-22
 
 Plugin 0.13.0. Less coordination (ADR 0048): a small lone scope runs as a pair, with no Team Lead or Coach, and an unsure role stays out of the team. Reports use list prices. Rules SIZE-25, SIZE-26 and SIZE-27 are new; SIZE-1, START-19 and START-19c changed. The dashboard (`squad-board`) and its demo are removed (ADR 0049). `squad-task handin`, `pass` and `fail` check and record a task's state (ADR 0050), and the watchdog names the next step and who owes it (ADR 0051); rules REV-12, REV-13b, REV-13c, REV-13d, REV-19b, REV-1b and LC-27 changed.
