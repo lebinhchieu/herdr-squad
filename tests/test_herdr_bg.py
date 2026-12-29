@@ -41,7 +41,7 @@ class HerdrBgTest(unittest.TestCase):
         self.env = dict(os.environ, PATH=f"{stub.parent}{os.pathsep}{os.environ['PATH']}",
                         HERDR_STUB_LOG=str(self.log), HERDR_ENV="1", HERDR_PANE_ID="w1:p1",
                         HERDR_BG_STATE_DIR=str(self.tmp / "state"),
-                        HERDR_BG_TASKS_GLOB=str(self.tmp / "tasks" / "%s" / "tasks"))
+                        HERDR_BG_TASKS_GLOB=(self.tmp / "tasks" / "%s" / "tasks").as_posix())
 
     def fire(self, payload, env=None):
         return subprocess.run([BASH, str(SCRIPT), "hook"], input=json.dumps(payload), text=True,
@@ -60,6 +60,17 @@ class HerdrBgTest(unittest.TestCase):
         self.fire(self.bash_payload())
         self.assertEqual(self.calls()[-1],
                          "pane report-metadata w1:p1 --source herdr-bg --token bg=⏵ 1 shell --ttl-ms 3600000")
+
+    def test_a_windows_powershell_shell_is_found_in_temp_claude_without_uid(self):
+        # Windows: no HERDR_BG_TASKS_GLOB override, the folder is %LOCALAPPDATA%/Temp/claude (no -<uid>).
+        tasks = self.tmp / "local" / "Temp" / "claude" / "proj" / "s-win-1" / "tasks"
+        tasks.mkdir(parents=True)
+        (tasks / "p1.output").write_text("")
+        env = dict(self.env, LOCALAPPDATA=str(self.tmp / "local"))
+        del env["HERDR_BG_TASKS_GLOB"]
+        self.fire({"session_id": "s-win-1", "tool_name": "PowerShell", "tool_input": {"command": "python x.py"},
+                   "tool_response": {"backgroundTaskId": "p1"}}, env)
+        self.assertIn("bg=⏵ 1 shell", self.calls()[-1])
 
     def test_b_exit_marker_then_stop_clears(self):
         out = self.tasks / "b1.output"

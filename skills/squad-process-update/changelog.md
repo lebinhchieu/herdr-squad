@@ -1,3 +1,12 @@
+## v54 — 2026-12-30
+
+Plugin 0.13.4. `hooks/herdr-bg` sees background shells on Windows and from the PowerShell tool. No rule changed.
+
+changed:
+- `hooks/herdr-bg`: also looks in `claude/` (no uid), under `%LOCALAPPDATA%\Temp` too, and records PowerShell background shells; `hooks.json` matches `PowerShell`. why: on Windows every background shell was dropped, so the watchdog counted a Developer waiting on a test run as idle and started a PC sleep.
+
+Deploy (Chieu): run `/squad:squad-process-update` for each squad; a running session gets the new matcher only when respawned.
+
 ## v53 — 2026-12-29
 
 Plugin 0.13.3. Auto-switch is off while a pair is open (ADR 0043, amendment).

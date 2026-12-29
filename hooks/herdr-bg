@@ -17,7 +17,13 @@
 # git-bash is unverified.
 
 STATE_DIR="${HERDR_BG_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/herdr-bg}"
-TASKS_GLOB="${HERDR_BG_TASKS_GLOB:-/tmp/claude-$(id -u)/*/%s/tasks}"
+# Claude names its temp folder claude-<uid>, but plain `claude` on Windows, under %LOCALAPPDATA%\Temp.
+if [ -n "${HERDR_BG_TASKS_GLOB:-}" ]; then
+  TASKS_GLOBS=("$HERDR_BG_TASKS_GLOB")
+else
+  TASKS_GLOBS=("/tmp/claude-$(id -u)/*/%s/tasks" "/tmp/claude/*/%s/tasks")
+  [ -n "${LOCALAPPDATA:-}" ] && TASKS_GLOBS+=("${LOCALAPPDATA//\\//}/Temp/claude/*/%s/tasks")
+fi
 SOURCE=herdr-bg
 # Long: only hook events refresh the token, and a dev server can outlive an hour of idle.
 TTL_MS=3600000
@@ -27,10 +33,12 @@ TAB=$'\t'
 state_file() { printf '%s/%s.tsv' "$STATE_DIR" "$1"; }
 
 tasks_dir() {
-  local pattern
-  # shellcheck disable=SC2059
-  printf -v pattern "$TASKS_GLOB" "$1"
-  compgen -G "$pattern" | head -n1
+  local glob pattern
+  for glob in "${TASKS_GLOBS[@]}"; do
+    # shellcheck disable=SC2059
+    printf -v pattern "$glob" "$1"
+    compgen -G "$pattern" && return 0
+  done | head -n1
 }
 
 # Drop entries whose task has ended. Shell: output file gone, or Claude wrote its exit marker.
@@ -96,7 +104,7 @@ hook() {
   touch "$file"
 
   case "$(jq -r '.tool_name // empty' <<<"$input")" in
-    Bash)
+    Bash|PowerShell)
       id=$(jq -r '.tool_response.backgroundTaskId // empty' <<<"$input")
       kind=shell
       label=$(jq -r '.tool_input.command // ""' <<<"$input")

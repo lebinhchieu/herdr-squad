@@ -32,7 +32,7 @@
         "hooks": [{ "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/squad-merge-record\"" }]
       },
       {
-        "matcher": "Bash|Monitor|TaskStop",
+        "matcher": "Bash|PowerShell|Monitor|TaskStop",
         "hooks": [{ "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/herdr-bg\" hook", "timeout": 5 }]
       }
     ],
