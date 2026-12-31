@@ -70,6 +70,7 @@ Trigger is unchanged: the workspace default's 5h usage is `>=` the threshold (de
 - **Wake text:** "Your Claude account changed (1 -> 2) and this session was resumed. A message sent to you or by you in the last minutes may have failed ("not reachable"). Resend what failed and carry on; if nothing is pending, answer with one line." `CSWITCH_WAKE_TEXT` replaces it.
 - **Switches:** `CSWITCH_WAKE=on` (default) | `off`. `off` = the old behaviour: move every off-default pane, sample nothing, write no marker, wake nobody (`cwake` does nothing). Set it in the `cautoswitch` tab's environment. `cautoswitch --dry-run` writes no marker and sends no prompt.
 - **Fail direction:** an unreadable transcript, `messages.jsonl` or herdr call = not pending, one line in `cswitch.log`; it never wakes everyone.
+- **Relayed sends:** a failed `SendMessage` that `squad-log-message` delivered through herdr (`via: herdr` in `messages.jsonl`, ADR 0053) does not count for clause 2, so no agent is told to resend it.
 - **Not built:** no wake from `cswitch`; no PostToolUseFailure hook (a failed send is read from the sender's transcript instead); no task-file signal (an idle Dev waiting on QA would always look pending).
 
 ### Unverified until a live sample

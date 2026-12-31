@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 import winlaunch
 
-from squadtest import BIN
+from squadtest import BIN, fake_herdr
 
 SCRIPT = BIN / "squad-log-message"
 
@@ -320,6 +320,39 @@ class LogMessageTest(unittest.TestCase):
         self.assertEqual(recs[1]["to"], "uds:/run/u/cc-socks/99.sock")  # still logged, address kept
         self.assertIn("not an agent name", ctx)
         self.assertIn("live: qa-b, tl-1", ctx)
+
+    # ---- a failed send goes through herdr (ADR 0053) ----
+    def relay_env(self, **extra):
+        """A stub herdr on PATH that finds tl-1; tl-1 is on the goal's roster, not on the sender's."""
+        self.project("| dev-1 | dev | sc1 |  | live | s |\n| qa-w | qa-whitebox | sc1 |  | live | s |\n")
+        goal = self.sd / "goals" / "g1"
+        goal.mkdir(parents=True)
+        self.qa_roster(goal, "| tl-1 | manager |  |  | live | s |\n")
+        stub = Path(self.tmp.name) / "stub"
+        stub.mkdir()
+        fake_herdr(stub)
+        self.herdr_log = Path(self.tmp.name) / "herdr.log"
+        return {"PATH": f"{stub}{os.pathsep}{os.environ['PATH']}", "HERDR_LOG": str(self.herdr_log), "LIVE": "qa-w tl-1", **extra}
+
+    def test_a_failed_send_is_delivered_through_herdr_and_logged_like_a_sent_one(self):
+        env = self.relay_env()
+        ctx = self.task_hook("HANDIN 02: branch b, commit abc1234", env_extra=env, to="qa-w", success=False)
+        self.assertIn("herdr typed the message into the pane of qa-w", ctx)
+        self.task_hook("ASK 02: which file?", env_extra=env, to="tl-1", success=False)
+        typed = self.herdr_log.read_text(encoding="utf-8")
+        self.assertIn("agent prompt qa-w SQUAD MESSAGE from dev-1, an agent of your squad, not the user", typed)
+        self.assertIn("HANDIN 02: branch b, commit abc1234", typed)
+        self.assertEqual([(r["to"], r["type"], r.get("via")) for r in self.records_of(self.sc)],
+                         [("qa-w", "HANDIN", "herdr"), ("tl-1", "ASK", "herdr")])
+        self.assertEqual([e["ev"] for e in self.task_events()], ["handin"])
+
+    def test_a_failed_send_to_an_agent_that_is_still_starting_is_reported_not_typed(self):
+        env = self.relay_env(READY_AFTER_GETS="9")
+        ctx = self.task_hook("HANDIN 02: branch b, commit abc1234", env_extra=env, to="qa-w", success=False)
+        self.assertIn("Not delivered through herdr either (qa-w: it is still starting)", ctx)
+        self.assertNotIn("agent prompt", self.herdr_log.read_text(encoding="utf-8"))
+        self.assertFalse((self.sc / "messages.jsonl").exists())
+        self.assertEqual(self.task_events(), [])
 
     def test_no_qa_team_valid_evidence_passes_and_a_missing_image_is_w9(self):  # T19, AC4
         self.project("| dev-1 | dev | sc1 |  | live | s |\n")

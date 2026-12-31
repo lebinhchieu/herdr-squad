@@ -10,7 +10,7 @@ topic: lifecycle
 roles: all
 topic: messages
 
-`SendMessage` to the agent name in `roster.md`: `<TYPE> <TASK-ID>: <text>`. Types: `ASK`, `ANSWER`, `DECISION`, `BLOCKED`, `HANDIN`, `PASS`, `FAIL`, `STATUS`.
+`SendMessage` to `roster.md` names, in `ListAgents` or not: `<TYPE> <TASK-ID>: <text>`. Types: `ASK`, `ANSWER`, `DECISION`, `BLOCKED`, `HANDIN`, `PASS`, `FAIL`, `STATUS`.
 
 ## CORE-3 Owners
 roles: all
@@ -28,7 +28,7 @@ No agreement after 2 exchanges: its owner decides; the Manager when the owner is
 roles: all
 topic: files
 
-Write durable things to a file first, then message a pointer.
+Write durable things to a file, then send a pointer.
 
 ## CORE-6 Rules not attached
 roles: all

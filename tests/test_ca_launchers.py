@@ -847,6 +847,17 @@ class CwakeTest(Base):
         self.cwake("--mark", PANE, "--clauses", "2", "--since", "0")
         self.assertEqual(self.marker() and self.marker()[1:], ["plugin-tech-ca-repo", "failed-send"])
 
+    def test_mark_clause2_ignores_a_failed_send_that_herdr_delivered(self):  # ADR 0053: no "resend what failed"
+        self.claude()
+        self.e.set_status(PANE, "idle")
+        self.e.set_transcript(self.SID, (FIX / "transcript-tail-sendmessage-error.derived.jsonl")
+                              .read_text(encoding="utf-8").splitlines())
+        row = {"ts": "2026-10-22T21:48:10.300Z", "from": "plugin-tech-ca-repo", "to": "dev-b", "via": "herdr"}
+        for ts, want in ((row["ts"], None), ("2026-10-22T21:40:00.000Z", ["plugin-tech-ca-repo", "failed-send"])):
+            (self.scope / "messages.jsonl").write_text(json.dumps({**row, "ts": ts}) + "\n", encoding="utf-8")
+            self.cwake("--mark", PANE, "--clauses", "2", "--since", "0")
+            self.assertEqual(self.marker() and self.marker()[1:], want, ts)
+
     def test_mark_clause2_ignores_a_failure_older_than_since(self):
         self.claude()
         self.e.set_transcript(self.SID, (FIX / "transcript-tail-sendmessage-error.derived.jsonl")

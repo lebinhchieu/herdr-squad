@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # PostToolUse hook for SendMessage: append one record to messages.jsonl, in the agent's own
 # folder: $SCOPE_DIR, else $GOAL_DIR (a goal Manager), else $SQUAD_DIR (a flat squad).
+# A failed send is first delivered through herdr (squadrelay.py, ADR 0053), then logged like any other, with `via: herdr`.
 # Always exits 0, so a logging problem never interrupts the agent.
 set -uo pipefail
 
@@ -16,6 +17,19 @@ home=${SCOPE_DIR:-${GOAL_DIR:-$SQUAD_DIR}}  # legacy flat layout: SQUAD_DIR
 [[ -d $home ]] || exit 0
 command -v jq >/dev/null || { echo "squad-log-message: jq not found, message not logged (Windows: winget install jqlang.jq)" >&2; exit 0; }
 
+bindir=$(dirname "$(readlink -f "$0")")
+say() { jq -nc --arg c "$1" '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $c}}' 2>/dev/null || true; }
+
+relayed=
+if [[ $(jq -r '.tool_name == "SendMessage" and .tool_response.success == false' <<<"$input" 2>/dev/null) == true ]]; then
+  command -v python3 >/dev/null || exit 0
+  out=$(SQUAD_NAME=$SQUAD_NAME SQUAD_DIR=$SQUAD_DIR python3 "$bindir/squadrelay.py" <<<"$input" 2>/dev/null) || out=
+  relayed=$(sed -n 's/^SENT=//p' <<<"$out" | head -n 1)
+  why=$(sed -n 's/^WHY=//p' <<<"$out" | head -n 1)
+  [[ -z $why ]] || say "Not delivered through herdr either ($why). Send it again later; if it keeps failing, note it in your notes file."
+  [[ -n $relayed ]] || exit 0
+fi
+
 max=-1
 for f in "$home"/iterations/*.md; do
   n=$(basename "$f" .md)
@@ -25,17 +39,16 @@ iteration=null
 (( max >= 0 )) && iteration=$max
 
 # ASCII-safe: typed prefixes and task IDs are ASCII by convention (process.md → Messages).
-record=$(jq -c --arg from "$SQUAD_NAME" --arg ts "$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)" --argjson iteration "$iteration" '
-  select(.tool_name == "SendMessage" and .tool_response.success != false)
+record=$(jq -c --arg from "$SQUAD_NAME" --arg ts "$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)" --argjson iteration "$iteration" --arg relayed "$relayed" '
+  select(.tool_name == "SendMessage" and (.tool_response.success != false or $relayed != ""))
   | (.tool_input.message // "") as $text
   | {ts: $ts, msg_id: .tool_response.msg_id, from: $from,
-     to: (.tool_input.to // .tool_input.recipient),
+     to: (if $relayed != "" then $relayed else .tool_input.to // .tool_input.recipient end),
      type: ($text | capture("^(?<t>ASK|ANSWER|DECISION|BLOCKED|HANDIN|PASS|FAIL|STATUS)(?=[\\s:]|$)").t? // null),
      task: ($text | capture("^(?:ASK|ANSWER|DECISION|BLOCKED|HANDIN|PASS|FAIL|STATUS)[ \\t]+(?<id>[A-Z][A-Z0-9]*-[0-9]+|[0-9]+|integration|promotion)(?![A-Za-z0-9-])").id? // null),
-     text: $text, iteration: $iteration}' <<<"$input" 2>/dev/null) || exit 0
+     text: $text, iteration: $iteration} + (if $relayed != "" then {via: "herdr"} else {} end)' <<<"$input" 2>/dev/null) || exit 0
 [[ -n $record ]] || exit 0
 
-bindir=$(dirname "$(readlink -f "$0")")
 # A `uds:` socket recipient is no roster name ([CORE-2]): log the roster name of the session that owns the socket
 # (the address stays in `to_address`); when none matches keep the address and tell the sender which names to use.
 hint=
@@ -112,9 +125,10 @@ if [[ -n ${SCOPE_DIR:-} || -z ${GOAL_DIR:-} ]] && command -v python3 >/dev/null;
   [[ -z $task_ctx ]] || notice=${notice:+$notice$'\n\n'}$task_ctx
 fi
 
+[[ -z $relayed ]] || notice="Delivered: SendMessage failed, but herdr typed the message into the pane of $relayed. Do not send it again.${notice:+$'\n\n'$notice}"
 [[ -z $hint ]] || notice=${notice:+$notice$'\n\n'}$hint
 
 if [[ -n $notice ]]; then
-  jq -nc --arg c "$notice" '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $c}}' 2>/dev/null || true
+  say "$notice"
 fi
 exit 0

@@ -1,3 +1,14 @@
+## v55 — 2026-12-31
+
+Plugin 0.13.5. A message between two accounts goes through herdr (ADR 0053).
+
+changed:
+- `squad-log-message` (with the new `squadrelay.py`): when SendMessage fails, the text is typed into the recipient's pane with `herdr agent prompt`, under a line that names the sender and says it is not the user. It is logged and recorded like a sent message (`via: herdr`); the sender is told whether it arrived. Only to a live name on a roster of the squad. why: while an account switch waits for a busy agent, the team is on two accounts, and SendMessage does not cross them.
+- CORE-2 (all): send even when `ListAgents` does not show the name; CORE-5 is shorter to make room. why: an agent on the other account is never listed.
+- `cwake` (not part of the plugin): a relayed message no longer counts as a failed send. why: the agent would be told to send it twice.
+
+Deploy (Chieu): merge; run `tools/claude-accounts/install.sh`; run `/squad:squad-process-update` for each squad.
+
 ## v54 — 2026-12-30
 
 Plugin 0.13.4. `hooks/herdr-bg` sees background shells on Windows and from the PowerShell tool. No rule changed.

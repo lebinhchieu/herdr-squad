@@ -155,21 +155,41 @@ def send_failed(rec, item):
     return False
 
 
-def clause2(recs, since):
-    """A failed SendMessage result since `since`, with no later successful SendMessage to the same recipient.
+def relayed_sends(name, env):
+    """[(recipient, epoch)] of the messages `name` got through herdr after a failed SendMessage (squad-log-message, `via`)."""
+    home = env.get("SCOPE_DIR") or env.get("GOAL_DIR") or env.get("SQUAD_DIR")
+    out = []
+    try:
+        lines = open(f"{home}/messages.jsonl", encoding="utf-8", errors="replace").read().splitlines()[-500:]
+    except OSError:
+        return out
+    for l in lines:
+        try:
+            row = json.loads(l)
+            if row.get("via") == "herdr" and row.get("from") == name:
+                out.append((row.get("to"), ts_epoch(row.get("ts")) or 0))
+        except (ValueError, AttributeError):
+            continue
+    return out
+
+
+def clause2(recs, since, relayed=()):
+    """A failed SendMessage result since `since`, with no later successful SendMessage to the same recipient. One that herdr
+    delivered instead (`relayed`, logged after the call was made) counts as a success: a resend would be a duplicate.
     Real failure shape (no is_error): the user record has toolUseResult.success == false and the tool_result text is
     JSON {"success":false,...}; is_error:true is also accepted."""
-    calls, failed = {}, {}  # tool_use_id -> recipient ; recipient -> epoch of the last failure
+    calls, failed = {}, {}  # tool_use_id -> (recipient, epoch of the call) ; recipient -> epoch of the last failure
     ok = {}  # recipient -> epoch of the last success
     for r in recs:
         t = ts_epoch(r.get("timestamp")) or 0
         for it in items(r):
             if it.get("type") == "tool_use" and it.get("name") == "SendMessage":
                 inp = it.get("input") if isinstance(it.get("input"), dict) else {}
-                calls[it.get("id")] = inp.get("to") or inp.get("recipient")
+                calls[it.get("id")] = (inp.get("to") or inp.get("recipient"), t)
             elif it.get("type") == "tool_result" and it.get("tool_use_id") in calls:
-                to = calls[it["tool_use_id"]]
-                if send_failed(r, it):
+                to, called = calls[it["tool_use_id"]]
+                # the hook logs the relay between the call and its result
+                if send_failed(r, it) and not any(n == str(to).split(" [", 1)[0] and called <= at <= t + 60 for n, at in relayed):
                     if t >= since:
                         failed[to] = t
                 else:
@@ -219,7 +239,7 @@ def sample(pane, clauses, since):
             reasons.append("blocked")
         if transcript is not None and clause1(transcript):
             reasons.append("cut-off")
-    if "2" in clauses and transcript is not None and clause2(transcript, since):
+    if "2" in clauses and transcript is not None and clause2(transcript, since, relayed_sends(name, env)):
         reasons.append("failed-send")
     if "3" in clauses and transcript is not None:
         try:
