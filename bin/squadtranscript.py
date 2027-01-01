@@ -268,6 +268,43 @@ def subagent_running(path, now=None):
     return None
 
 
+def new_work(session, since):
+    """Did the main thread of `session` get, after `since`, a prompt that is not the watchdog's cold-cache or sleep one? Only a record with an
+    `origin.kind` counts (a typed, peer, task or plugin message): a tool result, a system reminder and a skill body have none."""
+    path = find_transcript(session) if session else None
+    for o in read_lines(path) if path else ():
+        att, msg = o.get("attachment"), o.get("message")
+        if o.get("isSidechain"):
+            continue
+        if o.get("type") == "user" and isinstance(msg, dict):
+            origin, body = o.get("origin"), msg.get("content")
+        elif o.get("type") == "attachment" and isinstance(att, dict) and att.get("type") == "queued_command":
+            origin, body = att.get("origin"), att.get("prompt")
+        else:
+            continue
+        if not (isinstance(origin, dict) and origin.get("kind")):
+            continue
+        if isinstance(body, list):
+            body = "".join(str(b.get("text", "")) for b in body if isinstance(b, dict) and b.get("type") == "text")
+        try:
+            ts = parse_ts(o["timestamp"]).timestamp()
+        except (KeyError, TypeError, ValueError, AttributeError):
+            continue
+        if ts > since and not str(body or "").startswith(("COLD CACHE: ", "SLEEP: ")):
+            return True
+    return False
+
+
+def main_session(session):
+    """Is `session` one that runs in a pane? Its transcript exists and was not written by `claude -p` or the SDK: such a run
+    started from an agent's shell inherits HERDR_PANE_ID, so herdr may report it as the pane's session."""
+    path = find_transcript(session) if session else None
+    if path is None:
+        return False
+    entry = next((o["entrypoint"] for o in read_lines(path) if isinstance(o.get("entrypoint"), str)), "")
+    return not entry.startswith("sdk")
+
+
 if __name__ == "__main__":
     import sys
     # squadtranscript.py subagent-running <session>: prints the id of a running subagent, or nothing (squad-respawn)
@@ -281,5 +318,11 @@ if __name__ == "__main__":
     if len(sys.argv) == 4 and sys.argv[1] == "prompt-seen":
         print(prompt_seen(sys.argv[2], prompt_head(sys.argv[3])))
         sys.exit(0)
-    print("usage: squadtranscript.py prompt-seen <session> <prompt text> | subagent-running <session>", file=sys.stderr)
+    # squadtranscript.py new-work <session> <epoch> | main-session <session>: prints yes, or nothing (squad-respawn)
+    if len(sys.argv) == 4 and sys.argv[1] == "new-work" or len(sys.argv) == 3 and sys.argv[1] == "main-session":
+        if new_work(sys.argv[2], float(sys.argv[3])) if sys.argv[1] == "new-work" else main_session(sys.argv[2]):
+            print("yes")
+        sys.exit(0)
+    print("usage: squadtranscript.py prompt-seen <session> <prompt text> | subagent-running <session> | new-work <session> <epoch> | "
+          "main-session <session>", file=sys.stderr)
     sys.exit(2)

@@ -80,6 +80,15 @@ class HerdrBgTest(unittest.TestCase):
         self.fire({"session_id": "s1", "hook_event_name": "Stop"})
         self.assertIn("--clear-token bg", self.calls()[-1])
 
+    def test_b_killed_marker_then_stop_clears(self):  # followups 31 AC3: TaskStop on a killed shell fails, so no hook removes the row
+        out = self.tasks / "b1.output"
+        out.write_text("")
+        self.fire(self.bash_payload())
+        out.write_text("half a line\n[killed]\n")
+        self.fire({"session_id": "s1", "hook_event_name": "Stop"})
+        self.assertIn("--clear-token bg", self.calls()[-1])
+        self.assertEqual(self.rows(), [])
+
     def test_c_taskstop_clears(self):
         (self.tasks / "b1.output").write_text("")
         self.fire(self.bash_payload())

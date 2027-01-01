@@ -3,7 +3,7 @@
 // the /squads hooks come from squads/register.tsx. One session.start starts both.
 import type { Register } from 'claude-code'
 
-import { deliverWaiting, homeOf, isActive, openPane, retryFailed, start, stop } from './po-inbox/actions'
+import { deliverWaiting, homeOf, isActive, openPane, retryFailed, start, startIfKnownNow, stop } from './po-inbox/actions'
 import { registerUi } from './po-inbox/ui'
 import { registerSquads } from './squads/register'
 import { start as startSquads } from './squads/actions'
@@ -11,7 +11,7 @@ import { start as startSquads } from './squads/actions'
 export const register: Register = (on) => {
   on('session.start', async ($, e, next) => {
     await startSquads($)
-    const home = await homeOf($)
+    const home = await homeOf($, e.cwd)
     if (home) await start($, home)
     return next(e)
   }).catch(($, e, next) => next(e))
@@ -23,6 +23,7 @@ export const register: Register = (on) => {
 
   on('turn.complete', async ($, e, next) => {
     if (isActive()) await retryFailed($)
+    else await startIfKnownNow($)
     return next(e)
   }).catch(($, e, next) => next(e))
 

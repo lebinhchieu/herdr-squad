@@ -167,6 +167,20 @@ def live_names(roster):
     return names
 
 
+def stale_name(payload):
+    """The live roster name that the transcript of the payload's session carries: a session resumed by hand whose roster row holds
+    another session id. None when it has no such name. Call it only after resolve found nothing. Never raises."""
+    try:
+        import squadtranscript
+        path = squadtranscript.find_transcript(payload["session_id"])
+        name = squadtranscript.agent_name(path) if path else None
+        if name and any(name in live_names(r) for root in _roots(os.environ, payload) for r in _rosters(root)):
+            return name
+    except Exception:
+        pass
+    return None
+
+
 def resolve_address(address, roster, config_dir=None):
     """Roster name of a `uds:<socket>` recipient: the session that owns the socket, looked up in `roster` (a roster.md
     path). None when the address is no socket, the socket is unknown or its session is not on this roster. Never raises."""

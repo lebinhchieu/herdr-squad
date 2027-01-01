@@ -51,6 +51,11 @@ if [[ $smode == composed ]]; then
   fi
 fi
 
+# Set by the watchdog: the epoch at which it asked for the notes. The old session is kept when it got work after that (got_work).
+since=${SQUAD_RESPAWN_SINCE:-}
+unset SQUAD_RESPAWN_SINCE  # squad-spawn may start a watchdog, which must not inherit it
+[[ $since =~ ^[0-9]+(\.[0-9]+)?$ ]] || since=""
+
 # Split by hand: `read` with a tab IFS collapses an empty scope (the Manager has none) and shifts the columns.
 row=$("$bin/squad-usage" --squad-dir "$home" --get "$name")
 role=${row%%$'\t'*}
@@ -113,6 +118,13 @@ if [[ $force != 1 ]]; then
     echo "warning: $notes is $age min old (more than 10 minutes); rewrite it before the new session reads it (squad-process rule NOTE-1)" >&2
   fi
 fi
+# The roster may name an older session (`claude --resume`, `/clear`, `herdr agent rename`): herdr knows the live one.
+live=$(herdr agent get "$name" 2>/dev/null | jq -r '.result.agent.agent_session.value // empty' 2>/dev/null) || live=""
+if [[ -n $live && $live != "$old_session" && -n $(python3 "$bin/squadtranscript.py" main-session "$live" 2>/dev/null) ]]; then
+  echo "warning: $name runs session $live, not ${old_session:-(none)} as in roster.md; using the live one" >&2
+  old_session=$live
+  [[ $dry == 1 ]] || "$bin/squad-usage" --squad-dir "$home" --set-session "$name" "$live" || true
+fi
 # A subagent still running in the old session dies with its pane: wait for it (the cold-cache pass and the sleep phase skip
 # such an agent too). --force skips this; a dry run says so and goes on.
 if [[ $force != 1 && -n $old_session ]]; then
@@ -140,6 +152,16 @@ fi
 old_pane=$(herdr agent get "$name" | jq -r '.result.agent.pane_id // .result.pane_id // empty')
 [[ -n $old_pane ]] || { echo "no live agent named $name" >&2; exit 1; }
 
+# A respawn the watchdog started (since is set) never takes a session away from somebody who just wrote to it. A respawn the agent
+# or a person runs skips this: the agent's own pane is busy by design.
+got_work() {  # $1 = the old pane's herdr name
+  [[ -n $since ]] || return 1
+  case $(herdr agent get "$1" 2>/dev/null | jq -r '.result.agent.agent_status // empty' 2>/dev/null) in working|blocked) return 0 ;; esac
+  [[ -n $old_session && -n $(python3 "$bin/squadtranscript.py" new-work "$old_session" "$since" 2>/dev/null) ]]
+}
+kept="kept the old session of $name: it got a prompt or works since it was asked for its notes"
+if got_work "$name"; then echo "$kept" >&2; exit 1; fi
+
 # Log the respawn (COST-14 needs it) after every refusal above and before the spawn. Same append rules as bin/squad-usage-hook
 # (flock, else an atomic mkdir lock). A log problem warns once and never stops the respawn.
 log_respawn() {
@@ -164,9 +186,22 @@ log_respawn() {
 log_respawn 2>/dev/null || echo "warning: could not write the respawn event to $home/usage-events.jsonl; going on" >&2
 
 herdr agent rename "$name" "$prev" >/dev/null
-SQUAD_DIR=$squad_dir SQUAD_RESPAWN=1 "${spawn[@]}" || {
+spawned=$(SQUAD_DIR=$squad_dir SQUAD_RESPAWN=1 "${spawn[@]}") || {
   rc=$?
+  [[ -z $spawned ]] || printf '%s\n' "$spawned"
   herdr agent rename "$prev" "$name" >/dev/null
   exit "$rc"  # 2 = refused (no pin, compose error), 1 = runtime missing or other
 }
+# The spawn took up to a minute: look once more before the old pane goes. Names first, so the name is never without a pane.
+if got_work "$prev"; then
+  herdr agent rename "$name" "drop-$$" >/dev/null || true
+  herdr agent rename "$prev" "$name" >/dev/null || echo "warning: could not give the old pane its name back: herdr agent rename $prev $name" >&2
+  "$bin/squad-usage" --squad-dir "$home" --set-session "$name" "$old_session" || echo "warning: roster.md still names the closed session of $name" >&2
+  rm -f "$home/roles/$name.lazy"
+  new_pane=$(jq -r '.pane // empty' <<<"$spawned" 2>/dev/null) || new_pane=""
+  if [[ -n $new_pane && $new_pane != "$old_pane" ]]; then herdr pane close "$new_pane" >/dev/null || true; fi
+  echo "$kept" >&2
+  exit 1
+fi
+printf '%s\n' "$spawned"
 herdr pane close "$old_pane" >/dev/null

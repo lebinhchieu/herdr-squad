@@ -1,6 +1,6 @@
-# 31 squad-report reads the task events
+# 32 squad-report reads the task events
 
-Status: done (0.14.1)
+Status: done (0.14.2)
 Blocked by: none
 Aim: The report's numbers per task are right, so the Coach can judge rules on them
 Seen in: four product scopes outside this repo, 2026-12-23 to 2026-12-31 (Coach plugin proposals): 2 passed tasks shown where the tracker had 9; 0 passed in two scopes with no QA; each task's work booked to the other task; one hand-in failed by both QAs counted as 2 returns. Asked for by Chieu, 2027-01-01.

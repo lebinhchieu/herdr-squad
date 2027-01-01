@@ -1,6 +1,6 @@
-## v57 — 2027-01-01
+## v58 — 2027-01-01
 
-Plugin 0.14.1. `squad-report` reads the task events (ADR 0014, addendum). No rule changed.
+Plugin 0.14.2. `squad-report` reads the task events (ADR 0014, addendum). No rule changed.
 
 changed:
 - `squad-report`: hand-ins, verdicts, returns, passed tasks and the time and cost per task come from what `squad-task` recorded; messages are the fallback for a task with no events. why: a scope with no QA showed 0 passed tasks and booked each task's work to another one, and the Coach keeps or removes rules on these numbers.
@@ -9,7 +9,19 @@ changed:
 
 A per-task number of a report made before this version does not compare with a new one. An overlay rule whose metric is returns, check turns or cost per passed task needs its baseline read again: rebuild the old scope's report with `squad-report <scope> --no-html --out <other folder>` while its transcripts exist.
 
-Deploy (Chieu): merge; `claude plugin update` to 0.14.1; run `/squad:squad-process-update` for each squad. Rollback: revert the merge.
+Deploy (Chieu): merge; `claude plugin update` to 0.14.2; run `/squad:squad-process-update` for each squad. Rollback: revert the merge.
+
+## v57 — 2027-01-01
+
+Plugin 0.14.1. The watchdog restarts a cold Manager again after its session moved. No rule changed.
+
+changed:
+- `squad-watchdog`, `squad-respawn`: a roster session that differs from the one herdr reports is corrected, with one log line (`roster: ... corrected`). why: after `claude --resume`, `/clear` or `herdr agent rename` the cold pass read a dead session and skipped the agent in silence.
+- `squad-respawn`: a respawn the watchdog started looks again before it closes the old pane, and keeps the old session when it works or got a prompt. why: a pane was closed 2 s after Chieu typed into it.
+- `hooks/herdr-bg`: a shell that ends with `[killed]` is dropped. why: it showed as running for days, and the cold pass skips an agent with a running shell.
+- `/inbox`: works in a Manager session resumed by hand (found by its roster session, like the hooks). A session that carries a squad name but is not in the roster says so once and names `squad-respawn <name>`.
+
+Deploy (Chieu): run `/squad:squad-process-update` for each squad; restart a running watchdog (it keeps its old code).
 
 ## v56 — 2027-01-01
 

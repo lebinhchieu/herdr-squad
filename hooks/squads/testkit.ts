@@ -22,6 +22,8 @@ export async function boot($: any, on: any, stdout: string, env: Record<string, 
   w.clock = mock.clock(on)
   on('session.start', (_$: any, e: any) => ({ cwd: e.cwd }))
   on('process.run', async (_$: any, e: any) => {
+    // po-inbox asks who a session without SQUAD_ROLE is: not a run of /squads
+    if (String(e.argv[1]).endsWith('/bin/squad-whoami')) return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     w.runs.push(e.argv)
     if (w.gate) await w.gate
     return { value: { ...w.reply, isStdoutTruncated: false, isStderrTruncated: false } }

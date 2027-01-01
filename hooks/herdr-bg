@@ -41,7 +41,7 @@ tasks_dir() {
   done | head -n1
 }
 
-# Drop entries whose task has ended. Shell: output file gone, or Claude wrote its exit marker.
+# Drop entries whose task has ended. Shell: output file gone, or Claude wrote its end marker.
 # Monitor: expiry passed; a monitor row without the expiry column (old hook) is dropped.
 reconcile() {
   local sid=$1 file dir tmp id rest now exp tabs
@@ -61,7 +61,8 @@ reconcile() {
       continue
     fi
     [ -n "$dir" ] && [ -f "$dir/$id.output" ] || continue
-    grep -q '^\[exited with code' "$dir/$id.output" && continue
+    # The two ends Claude writes. TaskStop on a killed shell fails, and a failed tool call runs no hook.
+    grep -qE '^\[(exited with code|killed\])' "$dir/$id.output" && continue
     printf '%s\t%s\n' "$id" "$rest"
   done <"$file" >"$tmp"
   mv "$tmp" "$file"
