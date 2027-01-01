@@ -1,5 +1,6 @@
 """Seam B: the SendMessage hook. Payload on stdin in, line in messages.jsonl out."""
 import json
+import time
 import os
 import tempfile
 import unittest
@@ -353,6 +354,15 @@ class LogMessageTest(unittest.TestCase):
         self.assertNotIn("agent prompt", self.herdr_log.read_text(encoding="utf-8"))
         self.assertFalse((self.sc / "messages.jsonl").exists())
         self.assertEqual(self.task_events(), [])
+
+    def test_a_failed_send_waits_for_the_watchdog_when_the_pane_is_still_starting(self):  # ADR 0055
+        env = self.relay_env(READY_AFTER_GETS="9")
+        (self.sc / "watchdog.state.json").write_text(json.dumps({"beat": time.time()}), encoding="utf-8")
+        ctx = self.task_hook("HANDIN 02: branch b, commit abc1234", env_extra=env, to="qa-w", success=False)
+        self.assertIn("Queued (qa-w: it is still starting)", ctx)
+        [f] = (self.sc / "relay").glob("*.json")
+        self.assertEqual(json.loads(f.read_text(encoding="utf-8"))["text"], "HANDIN 02: branch b, commit abc1234")
+        self.assertEqual([e["ev"] for e in self.task_events()], ["handin"])
 
     def test_no_qa_team_valid_evidence_passes_and_a_missing_image_is_w9(self):  # T19, AC4
         self.project("| dev-1 | dev | sc1 |  | live | s |\n")

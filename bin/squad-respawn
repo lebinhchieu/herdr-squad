@@ -4,12 +4,15 @@
 # Safe to run from the agent's own pane: the old pane is closed last.
 set -euo pipefail
 
-[[ $# -lt 1 || $1 == -h || $1 == --help ]] && { echo "Usage: squad-respawn <agent-name> [--dry-run] [--force] [--lazy]"; exit 2; }
-name=$1 dry=0 force=0 lazy=0
+[[ $# -lt 1 || $1 == -h || $1 == --help ]] && { echo "Usage: squad-respawn <agent-name> [--dry-run] [--force] [--lazy] [--account 1|2|3|default]"; exit 2; }
+name=$1 dry=0 force=0 lazy=0 account=""  # --account moves the agent (ADR 0055); without it the recorded account stays
 shift
+want=0
 for a in "$@"; do
-  case $a in --dry-run) dry=1 ;; --force) force=1 ;; --lazy) lazy=1 ;; *) echo "Usage: squad-respawn <agent-name> [--dry-run] [--force] [--lazy]" >&2; exit 2 ;; esac
+  if [[ $want == 1 ]]; then want=0 account=$a; continue; fi
+  case $a in --dry-run) dry=1 ;; --force) force=1 ;; --lazy) lazy=1 ;; --account) want=1 ;; *) echo "Usage: squad-respawn <agent-name> [--dry-run] [--force] [--lazy] [--account 1|2|3|default]" >&2; exit 2 ;; esac
 done
+[[ $want == 0 && ( -z $account || $account =~ ^([123]|default)$ ) ]] || { echo "--account needs 1, 2, 3 or default" >&2; exit 2; }
 set -- "$name" "$@"  # the pinned hand-off below passes the original arguments on
 
 command -v jq >/dev/null || { echo "squad-respawn needs jq: install it (Windows: winget install jqlang.jq)" >&2; exit 1; }
@@ -87,11 +90,12 @@ prompt="RESPAWN: you are $name, restarted fresh. Read your notes \$$home_var/rol
 ovr_args=()
 if [[ -f $home/roles/$name.overrides ]]; then
   while IFS='=' read -r k v || [[ -n $k ]]; do
-    case $k in model|effort) ;; *) continue ;; esac
+    case $k in model|effort) ;; account) [[ -z $account ]] || continue ;; *) continue ;; esac
     [[ $v =~ ^[A-Za-z0-9][][A-Za-z0-9._-]*$ ]] || { echo "bad $k value in $home/roles/$name.overrides: refusing" >&2; exit 1; }
     ovr_args+=("--$k" "$v")
   done < "$home/roles/$name.overrides"
 fi
+[[ -z $account ]] || ovr_args+=(--account "$account")
 # --lazy: start the session and send nothing; the first message that reaches it is the first turn (squad-lazy-hook reads the marker).
 spawn=("$bin/squad-spawn" "$role" "$name" "${scope_args[@]}" "${wt_args[@]}" "${title_args[@]}" "${ovr_args[@]}")
 if [[ $lazy == 1 ]]; then spawn+=(--lazy); else spawn+=(--prompt "$prompt"); fi

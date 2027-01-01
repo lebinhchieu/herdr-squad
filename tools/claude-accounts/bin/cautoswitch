@@ -155,17 +155,25 @@ def pick_next(cur5, others, now):
     return None, "no other account has a lower 5h and a 7d under 100%"
 
 
+def live_usage(acct):
+    """The answer of the live usage endpoint (five_hour, seven_day), or None when the login is expired. Raises when there is
+    no login or no answer. An expired token is refreshed first."""
+    c = read_creds(acct)
+    if c.get("expiresAt", 0) / 1000 <= time.time() + 60:
+        refresh_token(acct)
+        c = read_creds(acct)
+    if c.get("expiresAt", 0) / 1000 <= time.time():
+        return None
+    req = urllib.request.Request("https://api.anthropic.com/api/oauth/usage", headers={
+        "Authorization": "Bearer " + c["accessToken"], "anthropic-beta": "oauth-2025-04-20"})
+    return json.loads(urllib.request.urlopen(req, timeout=8).read())
+
+
 def usage(acct):
     """(five_pct, week_pct, week_reset_epoch or None) from the live usage endpoint, else a fresh cache, else None."""
     try:
-        c = read_creds(acct)
-        if c.get("expiresAt", 0) / 1000 <= time.time() + 60:
-            refresh_token(acct)
-            c = read_creds(acct)
-        if c.get("expiresAt", 0) / 1000 > time.time():
-            req = urllib.request.Request("https://api.anthropic.com/api/oauth/usage", headers={
-                "Authorization": "Bearer " + c["accessToken"], "anthropic-beta": "oauth-2025-04-20"})
-            d = json.loads(urllib.request.urlopen(req, timeout=8).read())
+        d = live_usage(acct)
+        if d:
             return d["five_hour"]["utilization"], d["seven_day"]["utilization"], iso_epoch(d["seven_day"].get("resets_at"))
     except Exception:
         pass
@@ -197,10 +205,12 @@ def claude_envs():
 
 
 def squad_panes():
-    """{pane_id: (squad_name, account, workspace)} for every running claude process with SQUAD_NAME."""
+    """{pane_id: (squad_name, account, workspace)} for every running claude process with SQUAD_NAME and no account of its own."""
     out = {}
     SQUAD_ENV.clear()
     for env in claude_envs():
+        if env.get("SQUAD_ACCOUNT") in CFG:
+            continue  # the user named its account (`squad-spawn --account`): it does not follow the workspace default
         acct = ACCT_OF.get(norm(env.get("CLAUDE_CONFIG_DIR") or CFG["1"]))
         if env.get("SQUAD_NAME") and env.get("HERDR_PANE_ID") and env.get("HERDR_WORKSPACE_ID") and acct:
             out[env["HERDR_PANE_ID"]] = (env["SQUAD_NAME"], acct, env["HERDR_WORKSPACE_ID"])
@@ -585,7 +595,7 @@ def went_quiet(pane):
 def workspace_default(ws):
     """cdefault is the one source of truth for the file format and the global fallback."""
     r = run_bin("cdefault", capture_output=True, text=True, encoding="utf-8", errors="replace",
-                env={**os.environ, "HERDR_ENV": "1", "HERDR_WORKSPACE_ID": ws})
+                env={**os.environ, "HERDR_ENV": "1", "HERDR_WORKSPACE_ID": ws, "SQUAD_ACCOUNT": ""})
     return r.stdout.strip() if r.stdout.strip() in CFG else "1"
 
 

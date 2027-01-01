@@ -34,6 +34,9 @@ Options:
   --task NN        (NN: a ticket number, integration or promotion) builds the first prompt from the ticket (dev and checkers); a dev also claims ticket NN for this Developer once it is up (squad-task claim, so the /squads pane shows
                    it `in progress`). Also read from env SQUAD_SPAWN_TASK. A claim problem warns, never fails the spawn.
                    Another role: warning, ignored. No claim with --worktree (a respawn).
+  --account N      Run this agent on Claude account N (1, 2 or 3) instead of the workspace's; only when the PO asked for it
+                   (ADR 0055). Default for a dev with --task: the ticket's `Account:` line, else none. `default` ignores that
+                   line. An account that cannot work now refuses (exit 3) before anything is made. A respawn keeps it.
   --lazy           Start the session and send it nothing (squad-respawn --lazy): no prompt, no first-prompt wait, and
                    roles/<agent>.lazy holds its session id so squad-lazy-hook briefs it on its first message.
                    Refused (exit 2) with --prompt or --task.
@@ -73,7 +76,7 @@ for a in "${orig_args[@]}"; do
   handoff_args+=("$a")
 done
 role=$1 name=$2; shift 2
-squad=${SQUAD:-} scope="" goal="" repo="" base="" worktree="" prompt="" title="" model="" effort="" dry=0 lazy=0 task="" claim_branch=""
+squad=${SQUAD:-} scope="" goal="" repo="" base="" worktree="" prompt="" title="" model="" effort="" dry=0 lazy=0 task="" claim_branch="" account=""
 while [[ $# -gt 0 ]]; do
   case $1 in
     --squad) squad=$2; shift 2 ;;
@@ -87,6 +90,7 @@ while [[ $# -gt 0 ]]; do
     --model) model=$2; shift 2 ;;
     --effort) effort=$2; shift 2 ;;
     --task) [[ $# -ge 2 ]] || { echo "--task needs a task id" >&2; exit 2; }; task=$2; shift 2 ;;
+    --account) [[ ${2:-} =~ ^([123]|default)$ ]] || { echo "--account needs 1, 2, 3 or default" >&2; exit 2; }; account=$2; shift 2 ;;
     --lazy) lazy=1; shift ;;
     --dry-run) dry=1; shift ;;
     *) echo "unknown option: $1" >&2; usage; exit 2 ;;
@@ -191,6 +195,7 @@ if [[ -d $squad_dir/scopes ]]; then
       [[ -n $pin_ver ]] || { pin_ver=$(basename "$runtime"); pin_ver=${pin_ver%-*}; }
       if [[ $pin_ver =~ ^0\.([0-9]+)\. ]] && (( BASH_REMATCH[1] < 6 )) \
          && [[ $(readlink -f "$runtime/bin/squad-spawn" 2>/dev/null) != "$(readlink -f "$0")" ]]; then
+        [[ -z $account || $account == default ]] || { echo "scope $scope is pinned to plugin $pin_ver, which cannot run an agent on another account; nothing created" >&2; exit 2; }
         [[ -f $runtime/bin/squad-spawn ]] || { echo "warning: pinned runtime $runtime (plugin $pin_ver) has no bin/squad-spawn; refusing, nothing created (the running engine would reject size: in $scope_dir/scope.md)" >&2; exit 1; }
         if [[ $dry == 1 ]]; then
           echo "would hand off to the pinned runtime: ${task:+SQUAD_SPAWN_TASK=$task }$runtime/bin/squad-spawn ${handoff_args[*]}"
@@ -237,7 +242,21 @@ if [[ -n $task ]]; then
   else
     built=$("$plugin_root/bin/squad-task-prompt" "$task" --role "$role" --name "$name" --scope-home "$scope_dir" --repo-root "$project_dir") || exit 2
     prompt="$built${prompt:+ $prompt}"
+    if [[ $role == dev && -z $account ]]; then
+      account=$(python3 "$plugin_root/bin/squadaccount.py" ticket "$task" "$scope_dir" "$project_dir") || exit 2
+      account=${account%$'\r'}
+    fi
   fi
+fi
+
+# An account the PO asked for (ADR 0055) is checked before any worktree, label or herdr call. Never a fallback to another one.
+[[ $account != default ]] || account=""
+if [[ -n $account ]]; then
+  acct_text=$(python3 "$plugin_root/bin/squadaccount.py" check "$account") || {
+    echo "account refused: ${acct_text:-no answer}. $name was not started. The Manager tells the PO and asks what to do (squad-process rule SPAWN-14); never pick another account yourself" >&2
+    exit 3
+  }
+  echo "account of $name: ${acct_text%$'\r'}" >&2
 fi
 
 # scope.md `model <role>: <model> <effort>` lines (ticket 20): the level between a flag/recorded override and the
@@ -561,6 +580,7 @@ env_args=(--env "SQUAD=$squad" --env "SQUAD_DIR=$squad_dir" --env "SQUAD_NAME=$n
 [[ -z $scope_dir ]] || env_args+=(--env "SCOPE_DIR=$scope_dir")
 [[ -z $goal_dir ]] || env_args+=(--env "GOAL_DIR=$goal_dir")
 [[ -n $plugin_dir ]] && env_args+=(--env "SQUAD_PLUGIN_DIR=$plugin_dir")
+[[ -z $account ]] || env_args+=(--env "SQUAD_ACCOUNT=$account")  # the shell rc asks `cdefault`, which reads it first
 env_args+=("${runtime_env[@]}")
 [[ -z $user_claude_md ]] || env_args+=(--env "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1")
 
@@ -601,9 +621,9 @@ fi
 # <home>/labels/, the folder the agent later reads through its own SCOPE_DIR/GOAL_DIR/SQUAD_DIR.
 # A label must never stop an agent from starting: on failure the label is the name.
 if [[ $dry == 1 ]]; then
-  label=$("$plugin_root/bin/squad-label" --init --dry-run --home "$home" --agent "$name" --role "$role" --title "$title") || label=$name
+  label=$("$plugin_root/bin/squad-label" --init --dry-run --home "$home" --agent "$name" --role "$role" --title "$title" --account "$account") || label=$name
 else
-  label=$("$plugin_root/bin/squad-label" --init --home "$home" --agent "$name" --role "$role" --title "$title") || label=""
+  label=$("$plugin_root/bin/squad-label" --init --home "$home" --agent "$name" --role "$role" --title "$title" --account "$account") || label=""
   if [[ -z $label ]]; then
     echo "warning: squad-label --init failed; the tab of $name is labelled $name" >&2
     label=$name
@@ -674,6 +694,19 @@ start_err=$(herdr agent start "$name" --kind claude --pane "$pane" --timeout 120
   fi
 }
 
+# The account is set by the pane's shell rc (`cdefault`). Without that line the session runs on another account: close it
+# before it has a roster row or a prompt.
+if [[ -n $account ]]; then
+  on=$(python3 "$plugin_root/bin/squadaccount.py" of-session "$session" "${SQUAD_SPAWN_ACCOUNT_WAIT:-15}" 2>/dev/null) || on=""
+  on=${on%$'\r'}
+  if [[ -z $on ]]; then echo "warning: could not see which account $name runs on (asked: $account); check its status line" >&2
+  elif [[ $on != "$account" ]]; then
+    herdr tab close "$tab" >/dev/null 2>&1 || true
+    echo "account refused: $name came up on account $on, not $account; closed. The shell rc must set CLAUDE_CONFIG_DIR from cdefault (tools/claude-accounts/HANDOFF.md)" >&2
+    exit 3
+  fi
+fi
+
 "$plugin_root/bin/squad-usage" --squad-dir "$home" --set-session "$name" "$session" --role "$role" --scope "$scope"
 # Log the spawn, except for a respawn (squad-respawn sets SQUAD_RESPAWN=1 and has logged `respawn`). A failure only warns.
 [[ -n ${SQUAD_RESPAWN:-} ]] || "$plugin_root/bin/squad-event" "$home" spawn "$name" "$role" "$scope" "$session" 2>/dev/null \
@@ -695,9 +728,9 @@ fi
 
 ovr_file=$home/roles/$name.overrides
 rm -f "$ovr_file"
-if [[ -n $ovr_model || -n $ovr_effort ]]; then
+if [[ -n $ovr_model || -n $ovr_effort || -n $account ]]; then
   mkdir -p "$home/roles"
-  { [[ -z $ovr_model ]] || echo "model=$ovr_model"; [[ -z $ovr_effort ]] || echo "effort=$ovr_effort"; } > "$ovr_file"
+  { [[ -z $ovr_model ]] || echo "model=$ovr_model"; [[ -z $ovr_effort ]] || echo "effort=$ovr_effort"; [[ -z $account ]] || echo "account=$account"; } > "$ovr_file"
 fi
 
 # A later spawn of this name clears an old "never started" marker (ticket 02's watchdog reads it).

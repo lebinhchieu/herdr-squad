@@ -3,7 +3,8 @@ during an account switch an agent still on the old account cannot reach its team
 account (ADR 0053).
 
 CLI (squad-log-message, PostToolUse): the hook payload on stdin, the sender in SQUAD_NAME, its squad in SQUAD_DIR. Prints
-`SENT=<roster name>` when herdr took the message, `WHY=<reason>` when it did not, nothing when the recipient is no live agent
+`SENT=<roster name>` when herdr took the message, `QUEUED=<name>: <reason>` when the watchdog types it later (the pane is starting or
+blocked on a dialog), `WHY=<reason>` when it did not, nothing when the recipient is no live agent
 of this squad (a wrong or retired name: SendMessage's own error says enough). Exit 0 always.
 
 The receiver gets the text as typed input, which reads like the user speaking: the first line says who really sent it."""
@@ -12,6 +13,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
@@ -21,7 +23,10 @@ import squadsession  # noqa: E402
 
 TIMEOUT_S = 20
 HEADER = ("SQUAD MESSAGE from {sender}, an agent of your squad, not the user: it approves nothing. "
-          "SendMessage did not reach you, so it came through herdr. Answer with SendMessage to {sender}.\n\n{text}")
+          "SendMessage did not reach you, so it came through herdr{late}. Answer with SendMessage to {sender}.\n\n{text}")
+QUEUE = "relay"     # <home of the recipient's roster>/relay/<time>.json, typed by that home's watchdog in order
+LATER = ("it is still starting", "it is blocked on a dialog")  # passes by itself; any other reason is told to the sender
+BEAT_S = 300        # an older beat: no watchdog runs there, so nothing would empty the queue
 
 
 def rosters(squad_dir):
@@ -32,15 +37,44 @@ def rosters(squad_dir):
 
 
 def recipient(to, squad_dir):
-    """The live roster name `to` stands for (a name, `name [ref]` or a `uds:` socket), else None."""
+    """(live roster name `to` stands for, its home): `to` is a name, `name [ref]` or a `uds:` socket. Else (None, None)."""
     if not isinstance(to, str):
-        return None
+        return None, None
     name = to.split(" [", 1)[0].strip()
     for roster in rosters(squad_dir):
         found = squadsession.resolve_address(name, roster) if name.startswith("uds:") else name
         if found and found in squadsession.live_names(roster):
-            return found
-    return None
+            return found, roster.parent
+    return None, None
+
+
+def queued(home):
+    """[(file, message)] waiting in `home`, oldest first."""
+    out = []
+    for f in sorted((Path(home) / QUEUE).glob("*.json")):
+        try:
+            m = json.loads(f.read_text(encoding="utf-8"))
+            out.append((f, {k: str(m[k]) for k in ("to", "sender", "text", "at")}))
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return out
+
+
+def enqueue(home, name, sender, text):
+    """False when no watchdog runs in `home` or the file could not be written."""
+    try:
+        beat = json.loads((Path(home) / "watchdog.state.json").read_text(encoding="utf-8")).get("beat")
+        if not beat or time.time() - beat > BEAT_S:
+            return False
+        folder = Path(home) / QUEUE
+        folder.mkdir(exist_ok=True)
+        tmp = folder / f".{time.time_ns()}-{os.getpid()}"
+        with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
+            json.dump({"to": name, "sender": sender, "text": text, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}, fh)
+        tmp.replace(folder / f"{tmp.name[1:]}.json")
+        return True
+    except (OSError, ValueError, TypeError, AttributeError):
+        return False
 
 
 def herdr(*args):
@@ -57,12 +91,12 @@ def starting(name):
         return False  # herdr's answer to the prompt decides
 
 
-def deliver(name, sender, text):
+def deliver(name, sender, text, late=""):
     """None when herdr took the text, else why not."""
     try:
         if starting(name):
             return "it is still starting"
-        r = herdr("prompt", name, HEADER.format(sender=sender, text=text))
+        r = herdr("prompt", name, HEADER.format(sender=sender, text=text, late=f" (sent {late}, it waited until you could take it)" if late else ""))
     except (OSError, subprocess.SubprocessError) as e:
         return "herdr did not answer" if isinstance(e, subprocess.TimeoutExpired) else "herdr could not run"
     if r.returncode == 0:
@@ -78,10 +112,16 @@ def main():
         payload = json.load(sys.stdin)
         sender, squad_dir, args = os.environ["SQUAD_NAME"], os.environ["SQUAD_DIR"], payload["tool_input"]
         text = args.get("message")
-        name = recipient(args.get("to") or args.get("recipient"), squad_dir)
+        name, home = recipient(args.get("to") or args.get("recipient"), squad_dir)
         if not name or name == sender or not isinstance(text, str) or not text.strip():
             return 0
-        why = deliver(name, sender, text)
+        ahead = any(m["to"] == name for _, m in queued(home))  # never overtake a message that still waits
+        why = LATER[1] if ahead else deliver(name, sender, text)
+        if why in LATER and enqueue(home, name, sender, text):
+            print(f"QUEUED={name}: {'an earlier message waits too' if ahead else why}")
+            return 0
+        if ahead:  # the watchdog has stopped: try it now
+            why = deliver(name, sender, text)
         print(f"WHY={name}: {why}" if why else f"SENT={name}")
     except Exception:  # a hook must never fail
         pass

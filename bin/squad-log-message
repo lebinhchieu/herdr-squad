@@ -20,11 +20,13 @@ command -v jq >/dev/null || { echo "squad-log-message: jq not found, message not
 bindir=$(dirname "$(readlink -f "$0")")
 say() { jq -nc --arg c "$1" '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $c}}' 2>/dev/null || true; }
 
-relayed=
+relayed= queued=
 if [[ $(jq -r '.tool_name == "SendMessage" and .tool_response.success == false' <<<"$input" 2>/dev/null) == true ]]; then
   command -v python3 >/dev/null || exit 0
   out=$(SQUAD_NAME=$SQUAD_NAME SQUAD_DIR=$SQUAD_DIR python3 "$bindir/squadrelay.py" <<<"$input" 2>/dev/null) || out=
   relayed=$(sed -n 's/^SENT=//p' <<<"$out" | head -n 1)
+  queued=$(sed -n 's/^QUEUED=//p' <<<"$out" | head -n 1)
+  [[ -z $queued ]] || relayed=${queued%%:*}
   why=$(sed -n 's/^WHY=//p' <<<"$out" | head -n 1)
   [[ -z $why ]] || say "Not delivered through herdr either ($why). Send it again later; if it keeps failing, note it in your notes file."
   [[ -n $relayed ]] || exit 0
@@ -125,7 +127,8 @@ if [[ -n ${SCOPE_DIR:-} || -z ${GOAL_DIR:-} ]] && command -v python3 >/dev/null;
   [[ -z $task_ctx ]] || notice=${notice:+$notice$'\n\n'}$task_ctx
 fi
 
-[[ -z $relayed ]] || notice="Delivered: SendMessage failed, but herdr typed the message into the pane of $relayed. Do not send it again.${notice:+$'\n\n'$notice}"
+if [[ -n $queued ]]; then notice="Queued ($queued): the watchdog types it into the pane as soon as it can. Do not send it again.${notice:+$'\n\n'$notice}"
+elif [[ -n $relayed ]]; then notice="Delivered: SendMessage failed, but herdr typed the message into the pane of $relayed. Do not send it again.${notice:+$'\n\n'$notice}"; fi
 [[ -z $hint ]] || notice=${notice:+$notice$'\n\n'}$hint
 
 if [[ -n $notice ]]; then

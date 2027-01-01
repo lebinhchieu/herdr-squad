@@ -68,7 +68,7 @@ Three hooks keep working because the paths do not change:
 
 | Path | What |
 |---|---|
-| `bin/` | `c`, `c1`, `c2`, `c3`, `cdefault`, `cswitch`, `cwake`, `cautoswitch` |
+| `bin/` | `c`, `c1`, `c2`, `c3`, `cdefault`, `caccount`, `cswitch`, `cwake`, `cautoswitch` |
 | `lib.sh` | shared functions |
 | `usage-popup.sh`, `record-usage.sh` | herdr usage popup and the statusline cache writer |
 | `HANDOFF.md` | setup notes, linked to `~/.claude-accounts/HANDOFF.md` |

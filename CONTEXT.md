@@ -399,7 +399,7 @@ _Avoid_: timesheet, activity
 ## Claude accounts
 
 **Account launcher**:
-One of the PO's shell commands that starts Claude Code on one of three Claude accounts: `c1`, `c2`, `c3`, `c` (the default account), plus `cswitch` and `cautoswitch` (bash only). Kept in `tools/claude-accounts/`; it is the PO's tooling, not a squad Role, and nothing in the plugin runs it.
+One of the PO's shell commands that starts Claude Code on one of three Claude accounts: `c1`, `c2`, `c3`, `c` (the default account), plus `cswitch` and `cautoswitch` (bash only). Kept in `tools/claude-accounts/`; it is the PO's tooling, not a squad Role. The plugin runs only `caccount`, the check of an **Asked account**.
 _Avoid_: account script, switcher
 
 **Global default**:
@@ -409,6 +409,10 @@ _Avoid_: default account (alone)
 **Workspace default**:
 The account a herdr workspace uses, kept as one file `workspace-default/<workspace id>` holding `1`, `2` or `3`. It wins over the Global default only inside herdr (`HERDR_ENV=1` and a valid id: `w` plus letters and digits). `c1`, `c2` and `c3` write it for the current workspace; `cdefault --ws [<id|panel number|label>] <1|2|3>` writes it for any workspace; files of workspaces herdr no longer lists are removed on the next write.
 _Avoid_: pane default, per-tab default
+
+**Asked account**:
+The account (1, 2 or 3) the PO named for one task or role. That agent runs there instead of on the **Workspace default**, keeps it across a respawn, and `cautoswitch` leaves it alone. Without a request an agent has none (ADR 0055).
+_Avoid_: pinned account, agent default
 
 **Account token**:
 The display-only mark `account=c<N>` the launchers report to herdr for a workspace, shown in the spaces panel. A failed report is ignored; it never changes what a launcher does.

@@ -1,3 +1,16 @@
+## v56 — 2027-01-01
+
+Plugin 0.14.0. One task or role can run on another Claude account when the PO asks (ADR 0055). Without a request nothing changes.
+
+changed:
+- `squad-spawn --account N`, `squad-respawn --account N|default` and the ticket line `Account: N`: that agent runs on account N and keeps it across respawns. An account that cannot work (no login, limit reached) refuses with exit 3 before anything is made. The tab label shows `c<N>`. why: the PO wants to name an account for a task.
+- SPAWN-13 (Manager), SPAWN-14 (read on demand), SPAWN-15 (Team Lead): how a request is carried out, and that the Manager tells the PO with choices when the account cannot work. why: it must never move to another account by itself.
+- `squad-watchdog`: tells the Manager once when an agent on an asked account stops on a limit or a login error. It also types messages that could not be delivered yet (`<home>/relay/`).
+- `squad-log-message`: a message to a teammate on another account whose pane is starting or blocked is queued, not lost.
+- `caccount`, `cdefault`, `cautoswitch` (not part of the plugin): the account check, the pane's own account first, and auto-switch skips such a pane.
+
+Deploy (Chieu): merge; run `tools/claude-accounts/install.sh`; restart a running `cautoswitch`; run `/squad:squad-process-update` for each squad.
+
 ## v55 — 2026-12-31
 
 Plugin 0.13.5. A message between two accounts goes through herdr (ADR 0053).

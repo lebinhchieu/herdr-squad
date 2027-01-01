@@ -89,6 +89,37 @@ topic: spawning
 
 A `blocked` pane (permission prompt or question) is the PO's to answer: each agent's own toast reaches them, and nobody relays it.
 
+## SPAWN-13 Another account, on request
+roles: manager
+topic: spawning
+
+Every agent runs on the workspace's account. When the PO names another one (1, 2 or 3) for a task or a role, or on `account refused` or an `ACCOUNT:` prompt: `squad-process rule SPAWN-14`. Never pick an account yourself, never `cswitch` an agent.
+
+## SPAWN-14 Using an asked account, and when it cannot work
+roles:
+topic: spawning
+
+The PO named account `<n>`:
+- For a task: write `Account: <n>` in its plan entry and ticket; `squad-spawn --task` starts its Developer there.
+- For a role, or a checker of that task: tell the Team Lead to pass `--account <n>`.
+- For a running agent: once its notes are saved, `squad-respawn <name> --account <n>`; `default` moves it back.
+- In a pair: its agents are your subagents and share your account; offer the PO to leave the pair ([SIZE-27]).
+
+Messages cross accounts as usual ([CORE-2]).
+
+`account refused`, or `ACCOUNT:` from the watchdog: the account cannot work. Run `caccount`, then tell the PO at once:
+- which account failed, why, and when it resets;
+- which task waits, and that the other tasks go on;
+- the choices that fit this case: wait for the reset, another account that is `ok`, the workspace's account, or a new login the PO runs.
+
+Recommend one and change nothing until they answer. At `nearly full` the agent starts; tell the PO in one line.
+
+## SPAWN-15 Another account, Team Lead
+roles: team-lead
+topic: spawning
+
+Copy `Account: <n>` from the plan into the ticket; pass `--account <n>` only when the Manager names it. On `account refused` send the Manager `BLOCKED <task>` with the printed reason; never spawn on another account instead.
+
 ## SPAWN-12 Subagent model and effort
 roles: manager
 topic: spawning

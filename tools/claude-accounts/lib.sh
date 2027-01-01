@@ -10,9 +10,10 @@ SHARED="$SHARED_FILES $SHARED_DIRS"
 WS_DIR="$ACCT_HOME/workspace-default"
 ws_id_ok() { [[ "$1" =~ ^w[0-9A-Za-z]+$ ]]; } # the id becomes a file name: nothing else gets through
 global_default() { local v; v=$(cat "$ACCT_HOME/default" 2>/dev/null); case "$v" in 1|2|3) echo "$v" ;; *) echo 1 ;; esac; }
-# workspace default (herdr only) -> else the global one
+# the pane's own account (SQUAD_ACCOUNT, set by `squad-spawn --account`) -> workspace default (herdr only) -> the global one
 default_account() {
   local v id="${HERDR_WORKSPACE_ID:-}"
+  case "${SQUAD_ACCOUNT:-}" in 1|2|3) echo "$SQUAD_ACCOUNT"; return ;; esac
   if [ "${HERDR_ENV:-}" = 1 ] && ws_id_ok "$id"; then
     v=$(cat "$WS_DIR/$id" 2>/dev/null)
     case "$v" in 1|2|3) echo "$v"; return ;; esac
