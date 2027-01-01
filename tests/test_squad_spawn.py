@@ -386,7 +386,7 @@ class SpawnDryRunTest(unittest.TestCase):
 
     def test_lean_dry_run_drops_the_user_source_and_adds_the_kept_skills_dir(self):
         out = self.spawn("dev", "--scope", "s")
-        lean = self.squad / "roles" / "x.skills"
+        lean = self.squad / "roles" / "_lean" / "others"
         self.assertIn("--setting-sources project,local", out)
         self.assertIn(f"--add-dir {lean}", out)
         self.assertFalse(lean.exists())  # dry run writes nothing
@@ -395,7 +395,7 @@ class SpawnDryRunTest(unittest.TestCase):
         self._user_skills("playwright-cli", "claude-accounts", "frontend-design")
         r = self._real_spawn()
         self.assertEqual(r.returncode, 0, r.stderr)
-        skills = self.squad / "roles" / "dev-1.skills" / ".claude" / "skills"
+        skills = self.squad / "roles" / "_lean" / "others" / ".claude" / "skills"
         self.assertEqual(sorted(p.name for p in skills.iterdir()), ["claude-accounts", "playwright-cli"])
         self.assertTrue((skills / "playwright-cli" / "SKILL.md").is_file())
         start = self._start_line()
@@ -407,7 +407,7 @@ class SpawnDryRunTest(unittest.TestCase):
         self._user_skills("playwright-cli")
         r = self._real_spawn()
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual([p.name for p in (self.squad / "roles" / "dev-1.skills" / ".claude" / "skills").iterdir()], ["playwright-cli"])
+        self.assertEqual([p.name for p in (self.squad / "roles" / "_lean" / "others" / ".claude" / "skills").iterdir()], ["playwright-cli"])
         self.assertNotIn("kept skill", r.stderr)
 
     def test_lean_legacy_spawn_gets_the_running_plugin_by_flag_but_no_env(self):
@@ -473,7 +473,7 @@ class SpawnDryRunTest(unittest.TestCase):
         self.assertNotIn("lean-settings", start)
         self.assertFalse((self.squad / "roles" / "dev-1.skills").exists())
         self.assertNotIn("--strict-mcp-config", start)
-        self.assertFalse((self.squad / "roles" / "dev-1.mcp.json").exists())
+        self.assertFalse((self.squad / "roles" / "_lean").exists())
 
     # --- settings/lean.json: what the lean start keeps (skills, plugins, mcp)
     def _lean_json(self, data):
@@ -494,25 +494,26 @@ class SpawnDryRunTest(unittest.TestCase):
         flags = out.split(" -- ", 1)[1].strip()
         sq, root = str(self.squad).replace("\\", "/"), str(ROOT).replace("\\", "/")
         want = (f"--agent squad:dev --name x --session-id <S> --permission-mode auto --settings {root}/templates/squad/settings/dev.json "
-                f"--model m --effort low --setting-sources project,local --add-dir {sq}/roles/x.skills "
-                f"--strict-mcp-config --mcp-config {sq}/roles/x.mcp.json --plugin-dir {root} --append-system-prompt-file {sq}/roles/x.rules.md")
+                f"--model m --effort low --setting-sources project,local --add-dir {sq}/roles/_lean/others "
+                f"--strict-mcp-config --mcp-config {sq}/roles/_lean/others.mcp.json --plugin-dir {root} --append-system-prompt-file {sq}/roles/x.rules.md")
         self.assertEqual(re.sub(UUID, "<S>", flags), want)
         r = self._real_spawn()  # a real start writes the empty server list
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(json.loads((self.squad / "roles" / "dev-1.mcp.json").read_text(encoding="utf-8")), {"mcpServers": {}})
+        self.assertEqual(json.loads((self.squad / "roles" / "_lean" / "others.mcp.json").read_text(encoding="utf-8")), {"mcpServers": {}})
 
     def test_lean_json_keeps_exactly_the_listed_skills_and_warns_once_for_an_unknown_one(self):
         self._user_skills("playwright-cli", "claude-accounts", "frontend-design")
         self._lean_json({"skills": ["frontend-design", "nope", "claude-accounts", "nope"]})
         r = self._real_spawn()
         self.assertEqual(r.returncode, 0, r.stderr)
-        skills = self.squad / "roles" / "dev-1.skills" / ".claude" / "skills"
+        skills = self.squad / "roles" / "_lean" / "others" / ".claude" / "skills"
         self.assertEqual(sorted(p.name for p in skills.iterdir()), ["claude-accounts", "frontend-design"])
         self.assertEqual(r.stderr.count("skill 'nope' not found"), 1, r.stderr)
         self.assertIn("--strict-mcp-config", self._start_line())  # no mcp key: strict with no servers
 
     def test_a_bad_lean_json_refuses_before_any_file_or_herdr_call(self):
-        for bad in ("{nope", "[]", '{"skills": "playwright-cli"}', '{"mcp": [1]}', '{"plugins": ["../x"]}', '{"claude_md": "yes"}'):
+        for bad in ("{nope", "[]", '{"skills": "playwright-cli"}', '{"mcp": [1]}', '{"plugins": ["../x"]}', '{"claude_md": "yes"}',
+                    '{"connectors": ["a\\nb"]}', '{"manager": []}', '{"manager": {"mcp": "a"}}'):
             with self.subTest(bad=bad):
                 self._lean_json(bad)
                 r = self._real_spawn()
@@ -526,7 +527,7 @@ class SpawnDryRunTest(unittest.TestCase):
     def test_lean_start_keeps_the_users_claude_md_unless_lean_json_says_false(self):
         flag = "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1"
         (self._cfg() / "CLAUDE.md").write_text("my rules\n", encoding="utf-8")
-        copy = self.squad / "roles" / "dev-1.skills" / "CLAUDE.md"
+        copy = self.squad / "roles" / "_lean" / "others" / "CLAUDE.md"
         self.assertEqual(self._real_spawn().returncode, 0)
         self.assertEqual(copy.read_text(encoding="utf-8"), "my rules\n")
         self.assertIn(flag, self.log.read_text(encoding="utf-8"))
@@ -558,12 +559,12 @@ class SpawnDryRunTest(unittest.TestCase):
         cfg = self._cfg(**{".claude.json": {"mcpServers": {"a": {"type": "http", "url": "https://a"}, "b": {"command": "b"}}}})
         self._lean_json({"mcp": ["a", "zzz"]})
         dry = self.spawn("dev", "--scope", "s")  # a dry run prints the flags and writes nothing
-        mcp = self.squad / "roles" / "x.mcp.json"
+        mcp = self.squad / "roles" / "_lean" / "others.mcp.json"
         self.assertIn(f"--strict-mcp-config --mcp-config {mcp}", dry)
         self.assertFalse(mcp.exists())
         r = self._real_spawn()
         self.assertEqual(r.returncode, 0, r.stderr)
-        file = self.squad / "roles" / "dev-1.mcp.json"
+        file = mcp
         self.assertEqual(json.loads(file.read_text(encoding="utf-8")), {"mcpServers": {"a": {"type": "http", "url": "https://a"}}})
         self.assertEqual(r.stderr.count("MCP server 'zzz' not found"), 1, r.stderr)
         self.assertIn(f"--strict-mcp-config --mcp-config {file}", self._start_line())
@@ -571,10 +572,102 @@ class SpawnDryRunTest(unittest.TestCase):
             self.assertEqual(file.stat().st_mode & 0o777, 0o600)
         self._lean_json({"mcp": []})  # a present, empty key still restricts: nothing loads
         self.assertEqual(self._real_spawn(name="dev-2").returncode, 0)
-        self.assertEqual(json.loads((self.squad / "roles" / "dev-2.mcp.json").read_text(encoding="utf-8")), {"mcpServers": {}})
+        self.assertEqual(json.loads(file.read_text(encoding="utf-8")), {"mcpServers": {}})
         self._lean_json({"skills": []})  # key dropped on a respawn: the stale server list goes, the file holds none
         self.assertEqual(self._real_spawn(name="dev-1").returncode, 0)
         self.assertEqual(json.loads(file.read_text(encoding="utf-8")), {"mcpServers": {}})
+
+    # --- lean.json "manager" block and claude.ai connectors (ADR 0054)
+    M365 = "https://microsoft365.mcp.claude.com/mcp"
+    LISTED = ("Checking MCP server health…\n\n"
+              f"claude.ai Microsoft 365: {M365} - ✔ Connected\n"
+              "claude.ai Gmail: https://gmailmcp.example/mcp - ✔ Connected\n"
+              "atlassian: https://a (HTTP) - ✔ Connected\n")
+
+    def _fake_claude(self, listing):
+        """A `claude` on PATH whose `mcp list` prints `listing`; the lookup cache stays in the temp folder."""
+        bin_dir = Path(self.tmp.name) / "claude-bin"
+        bin_dir.mkdir(exist_ok=True)
+        (bin_dir / "list.txt").write_text(listing, encoding="utf-8")
+        (bin_dir / "claude.py").write_text(
+            "import sys, pathlib\nsys.stdout.buffer.write(pathlib.Path(__file__).with_name('list.txt').read_bytes())\n", encoding="utf-8")
+        if os.name == "nt":
+            (bin_dir / "claude.cmd").write_text(f'@"{sys.executable}" "%~dp0claude.py" %*\r\n', encoding="utf-8", newline="")
+        else:
+            (bin_dir / "claude").write_text(f'#!/bin/sh\nexec "{sys.executable}" "{bin_dir}/claude.py" "$@"\n', encoding="utf-8")
+            (bin_dir / "claude").chmod(0o755)
+        self.env.update(XDG_CACHE_HOME=str(Path(self.tmp.name) / "cache"))
+        self.claude_bin = bin_dir
+
+    def _spawn_role(self, role, name):
+        self._fake_herdr(live="")
+        if hasattr(self, "claude_bin"):
+            self.env["PATH"] = f"{self.claude_bin}{os.pathsep}{self.env['PATH']}"
+        self.log.unlink(missing_ok=True)
+        r = winlaunch.run_script(SCRIPT, [role, name, "--scope", "s", "--prompt", "go"], env=self.env,
+                                 text=True, encoding="utf-8", capture_output=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r
+
+    def _role_file(self, name):
+        return json.loads((self.squad / "roles" / name).read_text(encoding="utf-8"))
+
+    def test_the_manager_block_replaces_only_its_keys_and_each_group_gets_its_own_set(self):
+        self._user_skills("one", "two")
+        cfg = Path(self.env["CLAUDE_CONFIG_DIR"])
+        (cfg / "CLAUDE.md").write_text("mine\n", encoding="utf-8")
+        (cfg / "settings.json").write_text(json.dumps({"enabledPlugins": {"p1@m": True, "p2@m": True}}), encoding="utf-8")
+        (cfg / ".claude.json").write_text(json.dumps({"mcpServers": {"a": {"command": "a"}, "b": {"command": "b"}}}), encoding="utf-8")
+        self._lean_json({"skills": ["one"], "plugins": ["p1"], "mcp": ["a"],
+                         "manager": {"skills": ["two"], "plugins": ["p2"], "claude_md": False}})  # mcp is inherited
+        self._spawn_role("dev", "dev-1")
+        self._spawn_role("manager", "boss")
+        lean = self.squad / "roles" / "_lean"
+        for group, name, skill, plugin, md in (("others", "dev-1", "one", "p1@m", True), ("manager", "boss", "two", "p2@m", False)):
+            with self.subTest(group=group):
+                self.assertEqual([p.name for p in (lean / group / ".claude" / "skills").iterdir()], [skill])
+                self.assertEqual((lean / group / "CLAUDE.md").exists(), md)
+                self.assertEqual(list(self._role_file(f"{name}.lean-settings.json")["enabledPlugins"]), [plugin])
+                self.assertEqual(list(json.loads((lean / f"{group}.mcp.json").read_text(encoding="utf-8"))["mcpServers"]), ["a"])
+
+    def test_a_listed_connector_is_the_only_one_allowed_and_only_for_its_role(self):
+        self._cfg(**{".claude.json": {"mcpServers": {"atlassian": {"type": "http", "url": "https://a"}, "local": {"command": "srv", "args": ["-x"]}}},
+                     "settings.json": {"allowedMcpServers": [{"serverUrl": "https://gmailmcp.example/mcp"}]}})
+        self._fake_claude(self.LISTED)
+        self._lean_json({"mcp": ["atlassian", "local"], "manager": {"connectors": ["Microsoft 365"]}})
+        self._spawn_role("manager", "boss")
+        self.assertNotIn("--strict-mcp-config", self._start_line())
+        self.assertIn(f"--settings {self.squad / 'roles' / 'boss.lean-settings.json'}", self._start_line())
+        self.assertEqual(self._role_file("boss.lean-settings.json")["allowedMcpServers"],
+                         [{"serverUrl": self.M365}, {"serverUrl": "https://a"}, {"serverCommand": ["srv", "-x"]}])
+        self._spawn_role("dev", "dev-1")
+        self.assertIn("--strict-mcp-config", self._start_line())
+        self.assertNotIn(self.M365, (self.squad / "roles" / "dev-1.lean-settings.json").read_text(encoding="utf-8"))
+
+    def test_a_missing_connector_warns_and_is_skipped_and_one_seen_before_stays_allowed(self):
+        self._cfg()
+        self._lean_json({"manager": {"connectors": ["Microsoft 365"]}})
+        self._fake_claude("claude.ai Claude Docs: https://docs.example/mcp - ✔ Connected\n")  # another account
+        r = self._spawn_role("manager", "boss")
+        self.assertEqual(r.stderr.count("connector 'Microsoft 365' is not a connector of the account in use; skipped"), 1, r.stderr)
+        self.assertIn("--strict-mcp-config", self._start_line())  # nothing to keep: today's start
+        self._fake_claude(self.LISTED)
+        self._spawn_role("manager", "boss")
+        self._fake_claude(f"claude.ai Microsoft 365: {self.M365} - ! Needs authentication\n")  # account switch
+        r = self._spawn_role("manager", "boss")
+        self.assertIn("needs sign-in on the account in use", r.stderr)
+        self.assertEqual(self._role_file("boss.lean-settings.json")["allowedMcpServers"], [{"serverUrl": self.M365}])
+
+    def test_a_later_spawn_rewrites_only_what_changed_in_the_shared_group_folder(self):
+        self._user_skills("playwright-cli", "claude-accounts")
+        self._spawn_role("dev", "dev-1")
+        skills = self.squad / "roles" / "_lean" / "others" / ".claude" / "skills"
+        same = (skills / "claude-accounts" / "SKILL.md").stat().st_ino
+        (Path(self.env["CLAUDE_CONFIG_DIR"]) / "skills" / "playwright-cli" / "SKILL.md").write_text("new", encoding="utf-8")
+        self._spawn_role("dev", "dev-2")
+        self.assertEqual((skills / "claude-accounts" / "SKILL.md").stat().st_ino, same)  # a live agent's file is not touched
+        self.assertEqual((skills / "playwright-cli" / "SKILL.md").read_text(encoding="utf-8"), "new")
+        self.assertEqual([p.name for p in (self.squad / "roles" / "_lean").iterdir() if p.name.startswith(".")], [])
 
     def test_a_squad_folder_with_neither_file_still_exits_1(self):
         (self.squad / "process.md").unlink()
@@ -1630,12 +1723,14 @@ class SpawnSkillsTest(_GateBase):
         self.skill(self.cfg / "skills", "playwright-cli")
         r = self.run_dev()
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(self.delivered(), ["playwright-cli", "sq-add", "sq-pin"])
-        self.assertIn(f"--add-dir {self.folder}", self.start_line())
+        self.assertEqual(self.delivered(), ["sq-add", "sq-pin"])
+        group = self.scope / "roles" / "_lean" / "others"
+        self.assertEqual([p.name for p in (group / ".claude" / "skills").iterdir()], ["playwright-cli"])
+        self.assertIn(f"--add-dir {group} --add-dir {self.folder}", self.start_line())
         self.skill(self.squad / "skills", "sq-add", roles="manager")
         r = self.run_dev()
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(self.delivered(), ["playwright-cli", "sq-pin"])
+        self.assertEqual(self.delivered(), ["sq-pin"])
 
     def test_user_config_gets_the_delivered_set_only_and_no_folder_when_it_is_empty(self):  # AC2, AC3
         self.skill(self.squad / "skills", "sq-add")

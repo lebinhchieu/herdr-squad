@@ -178,9 +178,9 @@ class SkillsTest(unittest.TestCase):
                 self.assert_one_error("sq-one", needle)
 
     def test_lint_names_the_skill_for_each_check(self):  # 04 AC3
-        def lean():
+        def lean(data='{"skills": ["sq-bad"]}'):
             self.skill(self.pset, "sq-bad")
-            write(self.squad / "settings" / "lean.json", '{"skills": ["sq-bad"]}')
+            write(self.squad / "settings" / "lean.json", data)
 
         folder = self.squad / "skills"
         keys = "squad-why: w\nsquad-upstream: local-only\n"
@@ -196,6 +196,7 @@ class SkillsTest(unittest.TestCase):
             "L6 plugin": (lambda: self.skill(self.pset, "sq-bad", extra="squad-why: w\n"), "squad copy"),
             "L6 copy": (lambda: self.skill(folder, "sq-bad", extra="squad-upstream: local-only\n"), "no squad-why"),
             "L7": (lean, "duplicate name"),
+            "L7 manager": (lambda: lean('{"manager": {"skills": ["sq-bad"]}}'), "duplicate name"),
             "L10 stale": (lambda: (self.skill(self.pset, "sq-bad"),
                                    self.skill(folder, "sq-bad", extra=keys + "squad-base: 00000000\n")), "stale"),
             "L10 orphan": (lambda: self.skill(folder, "sq-bad", extra=keys + "squad-base: 00000000\n"), "orphan"),

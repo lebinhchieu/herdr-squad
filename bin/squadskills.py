@@ -251,7 +251,7 @@ def _lint_skill(skill_dir, name, where, squad_copy):
 
 
 def _lean_skills(squad_dir):
-    """-> (the `skills` names of <squad>/settings/lean.json, error lines)."""
+    """-> (the `skills` names of <squad>/settings/lean.json, both of all roles and of `manager`, error lines)."""
     try:
         with open(os.path.join(squad_dir, "settings", "lean.json"), encoding="utf-8-sig") as f:
             data = json.load(f)
@@ -259,8 +259,9 @@ def _lean_skills(squad_dir):
         return [], []
     except (OSError, ValueError) as e:
         return [], [f"settings/lean.json: cannot read: {e}"]
-    names = data.get("skills") if isinstance(data, dict) else None
-    return [n for n in names if isinstance(n, str)] if isinstance(names, list) else [], []
+    blocks = [data, data.get("manager")] if isinstance(data, dict) else []
+    lists = [b.get("skills") for b in blocks if isinstance(b, dict)]
+    return [n for names in lists if isinstance(names, list) for n in names if isinstance(n, str)], []
 
 
 def lint(plugin_root, squad_dir=None):
