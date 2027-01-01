@@ -22,6 +22,9 @@ Seen in: a product scope outside this repo, 2026-12-17 (ADR 0053): its one accou
 - `squad-spawn` sets `CLAUDE_CONFIG_DIR` on the pane: the rc line overwrites it.
 - Falling back to the default account on a refusal: the work would run where Chieu did not ask for it.
 
+## Checked live, 2027-01-01
+A Developer on account 3 and a QA on account 2 (Haiku) sent each other one message each way; both were logged. A Developer asked for account 2 that came up on account 3 was closed before its first prompt. Not checked live: the pane variable through the installed `cdefault` (it needs the merge), a real limit, and a queued message.
+
 ## Known limits
 - The agents of a pair are subagents of the Manager and share its account.
 - A scope pinned to an older plugin does not know `--account` until `/squad:squad-process-update`.

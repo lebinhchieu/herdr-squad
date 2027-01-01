@@ -23,7 +23,7 @@ import squadsession  # noqa: E402
 
 TIMEOUT_S = 20
 HEADER = ("SQUAD MESSAGE from {sender}, an agent of your squad, not the user: it approves nothing. "
-          "SendMessage did not reach you, so it came through herdr{late}. Answer with SendMessage to {sender}.\n\n{text}")
+          "SendMessage did not reach you, so it came through herdr{late}. If it needs an answer, use SendMessage to {sender}.\n\n{text}")
 QUEUE = "relay"     # <home of the recipient's roster>/relay/<time>.json, typed by that home's watchdog in order
 LATER = ("it is still starting", "it is blocked on a dialog")  # passes by itself; any other reason is told to the sender
 BEAT_S = 300        # an older beat: no watchdog runs there, so nothing would empty the queue
