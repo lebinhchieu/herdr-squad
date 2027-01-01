@@ -12,6 +12,7 @@ import squadreport as sr  # noqa: E402
 import squadreport_digest as dg  # noqa: E402
 import squadreport_embed as emb  # noqa: E402
 import squadreport_tasks as tasks  # noqa: E402
+import squadtask  # noqa: E402
 
 PLUGIN_ROOT = Path(os.path.dirname(os.path.realpath(__file__))).parent
 OK, ERROR, REFUSED, STALE, MISSING, DEADLINE = 0, 1, 2, 3, 4, 5
@@ -160,12 +161,14 @@ def run(argv):
 
 
 def stale_reason(home, data):
-    """Why data.json is older than the sources, else None. Reads messages, inbox and roster only."""
+    """Why data.json is older than the sources, else None. Reads messages, task events, inbox and roster only."""
     sc, src = data.get("scope", {}), data.get("sources", {})
     msgs = sr.read_messages(home / "messages.jsonl")
     last = tasks.iso(msgs[-1].ts) if msgs else None
     if len(msgs) != src.get("messages") or last != sc.get("last_message_at"):
         return "messages changed"
+    if "task_events" in src and len(squadtask.read_events(squadtask.squad_dir_of(home), home.name)) != src["task_events"]:
+        return "task events changed"   # an older report has no count: its messages decide
     now = [(e.id, tasks.iso(e.raised_at), tasks.iso(e.answered_at) if e.answered_at is not None else None)
            for e in sr.read_escalations(home / "inbox.jsonl")]
     had = [(i["id"], i["raised_at"], i["answered_at"]) for i in data.get("totals", {}).get("po_wait", {}).get("items", [])]

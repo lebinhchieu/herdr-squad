@@ -1,3 +1,16 @@
+## v57 — 2027-01-01
+
+Plugin 0.14.1. `squad-report` reads the task events (ADR 0014, addendum). No rule changed.
+
+changed:
+- `squad-report`: hand-ins, verdicts, returns, passed tasks and the time and cost per task come from what `squad-task` recorded; messages are the fallback for a task with no events. why: a scope with no QA showed 0 passed tasks and booked each task's work to another one, and the Coach keeps or removes rules on these numbers.
+- One failed hand-in is one return, however many checkers fail it. A QA still checking that hand-in counts as check, not as rework. A task is passed when every QA on it has passed the last hand-in. `5` and `05` are one task.
+- `squad-report status` says stale when task events were added since the report.
+
+A per-task number of a report made before this version does not compare with a new one. An overlay rule whose metric is returns, check turns or cost per passed task needs its baseline read again: rebuild the old scope's report with `squad-report <scope> --no-html --out <other folder>` while its transcripts exist.
+
+Deploy (Chieu): merge; `claude plugin update` to 0.14.1; run `/squad:squad-process-update` for each squad. Rollback: revert the merge.
+
 ## v56 — 2027-01-01
 
 Plugin 0.14.0. One task or role can run on another Claude account when the PO asks (ADR 0055). Without a request nothing changes.

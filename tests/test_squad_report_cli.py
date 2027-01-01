@@ -136,6 +136,12 @@ class Status(Base):
         run(self.fx, "sc", "--no-html")
         r = run(self.fx, "status", "sc")
         self.assertEqual((r.returncode, out(r).strip()), (0, "fresh"))
+        store = self.fx.squad / "task-events" / "sc.jsonl"   # a `squad-task` verdict sends no message
+        store.parent.mkdir()
+        store.write_text(json.dumps({"ts": stamp(9000), "task": "07", "ev": "merged", "by": "tl"}) + "\n", encoding="utf-8")
+        self.assertEqual(run(self.fx, "status", "sc").returncode, 3)
+        run(self.fx, "sc", "--no-html")
+        self.assertEqual(run(self.fx, "status", "sc").returncode, 0)
         with open(self.fx.home / "messages.jsonl", "a", encoding="utf-8", newline="\n") as f:
             f.write(json.dumps({"ts": stamp(9000), "from": "tl", "to": "dev", "text": "STATUS? x"}) + "\n")
         r = run(self.fx, "status", "sc")

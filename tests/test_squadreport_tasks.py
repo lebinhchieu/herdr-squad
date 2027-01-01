@@ -223,6 +223,51 @@ class TasksTest(unittest.TestCase):
             self.assertIsNone({x["id"]: x for x in d["tasks"]}["07-slug"]["title"])
 
 
+class TaskEventsTest(unittest.TestCase):
+    """Facts and windows from the task events (ADR 0050); messages are the fallback (the tests above have no event)."""
+
+    def run_fill(self, agents, msgs, rows, roster=()):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        events = [{"ts": st.iso(B + t), "task": task, "ev": ev, "by": by, "role": role, "sha": sha, "slot": slot}
+                  for t, task, ev, by, role, sha, slot in rows]
+        c = sr.Collected(Path(tmp.name), "sq", "sc", "", "", (B, B + 5000), agents, msgs, [], list(roster),
+                         {"min_segment_s": 30}, {"harness_origin": True}, [], events)
+        d = new_data(c)
+        st.fill(d, c)
+        return d, {t["id"]: t for t in d["tasks"]}
+
+    def test_no_qa_scope_passes_by_the_evidence_check_and_books_work_to_the_claimed_task(self):
+        # no PASS message, and the one message about 01 arrives while the dev builds 02
+        d, t = self.run_fill(
+            {"dev": agent("dev", "dev", [seg(0, 3000, "working")], [turn(500, 1.0), turn(1000, 1.0), turn(2500, 4.0)])},
+            [msg(1200, "dev", "tl", "STATUS 01 done")],
+            [(100, "01", "claim", "dev", "team-lead", None, None), (1000, "01", "handin", "dev", "dev", "aaaaaa1", None),
+             (1000, "01", "pass", "hook", "hook", "aaaaaa1", "evidence"), (1010, "02", "claim", "dev", "dev", None, None),
+             (3000, "02", "handin", "dev", "dev", "bbbbbb1", None), (3000, "02", "pass", "hook", "hook", "bbbbbb1", "evidence")])
+        self.assertEqual([(k, x["status"], x["cost_usd"], x["review_waits"]) for k, x in t.items()],
+                         [("01", "passed", 2.0, []), ("02", "passed", 4.0, [])])
+        self.assertEqual({k: v["turns"] for k, v in t["02"]["phases"].items() if v}, {"build": 1})
+        self.assertEqual(d["totals"]["cost_per_passed_task_usd"], 3.0)
+
+    def test_two_qas_failing_one_hand_in_is_one_return_and_the_second_check_is_no_rework(self):
+        rows = [(100, "5", "claim", "dev", "team-lead", None, None), (1000, "5", "handin", "dev", "dev", "aaaaaa1", None),
+                (1200, "05", "fail", "qaw", "qa-whitebox", "aaaaaa1", "qaw"), (1600, "05", "fail", "qab", "qa-blackbox", "aaaaaa1", "qab"),
+                (2000, "05", "handin", "dev", "dev", "bbbbbb1", None), (2100, "05", "pass", "qaw", "qa-whitebox", "bbbbbb1", "qaw")]
+        agents = {"dev": agent("dev", "dev", [], [turn(500, 1.0), turn(1700, 0.5)]),
+                  "qaw": agent("qaw", "qa-whitebox", [], [turn(1100, 0.25)]),
+                  "qab": agent("qab", "qa-blackbox", [], [turn(1500, 2.0)])}
+        msgs = [msg(1201, "qaw", "dev", "FAIL 05: wrong total"), msg(1601, "qab", "dev", "FAIL 05: same")]
+        _, t = self.run_fill(agents, msgs, rows)
+        self.assertEqual(list(t), ["05"])   # 5 and 05 are one task
+        self.assertEqual([(r["fail_by"], r["reason"]) for r in t["05"]["returns_list"]], [("qaw", "wrong total")])
+        self.assertEqual(t["05"]["rework_cost_usd"], 0.5)
+        self.assertEqual(t["05"]["phases"]["check_qa_blackbox"]["cost_usd"], 2.0)
+        self.assertEqual(t["05"]["status"], "open")   # one of two QAs
+        _, t = self.run_fill(agents, msgs, rows + [(2200, "05", "pass", "qab", "qa-blackbox", "bbbbbb1", "qab")])
+        self.assertEqual((t["05"]["status"], t["05"]["cycle_s"]), ("passed", 2100))
+
+
 class SegmentsHole(unittest.TestCase):
     """_segments: a short segment joins only a contiguous neighbour of its own bucket, else it is dropped."""
 

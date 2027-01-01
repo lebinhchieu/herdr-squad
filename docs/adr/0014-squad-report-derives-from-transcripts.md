@@ -28,3 +28,10 @@ Status: accepted (squad-report)
 - The scope banner "partial" shows only when `scope.status == "running"`; other `partial_reasons` have their own banners.
 - Layout and DOM of report.html are tested with headless Chrome `--dump-dom` (skipped without Chrome) plus CSS-string asserts; pixel comparison is QA screenshots against the mock, not in the suite.
 - `scope.goal` is validated (no `/`, `\`, `..`, leading `.`); `rollup_href` shown only when the rollup report exists at build time; stale until the scope is rebuilt.
+
+## Addendum (task events, 2027-01-01)
+
+- Since ADR 0050 `squad-task` records claims, hand-ins, verdicts and merges. `squad-report` takes the facts of a task and its time windows from there (`bin/squadreport_events.py`); messages decide only for a task with no hand-in, verdict or merge event, and name the task of a turn outside every window.
+- A window assumes an agent works on one task at a time: of its open tasks, the one it delivers next. It is an estimate for an agent that works on two at once.
+- A return is one failed hand-in, not one `FAIL`. A hand-in confirmed only by the evidence check has no review wait.
+- `data.json` v1 gains additive `sources.task_events` and `totals.attributed.layers.event`.

@@ -10,6 +10,8 @@ from bisect import bisect_right
 from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import squadreport_events as sev  # noqa: E402
+from squadledger import key as _key  # noqa: E402
 from squadtickets import find_tickets as _find_tickets  # noqa: E402
 
 TOKEN_FIELDS = ("input", "cache_read", "cache_write", "output")
@@ -21,9 +23,10 @@ TITLE_CUT = 120
 REASON_CUT = 200
 FLAG_RETURNS = 3
 PHASES = ("spawn", "build", "handin", "check_qa_whitebox", "check_qa_blackbox", "returns", "other")
-PHASES_NOTE = ("Phases are time windows cut by messages, not recorded markers. spawn = dev turns before the first "
+PHASES_NOTE = ("Phases are time windows, not recorded markers: cut by the task events (claim, hand-in, verdict), by messages "
+               "for a ticket that has none. spawn = dev turns before the claim or the first "
                "message on the ticket that the dev sent or received (all of them if there is none); build = then until the first HANDIN; handin = dev turns after it; "
-               "check_* = QA turns; returns = any turns between a FAIL and the next HANDIN; other = the rest "
+               "check_* = QA turns; returns = turns between a FAIL and the next HANDIN, without a QA still checking; other = the rest "
                "(also turns a null phase could not place). null = n/a: no record for that ticket. "
                "Harness start-up before the first turn is not measured.")
 MIN_SEGMENT_DEFAULT = 30
@@ -33,6 +36,14 @@ _MSG_RE = re.compile(r"^\s*\S+\s+([^\s()]+)(?:\s+\(([^)\s]+)\))?")
 
 def iso(ts):
     return datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _epoch(s):
+    try:
+        t = datetime.fromisoformat(str(s).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return int((t if t.tzinfo else t.replace(tzinfo=timezone.utc)).timestamp())
 
 
 def _get(row, *keys):
@@ -68,7 +79,8 @@ def _parse_subject(m):
 
 
 class _Resolver:
-    def __init__(self, c, msgs):
+    def __init__(self, c, msgs, event_ids=()):
+        self.event_ids = set(event_ids)   # `integration` and `promotion` have no digit
         self.names = set(c.agents) | {
             str(_get(r, "agent", "name") or "") for r in (c.roster or [])}
         self.raw = {}      # msg id -> (token, alias)
@@ -84,6 +96,8 @@ class _Resolver:
                     order.append(t)
             if tok and alias:
                 links.append((tok, alias))
+        seen_keys = {_key(t) for t in order}
+        order += sorted(t for t in self.event_ids if _key(t) not in seen_keys)
         self.tickets, self.ticket_dir = _find_tickets(c, order)
         self.order = order
         self.parent = {}
@@ -96,6 +110,9 @@ class _Resolver:
                 self._union(t, nn)
         for a, b in links:
             self._union(a, b)
+        same = {}   # 5 and 05 are one task
+        for t in order:
+            self._union(same.setdefault(_key(t), t), t)
         comps = {}
         for t in list(self.parent):
             comps.setdefault(self._find(t), []).append(t)
@@ -118,7 +135,7 @@ class _Resolver:
             return False
         if t.upper() == "STATUS" or t.lower().startswith("squad-") or t in self.names:
             return False
-        return any(ch.isdigit() for ch in t)
+        return t in self.event_ids or any(ch.isdigit() for ch in t)
 
     def ticket_nn(self, t):
         mt = re.match(r"^(\d+)(?:-.*)?$", t)
@@ -172,9 +189,10 @@ def _dedupe(msgs, task_of):
 # ---- attribution ---------------------------------------------------------
 
 class _Ctx:
-    def __init__(self, c, res):
+    def __init__(self, c, res, windows=None, marks=None):
+        self.win = windows or {}   # agent -> [(start, end, task)] from the task events
         self.ev = {}       # agent -> ([ts], [task])
-        by = {}
+        by = {a: list(lst) for a, lst in (marks or {}).items()}
         for m in c.msgs:
             t = res.task_of(m)
             if not t:
@@ -191,7 +209,17 @@ class _Ctx:
             if nm and t:
                 self.owns[str(nm)] = t
 
-    def at(self, agent, t):
+    def window(self, agent, t, turn=False):
+        """The task of the agent's event window at t. A turn on a border is the one that made the event: the window before."""
+        for a, b, task in self.win.get(agent, ()):
+            if (a < t <= b) if turn else (a <= t < b):
+                return task
+        return None
+
+    def at(self, agent, t, turn=False):
+        task = self.window(agent, t, turn)
+        if task:
+            return task, "event"
         ts, tasks = self.ev.get(agent, ([], []))
         i = bisect_right(ts, t)
         if i:
@@ -201,7 +229,7 @@ class _Ctx:
         return None, "overhead"
 
     def breaks(self, agent, s, e):
-        ts = self.ev.get(agent, ([], []))[0]
+        ts = self.ev.get(agent, ([], []))[0] + [x for w in self.win.get(agent, ()) for x in w[:2]]
         return sorted({x for x in ts if s < x < e})
 
 
@@ -220,14 +248,20 @@ def fill(data, c, redact=False):
     if w0 is None:
         w0 = w1 = 0
     msgs_all = list(c.msgs)
-    res = _Resolver(c, msgs_all)
-    ctx = _Ctx(c, res)
+    events = [e for e in getattr(c, "events", None) or [] if isinstance(e.get("task"), str)]
+    res = _Resolver(c, msgs_all, {e["task"] for e in events})
+    roles = {str(_get(r, "agent", "name") or ""): str(_get(r, "role") or "") for r in c.roster or []}
+    roles.update({n: a.role for n, a in c.agents.items() if a.role})
+    facts, windows, marks = sev.facts(events, roles, sev.canonical(res.canon), _epoch)
+    ctx = _Ctx(c, res, windows, marks)
     task_of = res.task_of
     dmsgs = _dedupe([m for m in msgs_all if task_of(m) or _mtype(m) in EVENT_TYPES], task_of)
 
     # -- per-second pieces and turns
     cells = {}
     layers = {"message": 0, "branch": 0, "overhead": 0}
+    if events:
+        layers["event"] = 0
     nonidle = attributed = 0
     pieces = {}   # agent -> [(s,e,bucket,on,task)]
     for name, tl in c.agents.items():
@@ -251,13 +285,13 @@ def fill(data, c, redact=False):
                 if task:
                     attributed += b - a
                 out.append((a, b, sg.bucket, on, task))
-    turn_rows = []   # (task, ts, cost)
+    turn_rows = []   # (task, ts, cost, agent)
     turn_full = []   # (task, ts, agent, tokens, cost)
     total_cost = 0.0
     attr_cost = 0.0
     for name, tl in c.agents.items():
         for t in tl.turns:
-            task, _ = ctx.at(name, t.ts)
+            task, _ = ctx.at(name, t.ts, turn=True)
             cell = cells.setdefault((task, name), _z())
             cell["cost"] += t.cost
             for k in TOKEN_FIELDS:
@@ -265,7 +299,7 @@ def fill(data, c, redact=False):
             total_cost += t.cost
             if task:
                 attr_cost += t.cost
-            turn_rows.append((task, t.ts, t.cost))
+            turn_rows.append((task, t.ts, t.cost, name))
             turn_full.append((task, t.ts, name, t.tokens or {}, t.cost))
 
     # -- messages per task
@@ -286,27 +320,38 @@ def fill(data, c, redact=False):
             it = getattr(m, "iteration", None)
             iters[t] = int(it) if it is not None and str(it).lstrip("-").isdigit() else None
 
+    for tid, f in facts.items():
+        mention_ts.setdefault(tid, []).extend([f.first, f.last])
     task_ids = set(mention_ts) | {t for (t, _a) in cells if t}
     tasks = []
     returns_total = 0
     passed = 0
+    fail_ts = []
     for tid in sorted(task_ids):
         ms = sorted(by_task.get(tid, []), key=lambda x: x.ts)
         handins = [m for m in ms if _mtype(m) == "HANDIN"]
         fails = [m for m in ms if _mtype(m) == "FAIL"]
         verdicts = [m for m in ms if _mtype(m) in ("PASS", "FAIL")]
         passes = [m for m in ms if _mtype(m) == "PASS"]
+        passed_at = max((m.ts for m in passes), default=None)
+        f = facts.get(tid)
+        if f:
+            said, handins, fails, verdicts, passed_at = fails, f.handins, f.fails, f.verdicts, f.passed_at
+            for x in fails:   # the event has no reason; the FAIL message of the same checker has
+                nxt = next((h.ts for h in handins if h.ts > x.ts), float("inf"))
+                x.text = next((m.text for m in said if m.frm == x.frm and x.ts - DEDUPE_S <= m.ts < nxt), "FAIL %s %s" % (tid, x.why))
         rl = []
         intervals = []
-        for f in fails:
-            nxt = next((h.ts for h in handins if h.ts > f.ts), None)
-            reason = re.sub(r"^\s*\S+\s+\S+\s*(\([^)]*\))?[:\s-]*", "", f.text or "", count=1)
+        for x in fails:
+            fail_ts.append(x.ts)
+            nxt = next((h.ts for h in handins if h.ts > x.ts), None)
+            reason = re.sub(r"^\s*\S+\s+\S+\s*(\([^)]*\))?[:\s-]*", "", x.text or "", count=1)
             reason = re.sub(r"\s+", " ", reason).strip()[:REASON_CUT]
-            rl.append({"fail_at": iso(f.ts), "fail_by": f.frm,
+            rl.append({"fail_at": iso(x.ts), "fail_by": x.frm,
                        "handin_at": iso(nxt) if nxt is not None else None,
                        "reason": None if redact else reason})
             if nxt is not None:
-                intervals.append((f.ts, nxt))
+                intervals.append((x.ts, nxt))
         intervals.sort()
         merged = []
         for a, b in intervals:
@@ -315,8 +360,11 @@ def fill(data, c, redact=False):
             else:
                 merged.append([a, b])
         rework_s = sum(b - a for a, b in merged)
-        rework_cost = sum(cost for (t, ts, cost) in turn_rows if t == tid
-                          and any(a <= ts < b for a, b in merged))
+
+        def rework(who, ts):   # a second QA still checking the failed hand-in does no rework
+            checking = "qa" in (getattr(c.agents.get(who), "role", "") or "").lower() and ctx.window(who, ts, turn=True) == tid
+            return not checking and any(a <= ts < b for a, b in merged)
+        rework_cost = sum(cost for (t, ts, cost, who) in turn_rows if t == tid and rework(who, ts))
         waits = []
         for i, h in enumerate(handins):
             end = handins[i + 1].ts if i + 1 < len(handins) else None
@@ -325,10 +373,10 @@ def fill(data, c, redact=False):
                 v = vs[-1]
                 waits.append({"handin_at": iso(h.ts), "verdict_at": iso(v.ts),
                               "verdict": _mtype(v), "wait_s": v.ts - h.ts})
-            else:
+            elif not (f and f.auto):   # passed by the evidence check alone: nobody was waited for
                 waits.append({"handin_at": iso(h.ts), "verdict_at": None, "verdict": "none",
                               "wait_s": max(0, w1 - h.ts)})
-        phases = _phases(tid, turn_full, c.agents, ms, handins, merged)
+        phases = _phases(tid, turn_full, c.agents, ms, handins, rework, f.claim_ts if f else None)
         cs = [cell for (t, _a), cell in cells.items() if t == tid]
         bs = {k: sum(x["b"][k] for x in cs) for k in BUCKETS}
         tok = {k: sum(x["tok"][k] for x in cs) for k in TOKEN_FIELDS}
@@ -339,13 +387,13 @@ def fill(data, c, redact=False):
         dev = handins[0].frm if handins else None
         if dev is None:
             dev = next((a for a, t in ctx.owns.items() if t == tid), None)
-        cyc = (max(p.ts for p in passes) - first) if passes and first is not None else None
+        cyc = passed_at - first if passed_at is not None and first is not None else None
         returns_total += len(fails)
-        passed += 1 if passes else 0
+        passed += 1 if passed_at is not None else 0
         tasks.append({
             "id": tid, "aliases": res.aliases.get(tid, []),
             "title": None if redact or tid not in res.tickets else res.tickets[tid][:TITLE_CUT],
-            "dev": dev, "status": "passed" if passes else "open",
+            "dev": dev, "status": "passed" if passed_at is not None else "open",
             "iteration": iters.get(tid),
             "window": {"start": iso(first) if first is not None else None,
                        "end": iso(last) if last is not None else None},
@@ -375,14 +423,13 @@ def fill(data, c, redact=False):
             span[int(it)] = (min(lo, m.ts), max(hi, m.ts))
     its = sorted(span)
     it_rows = []
-    fail_ts = [m.ts for m in dmsgs if _mtype(m) == "FAIL" and task_of(m)]
     for n in its:
         s, e = span[n]
         agent_s = 0
         for lst in pieces.values():
             for (a, b, _bk, _on, _t) in lst:
                 agent_s += max(0, min(b, e) - max(a, s))
-        cost = sum(cs_ for (_t, ts, cs_) in turn_rows if s <= ts <= e)
+        cost = sum(cs_ for (_t, ts, cs_, _a) in turn_rows if s <= ts <= e)
         it_rows.append({"n": n, "window": {"start": iso(s), "end": iso(e)}, "agent_s": agent_s,
                         "cost_usd": round(cost, 4), "returns": sum(1 for x in fail_ts if s <= x <= e)})
     data["iterations"] = it_rows
@@ -468,18 +515,19 @@ def _phase_of(role, ts, first_dev, first_handin, in_rework):
     return "other"
 
 
-def _phases(tid, turn_full, agents, ms, handins, merged):
+def _phases(tid, turn_full, agents, ms, handins, rework, claim_ts=None):
     """Every turn of ticket tid lands in exactly one phase; a phase with no turn is None (n/a), never 0."""
     def is_dev(n):
         return "dev" in (getattr(agents.get(n), "role", "") or "").lower()
     first_dev = min((m.ts for m in ms if is_dev(m.frm) or any(is_dev(r) for r in _recipients(m))), default=None)
+    first_dev = min((t for t in (first_dev, claim_ts) if t is not None), default=None)
     first_handin = handins[0].ts if handins else None
     acc = {}
     for (t, ts, name, tokens, cost) in turn_full:
         if t != tid:
             continue
         ph = _phase_of(getattr(agents.get(name), "role", ""), ts, first_dev, first_handin,
-                       any(a <= ts < b for a, b in merged))
+                       rework(name, ts))
         cell = acc.setdefault(ph, {"turns": 0, "tokens": {k: 0 for k in TOKEN_FIELDS}, "cost_usd": 0.0})
         cell["turns"] += 1
         for k in TOKEN_FIELDS:
