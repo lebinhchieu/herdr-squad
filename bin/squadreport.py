@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import squadtask  # noqa: E402
 import squadtranscript as st  # noqa: E402
 
 
@@ -88,6 +89,7 @@ class Collected:
     cfg: dict
     sources: dict
     partial_reasons: list
+    events: list = field(default_factory=list)   # task events (squad-task), as read
 
 
 DEDUPE_S = 120
@@ -395,6 +397,7 @@ def collect(scope_home, squad_dir, plugin_root, final=False, deadline=None):
     msgs = read_messages(scope_home / "messages.jsonl")
     escs = read_escalations(scope_home / "inbox.jsonl")
     roster = roster_with_retired(scope_home)
+    events = squadtask.read_events(squad_dir, scope_home.name)
     running = not final and scope_home.parent.name != "_done"
     reasons = ["running"] if running else []
     unpriced, agents = set(), {}
@@ -444,12 +447,12 @@ def collect(scope_home, squad_dir, plugin_root, final=False, deadline=None):
     stamps += [x for a in agents.values() if a.span for x in a.span]
     window = (min(stamps), max(stamps)) if stamps else (None, None)
     sources = {"agents_total": len(roster), "agents_with_transcript": sum(a.transcript_found for a in agents.values()),
-               "transcripts": transcripts, "messages": len(msgs), "escalations": len(escs),
+               "transcripts": transcripts, "messages": len(msgs), "escalations": len(escs), "task_events": len(events),
                "unpriced_models": sorted(unpriced), "ticket_dir": None, "harness_origin": bool(harness),
                "_reported": (reported, computed_cov) if any_reported else None}
     return Collected(scope_home, squad_dir.name, scope_home.name, _scope_field(scope_home / "scope.md", "size") or "",
                      _scope_team(scope_home / "scope.md"), window, agents, msgs, escs, roster, {k: cfg[k] for k in ("stall_s", "wait_patterns", "min_segment_s", "prices") if k in cfg},
-                     sources, reasons)
+                     sources, reasons, events)
 
 
 def _sum_segs(segs):
