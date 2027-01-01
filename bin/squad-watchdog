@@ -145,7 +145,9 @@ import squadio  # noqa: E402
 import squadledger  # noqa: E402
 import squadagents  # noqa: E402
 import squadreport  # noqa: E402
+import squadaccount  # noqa: E402
 import squadhold  # noqa: E402
+import squadrelay  # noqa: E402
 import squadtask  # noqa: E402
 import squadtranscript  # noqa: E402
 import squadtickets  # noqa: E402
@@ -875,6 +877,50 @@ def unsent_pass(home, manager, team_lead, snap, now, send, st):
     st["unsent_sent"] = {n: m for n, m in sent.items() if n in live}
 
 
+RELAY_DROP_S = 1800  # a queued message whose agent has had no pane for this long goes back to its sender
+
+
+def relay_pass(home, now, send, deliver=None):
+    """Messages that squadrelay queued in <home>/relay/ (the recipient was starting or blocked): typed in order, at most one failure
+    per agent and pass. One that cannot arrive goes back to its sender."""
+    held = set()
+    for f, m in squadrelay.queued(home):
+        name = m["to"]
+        if name in held:
+            continue
+        gone = name not in squadrelay.squadsession.live_names(home / "roster.md")
+        why = "it is retired" if gone else (deliver or squadrelay.deliver)(name, m["sender"], m["text"], m["at"])
+        if why and not gone and now - f.stat().st_mtime < RELAY_DROP_S or why in squadrelay.LATER:
+            held.add(name)
+            continue
+        f.unlink(missing_ok=True)
+        log(home, now, f"relay {m['sender']} to {name}: " + (f"NOT delivered ({why})" if why else "delivered"))
+        if why:
+            send(m["sender"], f"RELAY: your message to {name} from {m['at']} was not delivered ({why}): {m['text'][:200]}")
+
+
+def account_pass(home, manager, snap, now, send, st):
+    """An agent on an account the PO asked for (ADR 0055) whose last answer is a limit or login error: the Manager is told once per
+    session, so it can ask the PO. Nothing moves by itself. state: account_told {agent: session}."""
+    told = st.get("account_told") if isinstance(st.get("account_told"), dict) else {}
+    live = {a["name"]: a for a in snap["agents"] if a["state"] not in ("gone", "retired")}
+    for r in squadagents.roster_rows(home):
+        name, session = r["name"], r["session"]
+        acct = squadaccount.asked(home, name) if name in live and name != manager else None
+        if not acct or not session or told.get(name) == session:
+            continue
+        err = last_api_error(session)
+        if not err or err[0] not in ("rate_limit", "authentication_failed"):
+            continue
+        text = (f"ACCOUNT: {name} stopped, account {acct} cannot work: {err[1][:160]}. Tell the PO now and ask what to do (squad-process rule SPAWN-14): wait, "
+                f"or move it with squad-respawn {name} --account <n|default> (--force when it has no notes). Choices now: run caccount.")
+        ok, why = send(manager, text)
+        log(home, now, f"account {name} to {manager}: " + ("sent: " if ok else f"NOT sent ({why}): ") + text)
+        if ok:
+            told[name] = session
+    st["account_told"] = {n: s for n, s in told.items() if n in live}
+
+
 def bash_argv(argv, nt=None, pick=None):
     """argv for a bash script: on Windows the script cannot be run directly (WinError 193), so Git for Windows' bash goes first.
     -> the argv, or None on Windows when no bash is found."""
@@ -986,14 +1032,23 @@ def squad_agents(listed):
     return found
 
 
-def out_of_quota(session):
-    """The last main-thread assistant record of the session is a `rate_limit` API error."""
+def last_api_error(session):
+    """(error kind, its text) when the last main-thread assistant record of the session is an API error, else None."""
     path = squadtranscript.find_transcript(session)
     last = None
     for o in squadtranscript.read_lines(path) if path else ():
         if o.get("type") == "assistant" and not o.get("isSidechain"):
             last = o
-    return bool(last and last.get("isApiErrorMessage") is True and last.get("error") == "rate_limit")
+    if not last or last.get("isApiErrorMessage") is not True:
+        return None
+    body = (last.get("message") or {}).get("content")
+    text = " ".join(str(b.get("text", "")) for b in body if isinstance(b, dict)) if isinstance(body, list) else str(body or "")
+    return str(last.get("error")), " ".join(text.split())
+
+
+def out_of_quota(session):
+    """The last main-thread assistant record of the session is a `rate_limit` API error."""
+    return (last_api_error(session) or ("",))[0] == "rate_limit"
 
 
 def subagent_of(session, now):
@@ -1506,6 +1561,13 @@ def tick(home, manager, now=None, herdr_json=None, send=send, suspend_fn=None, t
             unsent_pass(home, manager, team_lead, snap, now, send, st)
         except Exception as e:  # never stops the idle/wake pass
             log(home, now, f"unsent: pass failed: {type(e).__name__}: {e}")
+    if snap["ok"] and not silent:
+        for what, run_pass in (("relay", lambda: relay_pass(home, now, send)),
+                               ("account", lambda: account_pass(home, manager, snap, now, send, st))):
+            try:
+                run_pass()
+            except Exception as e:  # never stops the idle/wake pass
+                log(home, now, f"{what}: pass failed: {type(e).__name__}: {e}")
     if snap["ok"] and not silent and os.environ.get("SQUAD_WATCHDOG_COLD") != "0":
         try:
             cold_cache_pass(home, manager, team_lead, snap, now, send, respawn, beat)

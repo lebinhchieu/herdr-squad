@@ -104,6 +104,7 @@ A resume replays the whole session on the new account with a cold cache, and eac
 - **`--once`** starts no team move (nothing would send the go): such members are logged `not moved` and left where they are. A member on a full account is still resumed.
 - A default that changes mid-move asks the members again; one already given its go is left to respawn.
 - While a move is open the workspace gets no wake step; while a move is open, a resume included, the loop sleeps at most 60 s.
+- **An agent with its own account** (`squad-spawn --account N`, ADR 0055): its pane has `SQUAD_ACCOUNT=N`, `cdefault` prints that first, so the rc line below starts Claude there. `cautoswitch` skips such a pane. `caccount N` is the check made before the spawn.
 - **Required shell rc line:** a respawned pane gets the herdr server's environment, so `~/.bashrc` must set `CLAUDE_CONFIG_DIR` from the workspace default (`cdefault` prints it; account 1 = unset). `install.sh` never edits `.bashrc`. Without it the new session lands on the wrong account, is resumed, and `cswitch.log` says to check the line. The line in use:
 
   ```bash

@@ -1,6 +1,6 @@
 """The squad tab label rule and the label store. The only place either lives.
 
-A label is never stored. <home>/labels/<agent>.json holds {"role", "number", "title"} and the label
+A label is never stored. <home>/labels/<agent>.json holds {"role", "number", "title"} (and "account" when one was asked for) and the label
 is built from it, so a rule change cannot leave a stale label behind. One file per agent: only that
 agent or the Manager writes it, so there is no lock; writes go through a temp file and os.replace.
 """
@@ -28,10 +28,12 @@ def clean_title(title):
     return " ".join(t.split())
 
 
-def build_label(role, number=None, title=""):
+def build_label(role, number=None, title="", account=""):
     label = ("🦀" if role == "manager" else "🤖") + " " + role_name(role)
     if number is not None:
         label += f" {number}"
+    if account:
+        label += f" c{account}"  # only an agent the PO put on an account (ADR 0055)
     title = clean_title(title)
     if title:
         label += f" · {title}"
@@ -53,16 +55,17 @@ def read_entry(home, agent):
         return None
     n = d.get("number")
     return {"role": d["role"], "number": n if isinstance(n, int) and not isinstance(n, bool) else None,
-            "title": d["title"] if isinstance(d.get("title"), str) else ""}
+            "title": d["title"] if isinstance(d.get("title"), str) else "",
+            **({"account": d["account"]} if d.get("account") in ("1", "2", "3") else {})}
 
 
-def write_entry(home, agent, role, number, title):
+def write_entry(home, agent, role, number, title, account=""):
     p = _path(home, agent)
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")
     try:
         with open(tmp, "w", encoding="utf-8", newline="\n") as f:
-            f.write(json.dumps({"role": role, "number": number, "title": title}, ensure_ascii=False))
+            f.write(json.dumps({"role": role, "number": number, "title": title, **({"account": account} if account else {})}, ensure_ascii=False))
         os.replace(tmp, p)
     finally:
         tmp.unlink(missing_ok=True)
@@ -90,6 +93,6 @@ def assign_number(home, agent, role, live_names):
         if e["number"] is None:
             n = next(i for i in range(1, len(peers) + 2) if i not in used)
             used.add(n)
-            write_entry(home, name, role, n, e["title"])
+            write_entry(home, name, role, n, e["title"], e.get("account", ""))
             changed.append((name, n))
     return (kept if kept is not None else max(used) + 1), changed

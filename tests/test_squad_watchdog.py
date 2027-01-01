@@ -1869,6 +1869,41 @@ class UnsentMarkerTest(unittest.TestCase):
         self.assertIn("herdr agent read t-dev-s1", text)
         self.assertIn("herdr agent prompt t-dev-s1", text)
 
+    def test_an_agent_whose_asked_account_stops_is_reported_to_the_manager_once(self):  # ADR 0055
+        cfg = Path(self.tmp.name) / "claude"
+        tx = cfg / "projects" / "p" / "sid-dev.jsonl"
+        tx.parent.mkdir(parents=True)
+        tx.write_text(json.dumps({"type": "assistant", "isApiErrorMessage": True, "error": "rate_limit", "message": {
+            "content": [{"type": "text", "text": "You've hit your 5-hour limit, resets 2:50am"}]}}) + "\n", encoding="utf-8")
+        self.agents(t_mgr_s1="working", t_tl_s1="working", t_dev_s1="idle")
+        told = lambda: [(m, t) for m, t in self.sent if t.startswith("ACCOUNT: ")]
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(cfg)}):
+            self.tick(1)
+            self.assertEqual(told(), [])  # no account was asked for
+            (self.home / "roles" / "t-dev-s1.overrides").write_text("account=2\n", encoding="utf-8")
+            self.tick(2)
+            self.tick(3)
+        [(to, text)] = told()
+        self.assertEqual(to, "t-mgr-s1")
+        for want in ("t-dev-s1 stopped, account 2 cannot work", "resets 2:50am", "squad-respawn t-dev-s1 --account"):
+            self.assertIn(want, text)
+
+    def test_queued_messages_are_typed_in_order_and_a_lost_one_goes_back_to_its_sender(self):  # ADR 0055
+        (self.home / W.STATE).write_text(json.dumps({"beat": time.time()}), encoding="utf-8")
+        for to, text in (("t-dev-s1", "one"), ("t-dev-s1", "two"), ("t-gone", "three")):
+            self.assertTrue(W.squadrelay.enqueue(self.home, to, "t-tl-s1", text))
+        sent, back, why = [], [], ["it is blocked on a dialog"]
+        run = lambda: W.relay_pass(self.home, time.time(), lambda to, t: back.append((to, t)) or (True, ""),
+                                   lambda name, sender, text, at: why[0] or sent.append((name, text)))
+        run()
+        self.assertEqual(sent, [])
+        self.assertEqual([to for to, _ in back], ["t-tl-s1"])
+        self.assertIn("your message to t-gone", back[0][1])
+        why[0] = None
+        run()
+        self.assertEqual(sent, [("t-dev-s1", "one"), ("t-dev-s1", "two")])
+        self.assertEqual(W.squadrelay.queued(self.home), [])
+
     def test_working_from_another_message_keeps_the_marker_until_the_prompt_is_in_the_transcript(self):
         """The gap of 0.11.3: a cross-session message makes the agent `working` while its first prompt is still typed."""
         cfg = Path(self.tmp.name) / "claude"

@@ -90,6 +90,12 @@ class DefaultAccountTest(Base):
         d.mkdir(exist_ok=True)
         (d / name).write_text(value, encoding="utf-8")
 
+    def test_the_panes_own_account_wins_and_a_bad_one_is_ignored(self):  # ADR 0055
+        self.wsfile("w1", "3\n")
+        env = {"HERDR_ENV": "1", "HERDR_WORKSPACE_ID": "w1"}
+        self.assertEqual(self.default({**env, "SQUAD_ACCOUNT": "2"}), "2\n")
+        self.assertEqual(self.default({**env, "SQUAD_ACCOUNT": "9"}), "3\n")
+
     def test_global_default_valid_values_and_fallback(self):
         self.assertEqual(self.e.sh("global_default").stdout, "1\n")  # no file
         for v, want in (("1\n", "1"), ("2\n", "2"), ("3", "3"), ("", "1"), ("4", "1"), ("0", "1"),

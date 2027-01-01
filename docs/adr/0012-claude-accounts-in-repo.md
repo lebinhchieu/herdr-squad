@@ -1,6 +1,6 @@
 # The account launchers live in this repo
 
-Status: accepted (claude-accounts)
+Status: accepted (claude-accounts). Amended by 0055: `squad-spawn --account` runs `caccount`.
 
 **Decision:** the PO's launchers (`c1 c2 c3 c cdefault cswitch cautoswitch`, `lib.sh`, `usage-popup.sh`, `record-usage.sh`, the `claude-accounts` skill) are maintained in `tools/claude-accounts/`. The plugin install copies them but they stay inert: nothing under `bin/`, `skills/`, `hooks/` or `agents/` points at them. `install.sh`, run by the PO after the merge, symlinks each script from `~/.claude-accounts` to the main checkout and the skill folder to `~/.claude/skills/claude-accounts`. State files stay real files in `~/.claude-accounts`. The squad never edits the PO's live home.
 

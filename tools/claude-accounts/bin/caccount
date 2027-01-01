@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""caccount [1|2|3] -> can this account work now? One line per account (no argument: all three).
+
+  c2 ok: 5h 0%, week 35%
+  c2 nearly full: 5h 92% (resets 15:10), week 35%
+  c2 cannot work: 5h 100% (resets 15:10), week 35%
+  c2 cannot work: not logged in (run: c2 auth login)
+
+Exit 0 = it can work (also when the usage could not be read: the line says so), 1 = it cannot, 2 = usage error.
+With no argument: 0 when at least one can. `squad-spawn --account` runs it before it makes anything.
+"""
+import contextlib
+import importlib.machinery
+import importlib.util
+import os
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+sys.dont_write_bytecode = True
+NEARLY = 90  # the threshold at which cautoswitch leaves an account
+
+
+def switcher():
+    """The cautoswitch next to this file: the one place that reads a login and the usage endpoint."""
+    path = os.path.join(os.path.dirname(os.path.realpath(__file__)), "cautoswitch")
+    loader = importlib.machinery.SourceFileLoader("cautoswitch", path)
+    mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("cautoswitch", loader))
+    loader.exec_module(mod)
+    return mod
+
+
+def window(label, pct, reset):
+    """`5h 92% (resets 15:10)`; the reset is shown only when it matters."""
+    if pct < NEARLY or not reset:
+        return f"{label} {pct:.0f}%"
+    fmt = "%H:%M" if reset - time.time() < 86400 else "%a %H:%M"
+    return f"{label} {pct:.0f}% (resets {time.strftime(fmt, time.localtime(reset))})"
+
+
+def check(ca, acct):
+    """(can it work, text)."""
+    try:
+        ca.read_creds(acct)
+    except (OSError, KeyError, ValueError):
+        return False, f"c{acct} cannot work: not logged in (run: c{acct} auth login)"
+    try:
+        d = ca.live_usage(acct)
+        if d is None:
+            return False, f"c{acct} cannot work: its login has expired (run: c{acct} auth login)"
+        five, week = d["five_hour"], d["seven_day"]
+        text = ", ".join(window(n, w["utilization"], ca.iso_epoch(w.get("resets_at"))) for n, w in (("5h", five), ("week", week)))
+        top = max(five["utilization"], week["utilization"])
+    except Exception as e:
+        return True, f"c{acct} usage unknown: {type(e).__name__}; its login is there"
+    if top >= 100:
+        return False, f"c{acct} cannot work: {text}"
+    return True, f"c{acct} {'nearly full' if top >= NEARLY else 'ok'}: {text}"
+
+
+def main(argv):
+    if len(argv) > 1 or (argv and argv[0] not in ("1", "2", "3")):
+        print("usage: caccount [1|2|3]", file=sys.stderr)
+        return 2
+    ca = switcher()
+    with contextlib.redirect_stdout(sys.stderr), ThreadPoolExecutor(3) as pool:  # cautoswitch's log() prints
+        res = list(pool.map(lambda a: check(ca, a), argv or ["1", "2", "3"]))
+    print("\n".join(text for _, text in res))
+    return 0 if any(ok for ok, _ in res) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

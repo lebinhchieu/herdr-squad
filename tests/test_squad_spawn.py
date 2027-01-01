@@ -814,6 +814,79 @@ class SpawnDryRunTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertRegex(r.stdout, r"squad-spawn manager m-1 .*--model sonnet ")
 
+    # --- an agent on an account the PO asked for (ADR 0055)
+    def _account(self, text="c2 ok: 5h 0%, week 35%", rc=0, runs_on=None):
+        """A stub caccount that logs its calls; `runs_on`: the account whose sessions/ lists the started session."""
+        self._fake_herdr(live="")
+        home, bin_dir = Path(self.tmp.name) / "h", Path(self.tmp.name) / "bin"
+        home.mkdir(exist_ok=True)
+        self.checks = Path(self.tmp.name) / "checks"
+        (bin_dir / "caccount").write_text(
+            f"import sys\nopen({str(self.checks)!r}, 'a').write(sys.argv[1])\nprint({text!r})\nsys.exit({rc})\n", encoding="utf-8")
+        (bin_dir / "caccount").chmod(0o755)
+        self.env.update(HOME=str(home), SQUAD_SPAWN_ACCOUNT_WAIT="0")
+        if runs_on:
+            sessions = home / (".claude" if runs_on == "1" else f".claude-{runs_on}") / "sessions"
+            herdr = bin_dir / "herdr"
+            head, tail = herdr.read_text(encoding="utf-8").rsplit("exit 0\n", 1)
+            herdr.write_text(head + f"""if [[ "$1 $2" == "agent start" ]]; then mkdir -p {sessions}
+  sid=$(sed -n 's/.*--session-id \\([^ ]*\\).*/\\1/p' <<<"$*"); echo "{{\\"sessionId\\":\\"$sid\\"}}" > {sessions}/1.json; fi
+exit 0
+""" + tail, encoding="utf-8", newline="\n")
+
+    def _dev(self, *args):
+        return winlaunch.run_script(SCRIPT, ["dev", "dev-1", "--scope", "s", *args], env=self.env, text=True, encoding="utf-8",
+                                    capture_output=True, timeout=20)
+
+    def test_an_asked_account_reaches_the_pane_and_stays_across_a_respawn_and_no_request_changes_nothing(self):
+        self._account(runs_on="2")
+        r = self._dev("--account", "2")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("--env SQUAD_ACCOUNT=2", self.log.read_text(encoding="utf-8"))
+        self.assertIn("Dev c2", self.log.read_text(encoding="utf-8"))  # the tab label
+        self.assertEqual((self.squad / "roles" / "dev-1.overrides").read_text(encoding="utf-8"), "account=2\n")
+        self.assertIn("--account 2", self._respawn_dry().stdout)
+        r = winlaunch.run_script(SCRIPT.parent / "squad-respawn", ["dev-1", "--dry-run", "--account", "default"], env=self.env, text=True,
+                                 encoding="utf-8", capture_output=True, timeout=10)
+        self.assertIn("--account default", r.stdout)
+        self.assertNotIn("--account 2", r.stdout)
+        self.log.unlink()
+        self.checks.unlink()
+        self.assertEqual(self._dev().returncode, 0)
+        self.assertNotIn("SQUAD_ACCOUNT", self.log.read_text(encoding="utf-8"))
+        self.assertFalse(self.checks.exists())
+        self.assertFalse((self.squad / "roles" / "dev-1.overrides").exists())
+
+    def test_an_account_that_cannot_work_refuses_before_anything_is_made(self):
+        self._account("c2 cannot work: 5h 100% (resets 15:10), week 35%", rc=1)
+        r = self._dev("--account", "2")
+        self.assertEqual(r.returncode, 3)
+        self.assertIn("account refused: c2 cannot work: 5h 100% (resets 15:10)", r.stderr)
+        self.assertNotIn("tab create", self.log.read_text(encoding="utf-8") if self.log.exists() else "")
+        self.assertNotIn("dev-1", (self.squad / "roster.md").read_text(encoding="utf-8"))
+
+    def test_a_session_that_comes_up_on_another_account_is_closed(self):
+        self._account(runs_on="1")
+        r = self._dev("--account", "2", "--prompt", "Task 1.")
+        self.assertEqual(r.returncode, 3)
+        self.assertIn("came up on account 1, not 2", r.stderr)
+        log = self.log.read_text(encoding="utf-8")
+        self.assertIn("tab close t-new", log)
+        self.assertNotIn("agent prompt", log)
+        self.assertNotIn("dev-1", (self.squad / "roster.md").read_text(encoding="utf-8"))
+
+    def test_the_account_line_of_a_ticket(self):
+        sys.path.insert(0, str(BIN))
+        import squadaccount
+        scope = self.squad / "scopes" / "s"
+        (scope / "tasks").mkdir(parents=True)
+        for line, want in (("Aim: x", ""), ("Account: 2", "2"), ("Owner: a \u00b7 Account: c3 \u00b7 Size: S", "3"), ("Account: default", "")):
+            (scope / "tasks" / "03-x.md").write_text(f"# 03\n\n{line}\n", encoding="utf-8")
+            self.assertEqual(squadaccount.of_ticket("03", str(scope), self.tmp.name), want, line)
+        (scope / "tasks" / "03-x.md").write_text("# 03\n\nAccount: work\n", encoding="utf-8")
+        with self.assertRaises(ValueError):
+            squadaccount.of_ticket("03", str(scope), self.tmp.name)
+
     def test_dry_run_records_nothing(self):
         self.spawn("dev", "--effort", "low")
         self.assertFalse((self.squad / "roles").exists())

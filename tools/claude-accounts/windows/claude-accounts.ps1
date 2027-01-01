@@ -77,6 +77,7 @@ function Get-ClaudeGlobalDefault {
 
 # Inside herdr the workspace's own default wins, else the global one.
 function Get-ClaudeDefaultAccount {
+    if ($env:SQUAD_ACCOUNT -in '1', '2', '3') { return $env:SQUAD_ACCOUNT }  # the pane's own account: squad-spawn --account
     if ($env:HERDR_ENV -eq '1' -and (Test-WsId $env:HERDR_WORKSPACE_ID)) {
         $v = "$(Read-ClaudeSmallFile (Join-Path $script:WsDir $env:HERDR_WORKSPACE_ID))".Trim()
         if ($v -in '1', '2', '3') { return $v }

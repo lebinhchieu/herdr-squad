@@ -349,6 +349,33 @@ class AutoswitchTest(Base):
         self.assertEqual(pick(99, {"3": (20, 50, r(10)), "2": (30, 50, r(10))}, now)[0], "3")
         self.assertEqual(pick(99, {"3": (20, 50, r(10)), "2": (20, 50, r(10))}, now)[0], "2")
 
+    def test_an_agent_with_its_own_account_is_not_a_pane_to_switch(self):  # ADR 0055
+        with mock.patch.dict(os.environ, self.e.env):
+            m = self.module()
+        base = {"HERDR_WORKSPACE_ID": "w1", "CLAUDE_CONFIG_DIR": m.CFG["2"]}
+        m.claude_envs = lambda: [{**base, "SQUAD_NAME": "dev-1", "HERDR_PANE_ID": "p1", "SQUAD_ACCOUNT": "2"},
+                                 {**base, "SQUAD_NAME": "dev-2", "HERDR_PANE_ID": "p2"}]
+        self.assertEqual(m.squad_panes(), {"p2": ("dev-2", "2", "w1")})
+
+    def test_caccount_says_why_an_account_cannot_work(self):  # ADR 0055
+        with mock.patch.dict(os.environ, self.e.env):
+            ca = self.module()
+        loader = importlib.machinery.SourceFileLoader("caccount_t", str(SRC / "bin" / "caccount"))
+        m = importlib.util.module_from_spec(importlib.util.spec_from_loader("caccount_t", loader))
+        with mock.patch.object(sys, "dont_write_bytecode", True):  # no __pycache__ in the repo
+            loader.exec_module(m)
+        self.assertEqual(m.check(ca, "2"), (False, "c2 cannot work: not logged in (run: c2 auth login)"))
+        self.write_creds("2", 1000)
+        at = "2030-01-01T00:00:00Z"
+        for five, week, ok, want in ((10, 20, True, "ok: 5h 10%, week 20%"), (93, 20, True, "nearly full: 5h 93% (resets"),
+                                     (100, 20, False, "cannot work: 5h 100% (resets"), (1, 100, False, "cannot work: 5h 1%, week 100% (resets")):
+            ca.live_usage = lambda a: {"five_hour": {"utilization": five, "resets_at": at}, "seven_day": {"utilization": week, "resets_at": at}}
+            got = m.check(ca, "2")
+            self.assertEqual(got[0], ok, want)
+            self.assertIn(want, got[1])
+        ca.live_usage = lambda a: None
+        self.assertIn("login has expired", m.check(ca, "2")[1])
+
     def test_usage_returns_week_reset_from_cache(self):
         self.usage_file(2, 10, 20, r7="1794300000")
         self.usage_file(3, 10, 20, r7="0")

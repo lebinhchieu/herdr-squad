@@ -3,7 +3,7 @@
 
   squad-label "<text>"                     set the caller's task text ("" clears it) and rename its tab
   squad-label --agent NAME "<text>"        the same for another agent (Manager only)
-  squad-label --init --home DIR --agent NAME --role R [--title T]
+  squad-label --init --home DIR --agent NAME --role R [--title T] [--account N]
                                            squad-spawn: number NAME among live peers, store it in DIR (the
                                            caller's env is ignored), rename the peers that got a number,
                                            print NAME's label
@@ -88,6 +88,7 @@ def main():
     ap.add_argument("--init", action="store_true")
     ap.add_argument("--role")
     ap.add_argument("--title", default="")
+    ap.add_argument("--account", default="")
     ap.add_argument("--home")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--get-title", action="store_true")
@@ -115,17 +116,17 @@ def main():
                 sys.exit(f"squad-label: {e}")
             finally:
                 shutil.rmtree(tmp, ignore_errors=True)
-            print(sl.build_label(a.role, number, a.title))
+            print(sl.build_label(a.role, number, a.title, a.account))
             return 0
         try:
             number, changed = sl.assign_number(home, a.agent, a.role, live_names())
-            sl.write_entry(home, a.agent, a.role, number, sl.clean_title(a.title))
+            sl.write_entry(home, a.agent, a.role, number, sl.clean_title(a.title), a.account)
         except ValueError as e:
             sys.exit(f"squad-label: {e}")
         for peer, n in changed:
             e = sl.read_entry(home, peer)
-            rename_tab(peer, sl.build_label(e["role"], n, e["title"]))
-        print(sl.build_label(a.role, number, a.title))
+            rename_tab(peer, sl.build_label(e["role"], n, e["title"], e.get("account", "")))
+        print(sl.build_label(a.role, number, a.title, a.account))
         return 0
 
     if a.text is None:
@@ -157,8 +158,8 @@ def main():
             return 1
         entry = {"role": role, "number": None, "title": ""}
     title = sl.clean_title(a.text)
-    sl.write_entry(home, target, entry["role"], entry["number"], title)
-    label = sl.build_label(entry["role"], entry["number"], title)
+    sl.write_entry(home, target, entry["role"], entry["number"], title, entry.get("account", ""))
+    label = sl.build_label(entry["role"], entry["number"], title, entry.get("account", ""))
     rename_tab(target, label)
     print(label)
     return 0

@@ -105,12 +105,12 @@ def list_command(a):
 
 
 def recorded_overrides(home, manager):
-    """{model, effort} from <home>/roles/<manager>.overrides (ADR 0008); {} when absent or unreadable."""
+    """{model, effort, account} from <home>/roles/<manager>.overrides (ADR 0008); {} when absent or unreadable."""
     out = {}
     try:
         for line in (home / "roles" / f"{manager}.overrides").read_text(encoding="utf-8").splitlines():
             k, _, v = line.partition("=")
-            if k.strip() in ("model", "effort") and v.strip():
+            if k.strip() in ("model", "effort", "account") and v.strip():
                 out[k.strip()] = v.strip()
     except OSError:
         pass
@@ -317,6 +317,8 @@ def resume(squad, a):
         v = getattr(a, key) or rec.get(key)
         if v:
             spawn += [f"--{key}", v]
+    if rec.get("account"):
+        spawn += ["--account", rec["account"]]
     if a.dry_run:
         print("would run: " + " ".join(spawn[:5]) + (" --lazy" if a.lazy else " --prompt ..."))
         print("would start the watchdog unless one is alive")

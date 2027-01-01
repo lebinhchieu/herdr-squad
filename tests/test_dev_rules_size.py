@@ -121,8 +121,8 @@ class DevRulesSize(unittest.TestCase):
                 self.assertTrue(r.stdout.startswith(f"## {rid} "), r.stdout)
 
     def test_manager_composed_bytes_did_not_grow_vs_90be196(self):
-        # (team, goal) -> bytes of the composed Manager rules at 90be196 plus ticket 06's parked-question rule (+265 B, +253 B with goal+architect) and the respawn-line rules of fix 2 (+118 to +132 B) and task 11 worktree reuse in SPAWN-5a (+291 B) and task 12 suite policy in SUITE-1b (+156 B) and task 13 GOAL-6b ask (+59 B) and task-claim-gates 05 passed/merged text and LC-27 (+678 to +742 B) and wd2-away 03 away rule ITER-17 (+951 B), and fable-advisor 01 passed wording and queued-run text (+18 to +135 B) and 02 wording B (+20 to +335 B), and 03 bundle, long-wait, experiment rules (+842 B) and 09 check table rules (+200 to +260 B), fixture home with live-length names
-        base = {((), "yes"): 57840, ((), "no"): 54540, (("tech-lead",), "yes"): 56720, (("team-lead", "designer"), "no"): 52280,
+        # (team, goal) -> bytes of the composed Manager rules at 90be196 plus ticket 06's parked-question rule (+265 B, +253 B with goal+architect) and the respawn-line rules of fix 2 (+118 to +132 B) and task 11 worktree reuse in SPAWN-5a (+291 B) and task 12 suite policy in SUITE-1b (+156 B) and task 13 GOAL-6b ask (+59 B) and task-claim-gates 05 passed/merged text and LC-27 (+678 to +742 B) and wd2-away 03 away rule ITER-17 (+951 B), and fable-advisor 01 passed wording and queued-run text (+18 to +135 B) and 02 wording B (+20 to +335 B), and 03 bundle, long-wait, experiment rules (+842 B) and 09 check table rules (+200 to +260 B), fixture home with live-length names. (team-lead, designer): 0.13.3 to 0.13.5 went 155 B over unseen, and 0.14.0 adds SPAWN-13 (+315 B)
+        base = {((), "yes"): 57840, ((), "no"): 54540, (("tech-lead",), "yes"): 56720, (("team-lead", "designer"), "no"): 52750,
                 (("qa-white", "qa-black", "designer", "architect"), "yes"): 60500,
                 (("ba", "team-lead", "tech-lead", "qa-white", "qa-black", "designer", "architect"), "no"): 53310}
         for (team, goal), n in base.items():
