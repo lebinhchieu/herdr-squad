@@ -11,7 +11,7 @@ claude plugin marketplace add lebinhchieu/herdr-squad && claude plugin install s
 claude --plugin-dir ~/workspace/squad
 
 # 2. Once per project or module, in a herdr pane at your project root, inside Claude:
-/squad:squad-init                              # standing squad: process, source map, permissions
+/squad:squad-init                              # standing squad: process, source map, lean.json, permissions
 
 # 3. For every task or goal:
 /squad:squad-start "Fix SEC-04: remove the committed default bypass key"

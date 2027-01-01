@@ -1,6 +1,6 @@
 ---
 name: squad-init
-description: Set up a squad in the current project - creates the standing squad folder under .claude/squads/ from templates, fills the project source map, and tunes per-role permissions. Use when the user asks to set up, initialise or prepare a squad for a project or module.
+description: Set up a squad in the current project - creates the standing squad folder under .claude/squads/ from templates, fills the project source map, asks what each role keeps (lean.json), and tunes per-role permissions. Use when the user asks to set up, initialise or prepare a squad for a project or module.
 disable-model-invocation: true
 ---
 
@@ -26,21 +26,49 @@ Read the project's CLAUDE.md files, README, docs folders and repo layout. Fill e
 - **Where lasting decisions and glossary changes go**, and any rule about editing those files (some projects require a skill for instruction files). The promotion task at a scope's end follows it.
 - **How QA blackbox reaches the running app** (dev server URL, login, Playwright location).
 
-## 3. Tune `<squad>/settings/<role>.local.json`
+## 3. Ask what the roles keep (`<squad>/settings/lean.json`)
+
+A spawned role starts lean: only what `lean.json` lists. Every new squad asks the user for it; never write it unasked, and never copy another squad's without saying so. If the file already exists, show it and ask before changing it.
+
+1. Find what this account can offer. Read names only: server definitions can hold tokens.
+   - skills: `ls "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills"`
+   - plugins: `jq -r '.enabledPlugins // {} | to_entries[] | select(.value) | .key' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"`
+   - MCP servers: `jq -r '.mcpServers // {} | keys[]'` on `${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json` and on `<root>/.mcp.json`
+   - claude.ai connectors: the `claude.ai <name>: ... Connected` lines of `claude mcp list`, named without `claude.ai `. Call none of their tools.
+2. Show the user that list and a proposed file: one set for all other roles, and a `manager` block with only what differs for the Manager. Base the proposal on `project.md` (for example the issue tracker's server) and keep it small: each item costs tokens on every request.
+3. Say these with the proposal:
+   - A key in `manager` replaces the top-level list for the Manager, so it must list everything the Manager needs under that key.
+   - A connector is read only. `open_tools` opens more, one tool name at a time: `"open_tools": {"Microsoft 365": ["outlook_create_draft"]}`.
+   - `claude_md` (default `true`) gives the roles the user's own `CLAUDE.md`.
+4. Ask the user to accept or change it, wait for the answer, then write the file. Shape:
+
+   ```json
+   {
+     "skills": ["playwright-cli", "claude-accounts"],
+     "plugins": [],
+     "mcp": [],
+     "claude_md": true,
+     "manager": { "plugins": ["reply-style"], "connectors": ["Microsoft 365"] }
+   }
+   ```
+
+5. Check it: `jq empty`, then `squad-process lint --squad-dir <squad>` must still pass. `squad-spawn --help` describes every key.
+
+## 4. Tune `<squad>/settings/<role>.local.json`
 
 Each file holds only this squad's difference from the plugin's template (`squad-process` merges the two when it spawns a role).
 - **Every role:** add the project's exact test and lint commands from `project.md` as `"permissions": {"allow": ["Bash(<command>:*)"]}`. A local file can add an `allow` or `deny` entry, never remove a template entry.
 - Validate each file with `jq empty`.
 
-## 4. Worktrees
+## 5. Worktrees
 
 Make sure `.worktrees/` is git-ignored at the project root (Developers get `<root>/.worktrees/<squad>/<scope>/<agent>`). Tell the user if you added it.
 
-## 5. Defaults
+## 6. Defaults
 
 The plugin's rules (Defaults) set the Developer cap (3) and the budget rule that every scope and goal starts with. Ask the user only if they want different values; a squad-wide change is a `replace` operation in `process.local.md` (log it in `process-log.md`), a one-off goes in the scope or goal brief.
 
-## 6. Keep or ignore the squad folder
+## 7. Keep or ignore the squad folder
 
 Ask the user once how `<root>/.claude/squads/` is tracked. A long-lived squad keeps its `process.local.md`, `plugin.pin`, source map, `skills/` and each scope's brief and iterations there, and an ignored folder lives only on this machine. Options:
 
