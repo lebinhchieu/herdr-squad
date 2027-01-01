@@ -182,9 +182,8 @@ def facts(events, roster_roles, canon, epoch):
     return tasks, windows, marks
 
 
-def canonical(ids):
-    """A function from an event's task to the report's id: 3 and 03 are one task."""
-    by_key = {}
-    for raw, cid in ids.items():
-        by_key.setdefault(squadledger.key(raw), cid)
+def canonical(ids, named):
+    """A function from an event's task to the report's id (`ids`: token -> id): 3 and 03 are one task. `named`: the tokens that
+    name a task by themselves, not as an alias."""
+    by_key = {squadledger.key(t): ids[t] for t in sorted(named)}
     return lambda task: by_key.get(squadledger.key(task)) if isinstance(task, str) else None

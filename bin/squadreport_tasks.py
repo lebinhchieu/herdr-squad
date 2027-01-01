@@ -96,8 +96,10 @@ class _Resolver:
                     order.append(t)
             if tok and alias:
                 links.append((tok, alias))
-        seen_keys = {_key(t) for t in order}
-        order += sorted(t for t in self.event_ids if _key(t) not in seen_keys)
+        named = {tok for tok, _a in self.raw.values() if tok}   # a number in brackets is often a count, not a task
+        named_keys = {_key(t) for t in named}
+        named |= {t for t in self.event_ids if _key(t) not in named_keys}
+        order += sorted(t for t in named if t not in order)
         self.tickets, self.ticket_dir = _find_tickets(c, order)
         self.order = order
         self.parent = {}
@@ -112,11 +114,13 @@ class _Resolver:
             self._union(a, b)
         same = {}   # 5 and 05 are one task
         for t in order:
-            self._union(same.setdefault(_key(t), t), t)
+            if t in named:
+                self._union(same.setdefault(_key(t), t), t)
         comps = {}
         for t in list(self.parent):
             comps.setdefault(self._find(t), []).append(t)
         self.canon = {}
+        self.named = named
         self.aliases = {}
         for members in comps.values():
             tk = [x for x in members if x in self.tickets]
@@ -252,7 +256,7 @@ def fill(data, c, redact=False):
     res = _Resolver(c, msgs_all, {e["task"] for e in events})
     roles = {str(_get(r, "agent", "name") or ""): str(_get(r, "role") or "") for r in c.roster or []}
     roles.update({n: a.role for n, a in c.agents.items() if a.role})
-    facts, windows, marks = sev.facts(events, roles, sev.canonical(res.canon), _epoch)
+    facts, windows, marks = sev.facts(events, roles, sev.canonical(res.canon, res.named), _epoch)
     ctx = _Ctx(c, res, windows, marks)
     task_of = res.task_of
     dmsgs = _dedupe([m for m in msgs_all if task_of(m) or _mtype(m) in EVENT_TYPES], task_of)

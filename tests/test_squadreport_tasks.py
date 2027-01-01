@@ -257,9 +257,10 @@ class TaskEventsTest(unittest.TestCase):
         agents = {"dev": agent("dev", "dev", [], [turn(500, 1.0), turn(1700, 0.5)]),
                   "qaw": agent("qaw", "qa-whitebox", [], [turn(1100, 0.25)]),
                   "qab": agent("qab", "qa-blackbox", [], [turn(1500, 2.0)])}
-        msgs = [msg(1201, "qaw", "dev", "FAIL 05: wrong total"), msg(1601, "qab", "dev", "FAIL 05: same")]
+        msgs = [msg(1201, "qaw", "dev", "FAIL 05: wrong total"), msg(1601, "qab", "dev", "FAIL 05: same"),
+                msg(1700, "tl", "dev", "STATUS 08 (5 findings) open")]   # a count, not task 05
         _, t = self.run_fill(agents, msgs, rows)
-        self.assertEqual(list(t), ["05"])   # 5 and 05 are one task
+        self.assertEqual(list(t), ["05", "08"])   # 5 and 05 are one task, 08 is another
         self.assertEqual([(r["fail_by"], r["reason"]) for r in t["05"]["returns_list"]], [("qaw", "wrong total")])
         self.assertEqual(t["05"]["rework_cost_usd"], 0.5)
         self.assertEqual(t["05"]["phases"]["check_qa_blackbox"]["cost_usd"], 2.0)
