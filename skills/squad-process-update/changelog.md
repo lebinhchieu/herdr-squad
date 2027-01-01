@@ -1,3 +1,15 @@
+## v57 — 2027-01-01
+
+Plugin 0.14.1. The watchdog restarts a cold Manager again after its session moved. No rule changed.
+
+changed:
+- `squad-watchdog`, `squad-respawn`: a roster session that differs from the one herdr reports is corrected, with one log line (`roster: ... corrected`). why: after `claude --resume`, `/clear` or `herdr agent rename` the cold pass read a dead session and skipped the agent in silence.
+- `squad-respawn`: a respawn the watchdog started looks again before it closes the old pane, and keeps the old session when it works or got a prompt. why: a pane was closed 2 s after Chieu typed into it.
+- `hooks/herdr-bg`: a shell that ends with `[killed]` is dropped. why: it showed as running for days, and the cold pass skips an agent with a running shell.
+- `/inbox`: works in a Manager session resumed by hand (found by its roster session, like the hooks). A session that carries a squad name but is not in the roster says so once and names `squad-respawn <name>`.
+
+Deploy (Chieu): run `/squad:squad-process-update` for each squad; restart a running watchdog (it keeps its old code).
+
 ## v56 — 2027-01-01
 
 Plugin 0.14.0. One task or role can run on another Claude account when the PO asks (ADR 0055). Without a request nothing changes.

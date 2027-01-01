@@ -21,6 +21,8 @@ function world(on: any, env: Record<string, string>, cli: (argv: string[], stdin
     runs: [] as { argv: string[]; stdin?: string }[],
     raw: [] as string[][],
     treeRuns: [] as string[][], // the /squads data run at session start: not an inbox run
+    whoami: '', // what bin/squad-whoami prints for a session with no SQUAD_ROLE
+    whoRuns: [] as { argv: string[]; stdin?: string }[],
     stats: [] as string[],
     toasts: [] as string[],
     submits: [] as string[],
@@ -42,6 +44,10 @@ function world(on: any, env: Record<string, string>, cli: (argv: string[], stdin
     if (String(e.argv[1]).endsWith('/bin/squad-tree')) {
       w.treeRuns.push([...e.argv])
       return Promise.resolve({ value: { ...ok(JSON.stringify({ version: 1, squads: [] })), isStdoutTruncated: false, isStderrTruncated: false } })
+    }
+    if (String(e.argv[1]).endsWith('/bin/squad-whoami')) {
+      w.whoRuns.push({ argv: e.argv.slice(2), stdin: e.init?.stdin })
+      return Promise.resolve({ value: { ...ok(w.whoami), isStdoutTruncated: false, isStderrTruncated: false } })
     }
     w.raw.push([...e.argv])
     w.runs.push({ argv: e.argv.slice(1), stdin: e.init?.stdin })
@@ -145,6 +151,34 @@ for (const [name, env, home] of [
     expect(w.opened).toEqual(['inbox'])
   })
 }
+
+// followups 31 AC5: `claude --resume` typed by hand sets no SQUAD_* variable
+test('resumed by hand: the roster row of the session id gives the Manager its inbox, and every CLI run names the home', async ($, on) => {
+  const w = world(on, {}, () => ok(MIXED))
+  w.whoami = `SQUAD_NAME=t-mgr\nSQUAD_ROLE=manager\nSQUAD_DIR=/h\nSCOPE_DIR=${HOME}\n`
+  await $.session.start(START)
+  expect(JSON.parse(w.whoRuns[0].stdin ?? '')).toEqual({ session_id: 'sess-1', cwd: '/w' })
+  expect(w.registered).toEqual(['squads', 'squad', 'inbox'])
+  expect(w.stats).toEqual([`${HOME}/inbox.jsonl`, `${HOME}/escalations.md`])
+  expect(w.runs.length).toBeGreaterThan(0)
+  for (const r of w.runs) expect(r.argv.slice(1, 3)).toEqual(['--home', HOME])
+  expect(w.toasts.filter((t) => t.includes('squad-respawn'))).toEqual([])
+})
+
+test('resumed by hand with a stale roster: one notice names the fix, and the inbox starts once the roster is right', async ($, on) => {
+  const w = world(on, {}, () => ok(EMPTY))
+  w.whoami = 'STALE_NAME=t-mgr\n'
+  await $.session.start(START)
+  await $.turn.complete(TURN('t1'))
+  expect(w.toasts.filter((t) => t.includes('squad-respawn t-mgr')).length).toBe(1)
+  expect(w.registered).toEqual(['squads', 'squad'])
+  w.whoami = `SQUAD_ROLE=manager\nGOAL_DIR=/h/goal\n`
+  await $.turn.complete(TURN('t2'))
+  expect(w.registered).toEqual(['squads', 'squad', 'inbox'])
+  const asked = w.whoRuns.length
+  await $.turn.complete(TURN('t3'))
+  expect(w.whoRuns.length).toBe(asked)
+})
 
 // --- (c) poll, AC6, AC7, AC16 -----------------------------------------------------------------
 

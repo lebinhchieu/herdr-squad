@@ -235,7 +235,7 @@ class RespawnTest(unittest.TestCase):
         r = self.respawn()
         self.assertEqual(r.returncode, 1)
         self.assertIn("dev-1 has a subagent running (ab12)", r.stderr)
-        self.assertFalse(self.log.exists() and self.log.read_text(encoding="utf-8").strip())  # no rename, no spawn, no close
+        self.assertEqual(self.log.read_text(encoding="utf-8").split("\n"), ["agent get dev-1", ""])  # no rename, no spawn, no close
         note = {"type": "user", "timestamp": ts, "message": {"content": "<task-notification>\n<task-id>ab12</task-id>\n<status>completed</status>"}}
         done = proj / "done.jsonl"
         done.write_text("".join(json.dumps(r) + "\n" for r in rows + [note]), encoding="utf-8")
@@ -245,6 +245,60 @@ class RespawnTest(unittest.TestCase):
         r = self.respawn("--force")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("agent start dev-1", self.log.read_text(encoding="utf-8"))
+
+    def transcript(self, sid, *rows):
+        proj = self.root / "cfg" / "projects" / "p"
+        proj.mkdir(parents=True, exist_ok=True)
+        self.env["CLAUDE_CONFIG_DIR"] = str(self.root / "cfg")
+        with open(proj / f"{sid}.jsonl", "a", encoding="utf-8", newline="\n") as fh:
+            fh.write("".join(json.dumps(r) + "\n" for r in rows))
+        return proj / f"{sid}.jsonl"
+
+    def wrap_herdr(self, script):
+        """Put `script` (bash) in front of the fake herdr: it may answer a call itself (exit) or only act on it."""
+        fake = self.root / "fakebin" / "herdr"
+        fake.rename(fake.with_name("herdr-real"))
+        fake.write_text("#!/usr/bin/env bash\n" + script + '\nexec "$(dirname "$0")/herdr-real" "$@"\n', encoding="utf-8", newline="\n")
+        fake.chmod(0o755)
+
+    def test_the_subagent_check_reads_the_live_session_not_a_stale_roster_id(self):  # followups 31 AC2
+        ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        self.transcript("live-sid", {"type": "user", "entrypoint": "cli", "timestamp": ts},
+                        {"type": "assistant", "timestamp": ts, "message": {"content": [
+                            {"type": "tool_use", "id": "tu1", "name": "Agent", "input": {"description": "review"}}]}})
+        self.wrap_herdr('[[ "$1 $2 $3" == "agent get dev-1" ]] && { echo \'{"result":{"agent":{"name":"dev-1","pane_id":"p-dev-1",'
+                        '"agent_status":"idle","agent_session":{"kind":"id","value":"live-sid"}}}}\'; exit 0; }')
+        r = self.respawn()
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn("dev-1 has a subagent running", r.stderr)
+        self.assertNotIn("pane close", self.log.read_text(encoding="utf-8") if self.log.exists() else "")
+        self.assertIn("| live | live-sid |", (self.squad / "roster.md").read_text(encoding="utf-8"))
+
+    def test_a_prompt_during_a_watchdog_respawn_keeps_the_old_session(self):  # followups 31 AC4
+        since = time.time() - 60
+        iso = lambda t: datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        old = self.transcript("old-sid", {"type": "user", "timestamp": iso(since + 1), "origin": {"kind": "human"},
+                                          "message": {"content": "SLEEP: dev-1, the computer sleeps soon."}})
+        typed = self.root / "typed.json"
+        typed.write_text(json.dumps({"type": "user", "timestamp": iso(time.time()), "origin": {"kind": "human"},
+                                     "message": {"content": "wait, one more thing"}}) + "\n", encoding="utf-8", newline="\n")
+        # the human types while the new session starts
+        self.wrap_herdr(f'[[ "$1 $2" == "agent start" ]] && cat "{typed.as_posix()}" >> "{old.as_posix()}"')
+        self.env.update(AGENT_STATUS="idle", SQUAD_RESPAWN_SINCE=str(since))
+        r = self.respawn("--lazy")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("kept the old session of dev-1", r.stderr.strip().splitlines()[-1])  # the line the watchdog logs
+        log = self.log.read_text(encoding="utf-8").splitlines()
+        prev = next(l for l in log if l.startswith("agent rename dev-1 prev-")).split()[3]
+        self.assertIn(f"agent rename {prev} dev-1", log)
+        self.assertEqual([l for l in log if l.startswith("pane close")], ["pane close p-new"])
+        self.assertGreater(log.index("pane close p-new"), log.index(f"agent rename {prev} dev-1"))
+        self.assertIn("| dev-1 | Dev | settings | task 1 | live | old-sid |", (self.squad / "roster.md").read_text(encoding="utf-8"))
+        self.assertFalse((self.squad / "roles" / "dev-1.lazy").exists())
+        # the same busy pane does not stop a respawn the agent runs itself
+        del self.env["SQUAD_RESPAWN_SINCE"]
+        self.log.write_text("", encoding="utf-8")
+        self.assertEqual(self.respawn("--lazy").returncode, 0)
 
     def test_force_skips_the_old_notes_warning(self):
         notes = self.squad / "roles" / "dev-1.notes.md"

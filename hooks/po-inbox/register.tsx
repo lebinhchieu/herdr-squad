@@ -1,11 +1,11 @@
 import type { Register } from 'claude-code'
 
-import { deliverWaiting, homeOf, isActive, openPane, retryFailed, start, stop } from './actions'
+import { deliverWaiting, homeOf, isActive, openPane, retryFailed, start, startIfKnownNow, stop } from './actions'
 import { registerUi } from './ui'
 
 export const register: Register = (on) => {
   on('session.start', async ($, e, next) => {
-    const home = await homeOf($)
+    const home = await homeOf($, e.cwd)
     if (home) await start($, home)
     return next(e)
   }).catch(($, e, next) => next(e))
@@ -17,6 +17,7 @@ export const register: Register = (on) => {
 
   on('turn.complete', async ($, e, next) => {
     if (isActive()) await retryFailed($)
+    else await startIfKnownNow($)
     return next(e)
   }).catch(($, e, next) => next(e))
 

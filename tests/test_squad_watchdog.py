@@ -1389,6 +1389,44 @@ class ColdCacheTest(unittest.TestCase):
         self.tick(84)
         self.assert_dropped("new session")
 
+    def live(self, name, sid, cwd=None):
+        """herdr reports `name` idle with the live session `sid`; the other agents work."""
+        self.busy()
+        o = json.loads(self.herdr.read_text(encoding="utf-8"))
+        for a in o["result"]["agents"]:
+            if a["name"] == name:
+                a.update(cwd=str(cwd or self.home.parents[4]), agent_session={"agent": "claude", "kind": "id", "value": sid})
+        self.herdr.write_text(json.dumps(o), encoding="utf-8")
+
+    def row(self, name):
+        return next(r["session"] for r in W.squadagents.roster_rows(self.home) if r["name"] == name)
+
+    # followups 31 AC1
+    def test_a_roster_session_that_herdr_contradicts_is_rewritten_and_the_live_session_is_measured(self):
+        self.entrypoint("sid-live", "cli")  # resumed by hand: the roster still names sid-dev, which never had a turn
+        self.turn("sid-live", 0)
+        self.live("t-dev-s1", "sid-live")
+        self.tick(56)
+        self.assertEqual(self.row("t-dev-s1"), "sid-live")
+        line, = [l for l in self.log().splitlines() if "sid-dev" in l]
+        self.assertIn("sid-live", line)
+        self.assertEqual([m for m, _ in self.prompts()], ["t-dev-s1"])
+
+    def entrypoint(self, sid, value):
+        with open(self.proj / f"{sid}.jsonl", "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"type": "user", "entrypoint": value, "timestamp": W.iso(T0)}) + "\n")
+
+    def test_a_nested_claude_p_or_another_projects_agent_never_takes_the_roster_row(self):
+        # `claude -p` in an agent's shell inherits its HERDR_PANE_ID, so herdr may report that session for the pane
+        self.entrypoint("sid-nested", "sdk-cli")
+        self.entrypoint("sid-other", "cli")
+        with tempfile.TemporaryDirectory() as other:
+            for sid, cwd in (("sid-nested", None), ("sid-other", other)):
+                with self.subTest(sid=sid):
+                    self.live("t-dev-s1", sid, cwd)
+                    self.tick(1)
+                    self.assertEqual(self.row("t-dev-s1"), "sid-dev")
+
     # ticket 18 AC2
     def test_the_prompt_itself_and_the_notes_turn_are_not_new_work(self):
         self.turn("sid-dev", 0)
@@ -1773,6 +1811,21 @@ class SleepNotesTest(unittest.TestCase):
         self.two_squads()
         self.record("sid-dev-b", 6, "do this")
         self.tick(7)
+        self.assertEqual((self.suspended, self.holds()), ([], []))
+        self.assertIn("sleep aborted: dev-b has new work", self.log())
+
+    def test_a_prompt_during_the_respawn_aborts_the_sleep_when_the_old_session_was_kept(self):  # followups 31
+        self.two_squads()
+        self.notes("b", "dev-b", 6)
+
+        def kept(argv, env, timeout):
+            self.assertEqual(float(env["SQUAD_RESPAWN_SINCE"]), T0 + 5 * MIN)
+            self.record("sid-dev-b", 7, "don't sleep", origin="human")
+            return False, "kept the old session of dev-b"
+
+        self.tick(7, respawn=kept)
+        self.assertIn("respawn lazy failed dev-b: kept the old session of dev-b", self.log())
+        self.tick(8)
         self.assertEqual((self.suspended, self.holds()), ([], []))
         self.assertIn("sleep aborted: dev-b has new work", self.log())
 

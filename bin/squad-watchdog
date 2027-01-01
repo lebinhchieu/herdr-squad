@@ -114,6 +114,9 @@ that prompt the watchdog runs `squad-respawn <name> --lazy` (never `--force`). A
 COLD_PROMPTS (2) prompts, then it gives up for that spell. A blocked pane, a background shell and a small context are logged,
 never touched. A pending prompt is dropped as stale (`stale prompt dropped`) when the roster's session is no longer the one
 prompted (the entry's `session`), or that session got another prompt since; notes written then are no answer.
+squad-respawn checks that once more before it closes the old pane (SQUAD_RESPAWN_SINCE) and keeps the old session if so.
+Roster sessions: each pass first compares the Session of its own roster rows with the session herdr reports for that name and
+corrects the roster (`roster: ... corrected`): a session resumed by hand, `/clear` or `herdr agent rename` moves the name.
 Hold: while <home>/switch.hold or sleep.hold is active (squadhold.py; a goal home: in any of its scopes too), the team waits
 on purpose. No cold-cache prompt, respawn or notice (pending prompts are dropped), no nudge, WAKE, fallback, blind or unsent
 message; nothing is marked sent, so what is still due goes out afterwards. Sleep-when-idle still runs (see above). Log lines start
@@ -941,15 +944,18 @@ def respawn(argv, env, timeout):
         return False, "timeout"
     except (OSError, subprocess.SubprocessError) as e:
         return False, str(e)
-    return r.returncode == 0, (r.stderr.strip().splitlines() or ["exit %d" % r.returncode])[0] if r.returncode else ""
+    # the last line is the reason; the lines before it are warnings
+    return r.returncode == 0, (r.stderr.strip().splitlines() or ["exit %d" % r.returncode])[-1] if r.returncode else ""
 
 
-def respawn_env(home):
+def respawn_env(home, since):
     """The child's environment: no SQUAD_ROLE / SQUAD_NAME (the watchdog inherits the env of whoever spawned it) and exactly
-    one of SCOPE_DIR / GOAL_DIR, so squad-respawn picks this home's roster."""
+    one of SCOPE_DIR / GOAL_DIR, so squad-respawn picks this home's roster. SQUAD_RESPAWN_SINCE: when the agent was told to write
+    its notes; squad-respawn keeps the old session when it works or got a prompt after that."""
     env = {k: v for k, v in os.environ.items() if k not in ("SQUAD_ROLE", "SQUAD_NAME", "SCOPE_DIR", "GOAL_DIR")}
     env["SQUAD_DIR"] = str(home.parent.parent)
     env["GOAL_DIR" if is_goal_home(home) else "SCOPE_DIR"] = str(home)
+    env["SQUAD_RESPAWN_SINCE"] = str(since)
     return env
 
 
@@ -960,31 +966,27 @@ def last_turn(session):
     return (int(rows[-1]["ts"].timestamp()), rows[-1]["ctx"]) if rows else None
 
 
-def new_work(session, since):
-    """Did the main thread of `session` get, after `since`, a prompt that is not the watchdog's cold-cache or sleep one? Only a record with an
-    `origin.kind` counts (a typed, peer, task or plugin message): a tool result, a system reminder and a skill body have none."""
-    path = squadtranscript.find_transcript(session) if session else None
-    for o in squadtranscript.read_lines(path) if path else ():
-        att, msg = o.get("attachment"), o.get("message")
-        if o.get("isSidechain"):
+new_work = squadtranscript.new_work
+
+
+def sync_sessions(home, listed, before, now):
+    """The roster's Session follows herdr: `claude --resume`, `/clear` or `herdr agent rename` moves a name to another session and
+    only squad-spawn writes the roster. `before` = {name: session} read before herdr was asked: a row changed since is newer than
+    herdr's answer. Not written: an agent of another project or home with the same name, a nested `claude -p` (main_session)."""
+    for r in squadagents.roster_rows(home):
+        name, old, a = r["name"], r["session"], listed.get(r["name"]) or {}
+        live, cwd = a.get("session"), a.get("cwd")
+        if not (live and cwd) or live == old or before.get(name) != old or r["status"].lower() in RETIRED:
             continue
-        if o.get("type") == "user" and isinstance(msg, dict):
-            origin, body = o.get("origin"), msg.get("content")
-        elif o.get("type") == "attachment" and isinstance(att, dict) and att.get("type") == "queued_command":
-            origin, body = att.get("origin"), att.get("prompt")
-        else:
+        homes = {h.resolve() for h in home_dirs_above(cwd)}
+        if home.resolve() not in homes or any(o["name"] == name and o["session"] == live for h in homes for o in squadagents.roster_rows(h)):
             continue
-        if not (isinstance(origin, dict) and origin.get("kind")):
+        if not squadtranscript.main_session(live):
             continue
-        if isinstance(body, list):
-            body = "".join(str(b.get("text", "")) for b in body if isinstance(b, dict) and b.get("type") == "text")
-        try:
-            ts = squadtranscript.parse_ts(o["timestamp"]).timestamp()
-        except (KeyError, TypeError, ValueError, AttributeError):
-            continue
-        if ts > since and not str(body or "").startswith(("COLD CACHE: ", "SLEEP: ")):
-            return True
-    return False
+        done = subprocess.run([sys.executable, str(PLUGIN / "bin" / "squad-usage"), "--squad-dir", str(home), "--set-session", name, live],
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+        log(home, now, f"roster: {name} runs session {live}, not {old or '(none)'}: " +
+            ("corrected" if done.returncode == 0 else f"NOT corrected ({clean(done.stderr)})"))
 
 
 def active_holds(home, now):
@@ -1248,11 +1250,13 @@ def sleep_pass(home, snap, st, events, now, send, respawn_fn, beat):
             continue
         write_sleep_holds(phase["homes"], owner, clock() + SLEEP_HOLD_S)
         beat()
-        env = respawn_env(ehome)
+        env = respawn_env(ehome, e["prompt_ts"])
         if e["workspace"]:
             env["HERDR_WORKSPACE_ID"] = e["workspace"]  # else the new pane opens in this watchdog's workspace
         ok, why = respawn_fn([(PLUGIN / "bin" / "squad-respawn").as_posix(), name, "--lazy"], env, COLD_RESPAWN_TIMEOUT_S)
         respawned = True
+        if not ok and new_work(e["session"], e["prompt_ts"]):
+            e["done"] = False  # somebody wrote to it during the respawn: the next pass aborts the sleep on that
         say(f"respawned lazy {clean(name, 60)}" if ok else f"respawn lazy failed {clean(name, 60)}: {why}")
 
     pending = [clean(n, 60) for n, e in asked.items() if not e["done"]]
@@ -1355,7 +1359,7 @@ def cold_cache_pass(home, manager, team_lead, snap, now, send, respawn_fn, beat=
             written = False
         if written:
             beat()  # a respawn takes up to COLD_RESPAWN_TIMEOUT_S and squad-spawn's `ensure` calls a beat older than 3 intervals stale
-            ok, why = respawn_fn([(PLUGIN / "bin" / "squad-respawn").as_posix(), name, "--lazy"], respawn_env(home), COLD_RESPAWN_TIMEOUT_S)
+            ok, why = respawn_fn([(PLUGIN / "bin" / "squad-respawn").as_posix(), name, "--lazy"], respawn_env(home, e["prompt_ts"]), COLD_RESPAWN_TIMEOUT_S)
             if ok:
                 say(f"respawned lazy {name}")
                 del cold[name]
@@ -1398,7 +1402,12 @@ def tick(home, manager, now=None, herdr_json=None, send=send, suspend_fn=None, t
 
     if team_lead is None and not is_goal_home(home):
         team_lead = default_team_lead(home)
+    rostered = {r["name"]: r["session"] for r in squadagents.roster_rows(home)}
     snap = snapshot(home, herdr_json)
+    try:  # first: every pass below reads transcripts by the roster's session
+        sync_sessions(home, snap["list"], rostered, now)
+    except Exception as e:  # never stops the pass
+        log(home, now, f"roster: sessions not checked: {type(e).__name__}: {e}")
     bg_max, sleep_mode = bg_max_s(), sleep_on(home)
     snap["subs"] = {}
     if sleep_mode and snap["ok"]:  # reads transcripts, so only when a sleep could follow

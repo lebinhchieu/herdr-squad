@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """For the bash hooks: read a hook payload on stdin, print one KEY=value line for each squad variable the session
 id of the payload has in roster.md (squadsession.resolve), nothing when there is no match. Always exits 0.
+`--stale` (the /inbox mod, once per session): with no match, print `STALE_NAME=<name>` when the session carries the name of a live
+roster row that holds another session id.
 
 `squad-whoami --address uds:<socket> --roster <roster.md>`: print `NAME=<roster name>` of the session that owns the
 socket, or nothing; then `NAMES=<live roster names, comma separated>` (the names to send to)."""
@@ -35,6 +37,10 @@ def main():
         for k in squadsession.KEYS:
             if found and found.get(k) and "\n" not in found[k]:
                 print("%s=%s" % (k, found[k]))
+        if not found and "--stale" in sys.argv[1:] and isinstance(payload, dict):
+            name = squadsession.stale_name(payload)
+            if name:
+                print("STALE_NAME=%s" % name)
     except Exception:
         pass
     return 0

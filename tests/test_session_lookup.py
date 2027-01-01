@@ -151,6 +151,27 @@ class HookTest(Project):
         self.assertIn("squad-respawn plugin-mgr-upstream-proposals", json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"])
         self.assertEqual(self.hook("squad-manager-guard", {**p, "session_id": QAW}).stdout, "")  # not a Manager
 
+    def test_a_manager_resumed_by_hand_keeps_the_merge_gate_the_path_guard_and_the_away_switch(self):  # followups 31 AC5
+        base = {"session_id": MGR, "cwd": str(self.root)}
+        r = self.hook("squad-merge-gate", {**base, "tool_input": {"command": "git merge squad/x"}})
+        self.assertIn('"permissionDecision": "deny"', r.stdout)
+        self.assertEqual(self.hook("squad-path-guard", {**base, "tool_input": {"file_path": str(self.root / "x.md")}}).returncode, 2)
+        self.assertIn("Away mode is ON", self.hook("squad-away-hook", {**base, "prompt": "I am away"}).stdout)
+        self.assertTrue((self.scope / "away").is_file())
+
+    def test_whoami_stale_names_a_session_whose_roster_row_holds_another_session(self):
+        cfg = Path(self.tmp.name) / "cfg"
+        (cfg / "projects" / "p").mkdir(parents=True)
+        for sid, name in (("sid-hand", "plugin-mgr-upstream-proposals"), ("sid-none", "some-chat")):
+            (cfg / "projects" / "p" / f"{sid}.jsonl").write_text(
+                json.dumps({"type": "agent-name", "agentName": name, "sessionId": sid}) + "\n", encoding="utf-8")
+        ask = lambda sid: winlaunch.run_script(BIN / "squad-whoami", ["--stale"], input=json.dumps({"session_id": sid, "cwd": str(self.root)}),
+                                               text=True, encoding="utf-8", env=clean_env(CLAUDE_CONFIG_DIR=str(cfg)), cwd=self.root,
+                                               capture_output=True, timeout=20).stdout.strip()
+        self.assertEqual(ask("sid-hand"), "STALE_NAME=plugin-mgr-upstream-proposals")
+        self.assertEqual(ask("sid-none"), "")
+        self.assertIn("SQUAD_ROLE=manager", ask(MGR))
+
     def test_every_squad_hook_of_hooks_json_calls_the_lookup(self):
         hooks = json.loads((BIN.parent / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
         listed = {c.split("/bin/")[1].strip('"') for groups in hooks.values() for g in groups for h in g["hooks"]

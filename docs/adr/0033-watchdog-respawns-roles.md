@@ -17,3 +17,7 @@ A session whose 1h prompt cache has expired pays 2x to rewrite its whole context
 - A lazy respawn still logs `rule: respawn` (with `lazy: true`), so COST-5/COST-14 counters keep counting it.
 - Rules COST-8b (rewritten) and COST-15 (new). A running watchdog keeps its old code until restarted; agents get the hook at their next respawn.
 - Plugin 0.10.10; changelog v28.
+
+## Amendment 2027-01-01: herdr knows the live session, and a respawn looks twice
+- The roster's `Session` follows herdr. Each pass, and `squad-respawn` before its subagent check, compares the two and corrects the roster. Skipped: an agent of another project or home with the same name, and a session written by `claude -p` or the SDK, because a nested run inherits `HERDR_PANE_ID` and herdr may report it for the pane.
+- A respawn the watchdog started (`SQUAD_RESPAWN_SINCE`, the time of the notes prompt) is checked again just before the old pane closes. The old session works or got a prompt: the new pane goes, the old one keeps its name and roster row. A respawn run by the agent or a person has no such check, since its own pane is busy by design.

@@ -17,6 +17,9 @@ const WATCHED = ['inbox.jsonl', 'escalations.md']
 // Module state: one load of the mod, one session. A reload starts it over (the atoms stay).
 const run = {
   home: '',
+  homeArgs: [] as string[], // `--home <home>` in a session resumed by hand: the CLI finds no SCOPE_DIR / GOAL_DIR there
+  cwd: '', // of session.start: where squad-whoami looks for rosters
+  staleName: '', // the rostered name of a session the roster does not hold (yet)
   isPending: false,
   sig: '',
   timer: undefined as { cancel: () => void } | undefined,
@@ -29,13 +32,47 @@ const run = {
 }
 
 // T2: a Manager (SQUAD_ROLE=manager) with a home. Anything else loads the mod and does nothing.
-export async function homeOf($: any): Promise<string | null> {
+// No SQUAD_ROLE: `claude --resume` typed by hand sets none, so the roster row of the session id decides, as in the hooks.
+export async function homeOf($: any, cwd: string): Promise<string | null> {
+  run.cwd = cwd
+  run.homeArgs = []
   const role = await $.env.get('SQUAD_ROLE')
+  if (!role) return rosterHome($)
   if (role !== 'manager') return null
   const scope = await $.env.get('SCOPE_DIR')
   if (scope) return scope
   const goal = await $.env.get('GOAL_DIR')
   return goal ? goal : null
+}
+
+async function rosterHome($: any): Promise<string | null> {
+  const found: Record<string, string> = {}
+  try {
+    const stdin = JSON.stringify({ session_id: String(await $.session.id()), cwd: run.cwd })
+    const r = await $.process.run(['python3', `${$.plugin.root}/bin/squad-whoami`, '--stale'], { stdin, timeoutMs: CLI_TIMEOUT_MS })
+    for (const l of r.stdout.split(/\r?\n/)) {
+      const at = l.indexOf('=')
+      if (at > 0) found[l.slice(0, at)] = l.slice(at + 1)
+    }
+  } catch {
+    return null // a plain session must not notice this lookup
+  }
+  const name = found.STALE_NAME ?? ''
+  if (name && name !== run.staleName) {
+    await $.ui.toast(`This session is ${name}, but the squad's roster holds another session: no /inbox and no guards here. Fix: squad-respawn ${name}`)
+  }
+  run.staleName = name
+  const home = found.SQUAD_ROLE === 'manager' ? found.SCOPE_DIR || found.GOAL_DIR : ''
+  if (!home) return null
+  run.homeArgs = ['--home', home]
+  return home
+}
+
+// The watchdog corrects a stale roster within a minute: ask again after a turn, only in a session that got the notice.
+export async function startIfKnownNow($: any): Promise<void> {
+  if (run.home || !run.staleName) return
+  const home = await homeOf($, run.cwd)
+  if (home) await start($, home)
 }
 
 export function isActive(): boolean {
@@ -49,7 +86,7 @@ function failure(r: { exitCode: number; stdout: string; stderr: string }): strin
 
 // `bin/squad-inbox` has no extension, so Windows cannot spawn it by argv; python3 runs it.
 export function cliArgv(root: string, ...args: string[]): string[] {
-  return ['python3', `${root}/bin/squad-inbox`, ...args]
+  return ['python3', `${root}/bin/squad-inbox`, ...run.homeArgs, ...args]
 }
 
 async function setError($: any, message: string | null): Promise<void> {
@@ -221,6 +258,8 @@ export function stop(): void {
   if (run.timer) run.timer.cancel()
   run.timer = undefined
   run.home = ''
+  run.homeArgs = []
+  run.staleName = ''
   run.sent.clear()
   run.tries.clear()
 }
