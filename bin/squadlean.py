@@ -8,11 +8,16 @@
         print the address of each named claude.ai connector, one per line, from `claude mcp list` (the account this
         runs on). A name it does not list, or that needs sign-in, warns on stderr; its address still prints when an
         earlier lookup saw it, because the new session may start on another account.
-  squadlean.py allow MCP_JSON URL...
-        print the allowedMcpServers list: the connector addresses, then every server of the mcp.json."""
+  squadlean.py settings MCP_JSON [--url U]... [--connector NAME]... [--open 'NAME<tab>TOOL']...
+        read a settings JSON on stdin and print it with what a role with connectors needs: allowedMcpServers (the
+        connector addresses, then every server of the mcp.json) and the PreToolUse guard that keeps them read only.
+  squadlean.py guard TOOL...
+        that hook: a claude.ai connector tool not named here is refused (exit 2). squad-spawn adds `|| exit 2`."""
+import argparse
 import json
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -25,6 +30,16 @@ import squadio  # noqa: E402
 LIST_TIMEOUT_S = 45
 LINE = re.compile(r"^claude\.ai (?P<name>.+?): (?P<url>https?://\S+)(?: \([A-Za-z]+\))? - (?P<status>.*)$")
 VAR = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}")
+# What a listed connector may do without lean.json `open_tools`: the tools its server marks readOnly. A connector with
+# no list here has every tool refused until it is opened. A tool the server adds later is refused too.
+READ_ONLY = {
+    "Microsoft 365": (
+        "read_resource", "sharepoint_search", "sharepoint_folder_search", "sharepoint_find_site", "outlook_email_search",
+        "outlook_calendar_search", "find_meeting_availability", "outlook_find_available_time", "chat_message_search",
+        "teams_list_chats", "get_me", "search_people", "teams_list_teams", "teams_list_channels",
+        "teams_list_channel_messages", "get_granted_scopes"),
+}
+GUARDED = "mcp__claude_ai_"  # the prefix of every claude.ai connector tool
 
 
 def warn(text):
@@ -141,6 +156,16 @@ def mcp_list():
     return found, None
 
 
+def bare(name):
+    return name[len("claude.ai "):] if name.startswith("claude.ai ") else name
+
+
+def tool_prefix(name):
+    """`mcp__<server>__` as Claude Code names a claude.ai connector's tools."""
+    server = re.sub(r"_+", "_", re.sub(r"[^A-Za-z0-9_-]", "_", "claude.ai " + name)).strip("_")
+    return f"mcp__{server}__"
+
+
 def connectors(label, names, write):
     found, why = mcp_list()
     cache = read_cache()
@@ -149,7 +174,7 @@ def connectors(label, names, write):
         seen[name] = url
     done = set()
     for name in names:
-        name = name[len("claude.ai "):] if name.startswith("claude.ai ") else name
+        name = bare(name)
         if name in done:
             continue
         done.add(name)
@@ -186,6 +211,34 @@ def allow(mcp_json, urls):
     return out
 
 
+def settings(base, mcp_json, urls, names, opened):
+    """`base` plus the allow list and the guard. Anything odd raises, and squad-spawn then starts without connectors."""
+    out = json.loads(base)
+    out["allowedMcpServers"] = allow(mcp_json, urls)
+    allowed = set()
+    for name in map(bare, names):
+        tools = list(READ_ONLY.get(name, ())) + [t for n, t in (o.split("\t") for o in opened) if bare(n) == name]
+        allowed.update(tool_prefix(name) + t for t in tools)
+    # disableAllHooks would switch the guard off: it is set false, and the hooks it had switched off are left out.
+    hooks = {} if out.get("disableAllHooks") else dict(out.get("hooks") or {})
+    out["disableAllHooks"] = False
+    argv = [sys.executable, os.path.realpath(__file__), "guard"] + sorted(allowed)
+    command = " ".join(shlex.quote(a.replace("\\", "/")) for a in argv) + " || exit 2"
+    hooks["PreToolUse"] = list(hooks.get("PreToolUse") or []) + [
+        {"matcher": GUARDED + ".*", "hooks": [{"type": "command", "command": command, "timeout": 30}]}]
+    out["hooks"] = hooks
+    return out
+
+
+def guard(allowed):
+    tool = json.load(sys.stdin)["tool_name"]
+    if not tool.startswith(GUARDED) or tool in allowed:
+        return 0
+    print(f"squad: {tool} is refused: this role's claude.ai connectors are read only. A tool is opened with "
+          "`open_tools` in settings/lean.json.", file=sys.stderr)
+    return 2
+
+
 def main(argv):
     squadio.utf8_stdio()
     cmd, args = argv[0], argv[1:]
@@ -199,8 +252,15 @@ def main(argv):
         write = args[:1] != ["--no-cache-write"]
         args = args if write else args[1:]
         connectors(args[0], args[1:], write)
-    elif cmd == "allow":
-        print(json.dumps(allow(args[0], args[1:])))
+    elif cmd == "settings":
+        p = argparse.ArgumentParser(prog="squadlean.py settings")
+        p.add_argument("mcp_json")
+        for flag in ("--url", "--connector", "--open"):
+            p.add_argument(flag, action="append", default=[])
+        a = p.parse_args(args)
+        print(json.dumps(settings(sys.stdin.read(), a.mcp_json, a.url, a.connector, a.open), indent=2))
+    elif cmd == "guard":
+        return guard(set(args))
     else:
         print(__doc__, file=sys.stderr)
         return 2

@@ -513,7 +513,8 @@ class SpawnDryRunTest(unittest.TestCase):
 
     def test_a_bad_lean_json_refuses_before_any_file_or_herdr_call(self):
         for bad in ("{nope", "[]", '{"skills": "playwright-cli"}', '{"mcp": [1]}', '{"plugins": ["../x"]}', '{"claude_md": "yes"}',
-                    '{"connectors": ["a\\nb"]}', '{"manager": []}', '{"manager": {"mcp": "a"}}'):
+                    '{"connectors": ["a\\nb"]}', '{"manager": []}', '{"manager": {"mcp": "a"}}',
+                    '{"open_tools": ["x"]}', '{"manager": {"open_tools": {"Microsoft 365": ["*"]}}}'):
             with self.subTest(bad=bad):
                 self._lean_json(bad)
                 r = self._real_spawn()
@@ -657,6 +658,49 @@ class SpawnDryRunTest(unittest.TestCase):
         r = self._spawn_role("manager", "boss")
         self.assertIn("needs sign-in on the account in use", r.stderr)
         self.assertEqual(self._role_file("boss.lean-settings.json")["allowedMcpServers"], [{"serverUrl": self.M365}])
+        self.assertEqual(self._guard("boss", "mcp__claude_ai_Microsoft_365__outlook_send_mail"), 2)  # address from the cache
+
+    def _guard(self, name, tool):
+        """Run the PreToolUse command of `name`'s settings file on one tool call; its exit code."""
+        hook = self._role_file(f"{name}.lean-settings.json")["hooks"]["PreToolUse"][-1]
+        self.assertEqual(hook["matcher"], "mcp__claude_ai_.*")
+        script = Path(self.tmp.name) / "guard.sh"
+        script.write_text("#!/usr/bin/env bash\n" + hook["hooks"][0]["command"] + "\n", encoding="utf-8", newline="\n")
+        script.chmod(0o755)
+        return winlaunch.run_script(script, [], env=self.env, text=True, encoding="utf-8", capture_output=True, timeout=30,
+                                    input=json.dumps({"tool_name": tool}) if tool else "not json").returncode
+
+    def test_a_listed_connector_is_read_only_except_the_opened_tools(self):
+        self._cfg(**{"settings.json": {"disableAllHooks": True, "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "x"}]}]}}})
+        self._fake_claude(self.LISTED)
+        self._lean_json({"open_tools": {"Microsoft 365": ["outlook_send_mail"]},
+                         "manager": {"connectors": ["Microsoft 365", "Gmail"],
+                                     "open_tools": {"Microsoft 365": ["outlook_create_draft"]}}})  # replaces the top-level one
+        self._spawn_role("manager", "boss")
+        m365 = "mcp__claude_ai_Microsoft_365__"
+        for tool, code in ((m365 + "outlook_email_search", 0), (m365 + "outlook_create_draft", 0), (m365 + "outlook_send_mail", 2),
+                           (m365 + "a_tool_added_later", 2), ("mcp__claude_ai_Gmail__search", 2), (None, 2)):
+            with self.subTest(tool=tool):
+                self.assertEqual(self._guard("boss", tool), code)
+        merged = self._role_file("boss.lean-settings.json")
+        self.assertIs(merged["disableAllHooks"], False)
+        self.assertNotIn("Stop", merged["hooks"])  # the hooks the user had switched off stay off
+
+    def test_the_guard_fails_closed(self):
+        self._cfg()
+        self._fake_claude(self.LISTED)
+        self._lean_json({"manager": {"connectors": ["Microsoft 365"]}})
+        self._spawn_role("manager", "boss")
+        path = self.squad / "roles" / "boss.lean-settings.json"
+        broken = self._role_file("boss.lean-settings.json")
+        command = broken["hooks"]["PreToolUse"][-1]["hooks"][0]
+        command["command"] = command["command"].replace("squadlean.py", "gone.py")  # a pruned plugin folder
+        path.write_text(json.dumps(broken), encoding="utf-8")
+        self.assertEqual(self._guard("boss", "mcp__claude_ai_Microsoft_365__get_me"), 2)
+        (self.squad / "roles" / "boss2.lean-settings.json.tmp").mkdir()  # the settings file cannot be written
+        r = self._spawn_role("manager", "boss2")
+        self.assertIn("starts without connectors", r.stderr)
+        self.assertIn("--strict-mcp-config", self._start_line())
 
     def test_a_later_spawn_rewrites_only_what_changed_in_the_shared_group_folder(self):
         self._user_skills("playwright-cli", "claude-accounts")

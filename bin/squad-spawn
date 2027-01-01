@@ -48,7 +48,7 @@ Env:
 
 Lean start, per squad: <squad>/settings/lean.json (optional) says what the roles of that squad keep:
   {"skills": ["playwright-cli"], "plugins": ["reply-style"], "mcp": ["playwright"], "claude_md": true,
-   "manager": {"connectors": ["Microsoft 365"]}}
+   "manager": {"connectors": ["Microsoft 365"], "open_tools": {"Microsoft 365": ["outlook_create_draft"]}}}
   The top-level keys are for every role. "manager" (optional) takes the same keys and is for the Manager only: a key
   given there replaces the top-level one for the Manager ([] empties it), a key left out is the top-level one.
   skills   names copied from the user's skills folder (<config dir>/skills). Default when the key or the file is
@@ -62,6 +62,11 @@ Lean start, per squad: <squad>/settings/lean.json (optional) says what the roles
            also shuts out listed connectors, so a role with one starts without it, and its settings file gets an
            allowedMcpServers list: the connectors' addresses (from `claude mcp list`, about 8 s) and the mcp servers.
            An allowedMcpServers in the project's .claude/settings*.json adds to that list.
+           A listed connector is read only: the settings file also gets a PreToolUse hook that refuses every claude.ai
+           connector tool except the built-in read-only names (Microsoft 365 has them; another connector has none) and
+           the opened ones. It sets disableAllHooks false; if a settings file had it true, that file's hooks stay off.
+  open_tools  {"<connector>": ["<tool>", ...]}: the tools of a listed connector the role may also use, by the name after
+           mcp__claude_ai_<Connector>__. Default: none.
   claude_md  true (default, also with no file): the role reads the user's own CLAUDE.md (<config dir>/CLAUDE.md, copied
            at each spawn; a relative @import in it does not resolve). false leaves it out.
   A name that does not exist (a connector: or needs sign-in) warns once and is skipped. Bad JSON, a wrong type or a bad
@@ -273,7 +278,7 @@ fi
 # settings/lean.json (optional): what the lean start keeps. Top level: every role; "manager": the keys that replace them for the
 # Manager. Checked here, before compose, worktree, label or herdr, so a bad file leaves nothing behind (both blocks, whatever
 # the role). Not read at all when SQUAD_SPAWN_USER_CONFIG=1 (the old start).
-user_claude_md="" lean_skills=() lean_plugins=() lean_mcp=() lean_connectors=() lean_has_skills=0 lean_claude_md=true
+user_claude_md="" lean_skills=() lean_plugins=() lean_mcp=() lean_connectors=() lean_open=() lean_has_skills=0 lean_claude_md=true
 lean_group=others
 [[ $role != manager ]] || lean_group=manager
 lean_file=$squad_dir/settings/lean.json
@@ -290,8 +295,13 @@ if [[ ${SQUAD_SPAWN_USER_CONFIG:-} != 1 && -f $lean_file ]]; then
       | list("plugins"; "^[A-Za-z0-9][A-Za-z0-9._@-]*$"; "[A-Za-z0-9][A-Za-z0-9._@-]*")
       | list("mcp"; "^[A-Za-z0-9][A-Za-z0-9._@-]*$"; "[A-Za-z0-9][A-Za-z0-9._@-]*")
       | list("connectors"; "^[A-Za-z0-9][A-Za-z0-9 ._&()+-]*$"; "letters, digits, spaces and ._&()+-")
+      | if has("open_tools") and ((.open_tools | type == "object" and (to_entries | all(
+            (.key | test("^[A-Za-z0-9][A-Za-z0-9 ._&()+-]*$")) and (.value | type) == "array"
+            and (.value | all(type == "string" and test("^[A-Za-z0-9_-]+$"))))) ) | not)
+        then error("open_tools must map a connector name to an array of tool names ([A-Za-z0-9_-]+)") else . end
       | if has("claude_md") and (.claude_md | type) != "boolean" then error("claude_md must be true or false") else . end;
-    def unknown($prefix): keys_unsorted[] | select(IN("skills","plugins","mcp","connectors","claude_md") | not) | "unknown\t" + $prefix + .;
+    def bare: sub("^claude\\.ai "; "");
+    def unknown($prefix): keys_unsorted[] | select(IN("skills","plugins","mcp","connectors","open_tools","claude_md") | not) | "unknown\t" + $prefix + .;
     if type != "object" then error("the top level must be an object") else . end
     | if has("manager") and (.manager | type) != "object" then error("manager must be an object") else . end
     | (del(.manager) | checked) as $all
@@ -299,7 +309,11 @@ if [[ ${SQUAD_SPAWN_USER_CONFIG:-} != 1 && -f $lean_file ]]; then
     | (($all + (if $group == "manager" then $mgr else {} end))
        | ((("skills","plugins","mcp","connectors") as $k
            | if has($k) then ("has\t" + $k), (.[$k][] | $k + "\t" + .) else empty end),
-          (if has("claude_md") then "claude_md\t\(.claude_md)" else empty end))),
+          (if has("claude_md") then "claude_md\t\(.claude_md)" else empty end),
+          (if has("open_tools") then .open_tools | to_entries[] | .key as $c | .value[] | "open\t\($c)\t\(.)" else empty end))),
+      ((($all.connectors // []) + ($mgr.connectors // []) | map(bare)) as $listed
+       | (($all.open_tools // {}) + ($mgr.open_tools // {})) | keys_unsorted[] | select(bare as $n | $listed | index($n) | not)
+       | "stray\t" + .),
       ($all | unknown("")), ($mgr | unknown("manager."))' "$lean_file" 2>&1) \
     || { echo "squad-spawn: cannot use $lean_file: ${lean_out#jq: }" >&2; exit 2; }
   while IFS=$'\t' read -r lk lv || [[ -n $lk ]]; do
@@ -310,8 +324,10 @@ if [[ ${SQUAD_SPAWN_USER_CONFIG:-} != 1 && -f $lean_file ]]; then
       plugins) lean_plugins+=("$lv") ;;
       mcp) lean_mcp+=("$lv") ;;
       connectors) lean_connectors+=("$lv") ;;
+      open) lean_open+=("$lv") ;;
+      stray) echo "warning: $lean_file: open_tools names '$lv', which connectors does not list; ignored" >&2 ;;
       claude_md) lean_claude_md=$lv ;;
-      unknown) echo "warning: $lean_file: unknown key '$lv' (ignored; keys are skills, plugins, mcp, connectors, claude_md, manager)" >&2 ;;
+      unknown) echo "warning: $lean_file: unknown key '$lv' (ignored; keys are skills, plugins, mcp, connectors, open_tools, claude_md, manager)" >&2 ;;
     esac
   done <<<"$lean_out"
 fi
@@ -539,22 +555,28 @@ if [[ ${SQUAD_SPAWN_USER_CONFIG:-} != 1 ]]; then
       echo "warning: $user_settings is not usable JSON; $name starts without the user's permission rules, hooks and env" >&2
     fi
   fi
-  if (( ${#connector_urls[@]} )); then
-    # The list is set, not joined: the role gets what lean.json names, whatever a settings file of the user or role allows.
+  if (( ${#lean_connectors[@]} )); then
+    # The allow list is set, not joined: the role gets what lean.json names, whatever a settings file of the user or role
+    # allows. With it goes the read-only guard. Both are written for every listed connector, also when no address was found:
+    # a `claude --resume` with this file then cannot use one unguarded.
     lean_settings=$home/roles/$name.lean-settings.json
     if [[ $settings == "$lean_settings" ]]; then base_json=$lean_json
     elif [[ $settings_mode == overlay ]]; then base_json=$eff_json
     else base_json=$(cat "$settings" 2>/dev/null) || base_json=""; fi
-    if allow_json=$(python3 "$plugin_root/bin/squadlean.py" allow "$mcp_json" "${connector_urls[@]}") \
-       && with_allow=$(jq --argjson a "$allow_json" '.allowedMcpServers = $a' <<<"$base_json" 2>/dev/null) && [[ -n $with_allow ]]; then
-      settings=$lean_settings
-      if [[ $dry != 1 ]]; then
-        mkdir -p "$home/roles"
-        printf '%s\n' "$with_allow" > "$settings.tmp" && mv "$settings.tmp" "$settings"
+    guard_args=() guarded=0
+    for v in "${connector_urls[@]}"; do guard_args+=(--url "$v"); done
+    for v in "${lean_connectors[@]}"; do guard_args+=(--connector "$v"); done
+    for v in "${lean_open[@]}"; do guard_args+=(--open "$v"); done
+    if with_guard=$(python3 "$plugin_root/bin/squadlean.py" settings "$mcp_json" "${guard_args[@]}" <<<"$base_json") \
+       && [[ -n $with_guard ]]; then
+      if [[ $dry == 1 ]] || { mkdir -p "$home/roles" && printf '%s\n' "$with_guard" > "$lean_settings.tmp" \
+                              && mv "$lean_settings.tmp" "$lean_settings"; }; then
+        settings=$lean_settings guarded=1
       fi
-    else  # no list written: never start without both it and --strict-mcp-config
+    fi
+    if [[ $guarded != 1 ]]; then  # no guard written: a connector never starts without it
       connector_urls=()
-      echo "warning: could not add the connector allow list to $settings; $name starts without connectors" >&2
+      echo "warning: could not write the connector guard into a settings file; $name starts without connectors" >&2
     fi
   fi
 fi
