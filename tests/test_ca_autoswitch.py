@@ -159,6 +159,10 @@ class PopupTest(Base):
         self.write_creds("2", int((time.time() - 3600) * 1000))
         self.usage_file(2, "68", "21", age=120, r5="0", r7="0")
         s = self.section(self.popup(), "2")
+        # a renewal was asked of Claude Code, on that account only; the stub renews nothing
+        calls = [json.loads(x) for x in (self.e.stub / "claude.jsonl").read_text(encoding="utf-8").splitlines()]
+        self.assertEqual([(c["argv"][:2], c["CLAUDE_CONFIG_DIR"]) for c in calls],
+                         [(["-p", "/usage"], str(self.e.home / ".claude-2"))])
         self.assertIn("token expired - run it once to refresh; cached 2m ago", s)
         self.assertIn("68%", s)
         self.assertIn("resets -", s)  # an idle account has no reset time (0)

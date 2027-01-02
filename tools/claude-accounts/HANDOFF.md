@@ -141,7 +141,7 @@ A resume replays the whole session on the new account with a cold cache, and eac
 
 **Press `prefix+u` in Herdr for a popup with both accounts' 5h / 7d usage and reset times — fetched live, no running session needed.**
 
-- **Live source:** `~/.claude-accounts/usage-popup.sh` calls `https://api.anthropic.com/api/oauth/usage` (header `anthropic-beta: oauth-2025-04-20`) with each account's `accessToken` from `<config dir>/.credentials.json`.
+- **Live source:** `~/.claude-accounts/usage-popup.sh` calls `https://api.anthropic.com/api/oauth/usage` (header `anthropic-beta: oauth-2025-04-20`) with each account's `accessToken` from `<config dir>/.credentials.json`. An expired token is renewed first by running `claude -p /usage` under that account (no model call; the process is stopped once the token is renewed).
 - **Expired token:** not refreshed on purpose (refresh could rotate the token out from under Claude Code); the popup says so and falls back to the cache.
 - **Fallback cache:** `statusline-command.sh` backgrounds `~/.claude-accounts/record-usage.sh SESSION_ID FIVE FIVE_RESETS WEEK WEEK_RESETS`, which writes `usage-1|2`.
 - **Binding:** a `[[keys.command]]` `type = "popup"` entry in Herdr's `config.toml`.
